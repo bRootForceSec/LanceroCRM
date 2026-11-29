@@ -95,13 +95,62 @@ export function readCallRecord(parent: TwilioCall, children: TwilioCall[]): Call
 export class TwilioApi {
   constructor(private creds: TwilioCreds, private fetcher: Fetch = fetch as unknown as Fetch) {}
 
-  private async get<T>(path: string): Promise<T> {
+  private async send<T>(method: 'GET' | 'POST' | 'DELETE', url: string, form?: Record<string, string>): Promise<T> {
     const auth = Buffer.from(`${this.creds.api_key_sid}:${this.creds.api_key_secret}`).toString('base64');
-    const r = await this.fetcher(`${API}/Accounts/${this.creds.account_sid}${path}`, { headers: { authorization: `Basic ${auth}`, accept: 'application/json' } });
+    const headers: Record<string, string> = { authorization: `Basic ${auth}`, accept: 'application/json' };
+    if (form) headers['content-type'] = 'application/x-www-form-urlencoded';
+    const r = await this.fetcher(url, { method, headers, ...(form ? { body: new URLSearchParams(form).toString() } : {}) });
     if (r.status === 401 || r.status === 403) throw new DomainError('Twilio refused your API key. Check the Account SID, API key SID and secret in Settings → Calling.', 502);
     if (r.status === 404) throw new DomainError('Twilio has no such record', 404);
-    if (!r.ok) throw new DomainError(`Twilio answered ${r.status}`, 502);
-    return (await r.json()) as T;
+    if (!r.ok) {
+      // Twilio says what's wrong in `message` (a number already taken, an account that can't buy yet).
+      let msg = '';
+      try {
+        msg = ((await r.json()) as { message?: string }).message ?? '';
+      } catch {
+        // No JSON body: the status says enough.
+      }
+      throw new DomainError(msg ? `Twilio: ${msg}` : `Twilio answered ${r.status}`, 502);
+    }
+    return (r.status === 204 ? null : await r.json()) as T;
+  }
+
+  private get<T>(path: string): Promise<T> {
+    return this.send<T>('GET', `${API}/Accounts/${this.creds.account_sid}${path}`);
+  }
+
+  /** Local numbers Twilio has free in an area code, that can take calls. */
+  async availableNumbers(areaCode: string): Promise<{ e164: string; locality: string | null; region: string | null }[]> {
+    if (!/^[2-9]\d{2}$/.test(areaCode)) throw new DomainError('type a 3-digit area code');
+    const r = await this.get<{ available_phone_numbers?: { phone_number: string; locality?: string | null; region?: string | null }[] }>(
+      `/AvailablePhoneNumbers/US/Local.json?AreaCode=${areaCode}&VoiceEnabled=true&PageSize=8`,
+    );
+    return (r.available_phone_numbers ?? []).map((n) => ({ e164: n.phone_number, locality: n.locality ?? null, region: n.region ?? null }));
+  }
+
+  /** What a US local number costs a month, in dollars, or null when Twilio doesn't say. */
+  async localNumberPrice(): Promise<number | null> {
+    const r = await this.send<{ phone_number_prices?: { number_type: string; current_price?: string }[] }>('GET', 'https://pricing.twilio.com/v1/PhoneNumbers/Countries/US');
+    const p = r.phone_number_prices?.find((x) => x.number_type === 'local')?.current_price;
+    return p != null && !Number.isNaN(Number(p)) ? Number(p) : null;
+  }
+
+  /** Buys a number. Calls to it go to `voiceUrl` (your "incoming" TwiML Bin), so they ring the CRM. */
+  async buyNumber(e164: string, voiceUrl: string | null, name: string): Promise<{ sid: string; e164: string }> {
+    const form: Record<string, string> = { PhoneNumber: e164, FriendlyName: name };
+    if (voiceUrl) Object.assign(form, { VoiceUrl: voiceUrl, VoiceMethod: 'POST' });
+    const r = await this.send<{ sid: string; phone_number: string }>('POST', `${API}/Accounts/${this.creds.account_sid}/IncomingPhoneNumbers.json`, form);
+    return { sid: r.sid, e164: r.phone_number };
+  }
+
+  /** Gives a number back to Twilio, so it's no longer paid for. Gone already counts as done. */
+  async releaseNumber(sid: string): Promise<void> {
+    if (!/^PN[0-9a-f]{32}$/i.test(sid)) throw new DomainError('not a Twilio number id');
+    try {
+      await this.send('DELETE', `${API}/Accounts/${this.creds.account_sid}/IncomingPhoneNumbers/${sid}.json`);
+    } catch (e) {
+      if (!(e instanceof DomainError && e.status === 404)) throw e;
+    }
   }
 
   /** Checks the keys work and the TwiML App exists. Says what's wrong in words. */

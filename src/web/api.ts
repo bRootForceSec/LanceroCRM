@@ -96,6 +96,11 @@ export interface CallerNumber {
   retired_at: string | null;
   retire_reason: string | null;
   notes: string | null;
+  /** 'twilio' for a number bought with New number. */
+  provider?: string;
+  /** A retired Twilio number is given back to Twilio after this (callbacks ring until then). */
+  release_after?: string | null;
+  released_at?: string | null;
 }
 
 export interface Meta {

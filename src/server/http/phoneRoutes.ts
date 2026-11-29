@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import * as z from 'zod/v4';
 import type { DB } from '../db/connection.js';
 import { phoneDiagnostics, type Phone } from '../domain/phone.js';
+import { keepNumber } from '../domain/numbers.js';
 
 // Calling from the computer (domain/phone.ts): your Twilio keys and TwiML App, the browser phone's token, each dial
 // placed and what happened on it, and Diagnostics. Nothing here is reachable from outside: Twilio is only ever
@@ -25,6 +26,17 @@ export function registerPhoneRoutes(app: FastifyInstance, deps: { db: DB; phone:
 
   app.post('/api/phone/dials', async (req) => phone.startDial(req.body));
   app.post('/api/phone/dials/:id/events', async (req) => phone.dialEvent(idParam.parse(req.params).id, req.body));
+
+  // New number: what Twilio has in an area code, and buying the one you picked.
+  app.get('/api/phone/numbers/available', async (req) => {
+    const q = z.object({ area_code: z.string().regex(/^\d{3}$/, 'type a 3-digit area code') }).parse(req.query);
+    return phone.availableNumbers(q.area_code);
+  });
+  app.post('/api/phone/numbers', async (req) => phone.buyNumber(req.body));
+  app.post('/api/phone/numbers/:id/keep', async (req) => {
+    keepNumber(db, idParam.parse(req.params).id);
+    return { ok: true };
+  });
 
   app.get('/api/phone/diagnostics', async () => ({ dials: phoneDiagnostics(db) }));
   app.post('/api/phone/reconcile', async () => ({ confirmed: await phone.reconcile() }));

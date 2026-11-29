@@ -69,7 +69,7 @@ function useKeep(current: CurrentList, defaultName: string) {
   };
 }
 
-function Modal(props: { title: string; role?: 'dialog' | 'alertdialog'; onClose: () => void; onSubmit?: () => void; closeButton?: boolean; children: ReactNode }) {
+export function Modal(props: { title: string; role?: 'dialog' | 'alertdialog'; onClose: () => void; onSubmit?: () => void; closeButton?: boolean; children: ReactNode }) {
   const inner = (
     <>
       <header>

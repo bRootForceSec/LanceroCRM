@@ -12,8 +12,9 @@ export function PhoneCard() {
   const [v, setV] = useState<PhoneStatus | null>(null);
   const [keys, setKeys] = useState({ account_sid: '', api_key_sid: '', api_key_secret: '' });
   const [app, setApp] = useState('');
+  const [incoming, setIncoming] = useState('');
   const [busy, setBusy] = useState(false);
-  const load = useCallback(() => api.get<PhoneStatus>('/phone').then((s) => { setV(s); setApp(s.settings.twiml_app_sid ?? ''); }).catch((e: Error) => toast(e.message, 'error')), [toast]);
+  const load = useCallback(() => api.get<PhoneStatus>('/phone').then((s) => { setV(s); setApp(s.settings.twiml_app_sid ?? ''); setIncoming(s.settings.incoming_url ?? ''); }).catch((e: Error) => toast(e.message, 'error')), [toast]);
   useEffect(() => void load(), [load]);
   if (!v) return null;
 
@@ -41,6 +42,10 @@ export function PhoneCard() {
   };
   const saveApp = async () => {
     const r = await run(() => api.put<PhoneStatus>('/phone/settings', { twiml_app_sid: app.trim() || null }), 'TwiML App saved');
+    if (r) setV(r);
+  };
+  const saveIncoming = async () => {
+    const r = await run(() => api.put<PhoneStatus>('/phone/settings', { incoming_url: incoming.trim() || null }), 'Incoming Bin URL saved');
     if (r) setV(r);
   };
   const check = async () => {
@@ -90,6 +95,15 @@ export function PhoneCard() {
             <button className="btn small" disabled={busy || app.trim() === (v.settings.twiml_app_sid ?? '')} onClick={saveApp}>Save</button>
           </span>
           <span className="help">Voice → TwiML Apps → create one, with its Voice Request URL set to the "outgoing" TwiML Bin's URL below.</span>
+        </span>
+
+        <label>Incoming Bin URL</label>
+        <span>
+          <span className="row" style={{ gap: 6 }}>
+            <input aria-label="Incoming TwiML Bin URL" placeholder="https://handler.twilio.com/twiml/EH…" value={incoming} onChange={(e) => setIncoming(e.target.value)} />
+            <button className="btn small" disabled={busy || incoming.trim() === (v.settings.incoming_url ?? '')} onClick={saveIncoming}>Save</button>
+          </span>
+          <span className="help">The "incoming" Bin's URL. Numbers you buy with New number send their calls there, so callbacks ring here.</span>
         </span>
 
         <label>TwiML Bins</label>
