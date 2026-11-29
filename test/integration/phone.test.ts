@@ -45,11 +45,17 @@ class FakeTwilio {
     this.seen.push({ url, auth: init?.headers?.authorization, method: init?.method ?? 'GET', body: init?.body });
     const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) });
     const none = { ok: false, status: 404, json: async () => ({}), text: async () => '' };
+    if (url.startsWith('https://api.twilio.com/') && init?.headers?.authorization !== `Basic ${Buffer.from(`${SK}:${SECRET}`).toString('base64')}`) {
+      const body = { code: 20003, message: 'Authenticate', status: 401 };
+      return { ok: false, status: 401, json: async () => body, text: async () => JSON.stringify(body) };
+    }
     const m = /\/Calls\/(CA\w+)\.json$/.exec(url);
     if (m) return this.calls.has(m[1]!) ? ok(this.calls.get(m[1]!)!.parent) : none;
     const p = /ParentCallSid=(CA\w+)/.exec(url);
     if (p) return ok({ calls: this.calls.get(p[1]!)?.children ?? [] });
-    if (url.endsWith(`/Accounts/${AC}.json`)) return ok({ friendly_name: 'My account', status: 'active', type: 'Full' });
+    // Like Twilio: a Standard API key can't read the account resource itself.
+    if (url.endsWith(`/Accounts/${AC}.json`)) return { ok: false, status: 401, json: async () => ({ code: 20003, message: 'Authenticate' }), text: async () => '' };
+    if (url.endsWith(`/Accounts/${AC}/Calls.json?PageSize=1`)) return ok({ calls: [] });
     if (url.endsWith(`/Applications/${AP}.json`)) return ok({ friendly_name: 'CRM calls' });
     if (url.includes('/AvailablePhoneNumbers/US/Local.json?AreaCode=614')) {
       return ok({ available_phone_numbers: [{ phone_number: '+16145550301', locality: 'Columbus', region: 'OH' }, { phone_number: '+16145550302', locality: 'Columbus', region: 'OH' }] });
@@ -268,7 +274,7 @@ describe('phone routes', () => {
     r = await app.inject({ method: 'PUT', url: '/api/phone/settings', headers: write, payload: { twiml_app_sid: AP } });
     expect(r.json().provider).toBe('twilio');
     r = await app.inject({ method: 'POST', url: '/api/phone/check', headers: write, payload: {} });
-    expect(r.json()).toEqual({ account: 'My account', app: 'CRM calls' });
+    expect(r.json()).toEqual({ account: `account ${AC}`, app: 'CRM calls' });
     r = await app.inject({ method: 'POST', url: '/api/phone/token', headers: write, payload: { fresh: true } });
     expect(r.json()).toMatchObject({ provider: 'twilio', identity: 'crm' });
     r = await app.inject({ method: 'POST', url: '/api/phone/dials', headers: write, payload: { lead_id: jane, to_e164: janePhone, from_number_id: num, idempotency_key: key() } });
@@ -282,5 +288,14 @@ describe('phone routes', () => {
     expect(r.json().dials[0].problems).toEqual(['Twilio has not confirmed this call yet']);
     r = await app.inject({ method: 'DELETE', url: '/api/phone/keys', headers: write });
     expect(r.json().provider).toBe('fake');
+  });
+
+  it("says why Twilio turned the keys down, with Twilio's own words", async () => {
+    // The account's Auth Token in place of the API key's secret: the commonest mix-up.
+    await app.inject({ method: 'PUT', url: '/api/phone/keys', headers: write, payload: { account_sid: AC, api_key_sid: SK, api_key_secret: 'f'.repeat(32) } });
+    const r = await app.inject({ method: 'POST', url: '/api/phone/check', headers: write, payload: {} });
+    expect(r.statusCode).toBe(502);
+    expect(r.json().error).toContain('Twilio said: Authenticate, error 20003');
+    expect(r.json().error).toContain('not your account\'s Auth Token');
   });
 });

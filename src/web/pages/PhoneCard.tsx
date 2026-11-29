@@ -81,8 +81,8 @@ export function PhoneCard() {
                 <button className="btn small primary" disabled={busy || !keys.account_sid || !keys.api_key_sid || !keys.api_key_secret} onClick={saveKeys}>Save</button>
               </span>
               <span className="help">
-                In the Twilio Console: the Account SID is on the home page. Make the API key under Account → API keys & tokens (Standard). The secret is
-                shown once. They're kept in this computer's secrets file, never in the database, exports or backups.
+                In the Twilio Console: the Account SID is on the home page. Make the API key under Account → API keys & tokens (Standard, United States region). The
+                secret is the key's own secret, shown once when you make it, not the Auth Token on the home page. They're kept in this computer's secrets file, never in the database, exports or backups.
               </span>
             </>
           )}

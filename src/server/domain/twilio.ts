@@ -100,15 +100,28 @@ export class TwilioApi {
     const headers: Record<string, string> = { authorization: `Basic ${auth}`, accept: 'application/json' };
     if (form) headers['content-type'] = 'application/x-www-form-urlencoded';
     const r = await this.fetcher(url, { method, headers, ...(form ? { body: new URLSearchParams(form).toString() } : {}) });
-    if (r.status === 401 || r.status === 403) throw new DomainError('Twilio refused your API key. Check the Account SID, API key SID and secret in Settings → Calling.', 502);
     if (r.status === 404) throw new DomainError('Twilio has no such record', 404);
     if (!r.ok) {
-      // Twilio says what's wrong in `message` (a number already taken, an account that can't buy yet).
+      // Twilio says what's wrong in `message` and `code` (a number already taken, an account that can't buy yet).
       let msg = '';
+      let code: number | null = null;
       try {
-        msg = ((await r.json()) as { message?: string }).message ?? '';
+        const b = (await r.json()) as { message?: string; code?: number };
+        msg = b.message ?? '';
+        code = typeof b.code === 'number' ? b.code : null;
       } catch {
         // No JSON body: the status says enough.
+      }
+      const said = msg ? ` (Twilio said: ${msg}${code ? `, error ${code}` : ''})` : '';
+      if (r.status === 401) {
+        throw new DomainError(
+          `Twilio didn't accept these keys${said}. The secret must be the API key's own secret, shown once when you made the key, not your account's Auth Token. ` +
+            'The key must also be made on the same account as the Account SID (not a subaccount), in the United States (US1) region.',
+          502,
+        );
+      }
+      if (r.status === 403) {
+        throw new DomainError(`Twilio said this API key isn't allowed to do that${said}. Make a Standard API key (a Restricted one can't), and save it in Settings → Calling.`, 502);
       }
       throw new DomainError(msg ? `Twilio: ${msg}` : `Twilio answered ${r.status}`, 502);
     }
@@ -155,8 +168,9 @@ export class TwilioApi {
 
   /** Checks the keys work and the TwiML App exists. Says what's wrong in words. */
   async check(appSid: string | null): Promise<{ account: string; app: string | null }> {
-    const a = await this.get<{ friendly_name?: string; status?: string; type?: string }>('.json');
-    if (a.status && a.status !== 'active') throw new DomainError(`your Twilio account is ${a.status}`, 502);
+    // A Standard API key can't read the account itself (/Accounts/AC….json is for the Auth Token only), so the check
+    // reads one recent call, which every Standard key may do, the same as placing and reading calls.
+    await this.get<{ calls?: unknown[] }>('/Calls.json?PageSize=1');
     let app: string | null = null;
     if (appSid) {
       try {
@@ -166,7 +180,7 @@ export class TwilioApi {
         throw e;
       }
     }
-    return { account: `${a.friendly_name ?? 'Twilio account'}${a.type === 'Trial' ? ' (trial: it can only call numbers you verified in Twilio)' : ''}`, app };
+    return { account: `account ${this.creds.account_sid}`, app };
   }
 
   /** Twilio's record of a call the browser placed (its CallSid), or null when Twilio doesn't have it yet. */
