@@ -13,7 +13,8 @@ import { CustomFieldInput } from '../components/CustomFieldInput';
 // The "log the call" form on the Calling screen: number used, outcome, callback time, minutes and note.
 // It shows the buttons whose show-when condition is true for the lead (Automation → Calling screen), or every button.
 
-const LAST_NUMBER_KEY = 'mpcrm.lastNumber';
+/** The caller ID you used last: a new call starts on it (New number sets it to the number just bought). */
+export const LAST_NUMBER_KEY = 'mpcrm.lastNumber';
 
 /** One attempt on the current lead: how many dials, when the timer started, which number was dialed. */
 export interface Attempt {

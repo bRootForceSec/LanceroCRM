@@ -38,9 +38,11 @@ let twilio: FakeTwilio;
 /** Twilio's Calls API, just enough: a parent call per CallSid and the child leg its Dial made. */
 class FakeTwilio {
   calls = new Map<string, { parent: Record<string, unknown>; children: Record<string, unknown>[] }>();
-  seen: { url: string; auth: string | undefined }[] = [];
+  seen: { url: string; auth: string | undefined; method: string; body?: string }[] = [];
+  owned = new Map<string, string>();
+  bought = 0;
   fetch: Fetch = async (url, init) => {
-    this.seen.push({ url, auth: init?.headers?.authorization });
+    this.seen.push({ url, auth: init?.headers?.authorization, method: init?.method ?? 'GET', body: init?.body });
     const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) });
     const none = { ok: false, status: 404, json: async () => ({}), text: async () => '' };
     const m = /\/Calls\/(CA\w+)\.json$/.exec(url);
@@ -49,6 +51,21 @@ class FakeTwilio {
     if (p) return ok({ calls: this.calls.get(p[1]!)?.children ?? [] });
     if (url.endsWith(`/Accounts/${AC}.json`)) return ok({ friendly_name: 'My account', status: 'active', type: 'Full' });
     if (url.endsWith(`/Applications/${AP}.json`)) return ok({ friendly_name: 'CRM calls' });
+    if (url.includes('/AvailablePhoneNumbers/US/Local.json?AreaCode=614')) {
+      return ok({ available_phone_numbers: [{ phone_number: '+16145550301', locality: 'Columbus', region: 'OH' }, { phone_number: '+16145550302', locality: 'Columbus', region: 'OH' }] });
+    }
+    if (url === 'https://pricing.twilio.com/v1/PhoneNumbers/Countries/US') return ok({ phone_number_prices: [{ number_type: 'local', current_price: '1.15' }] });
+    if (url.endsWith('/IncomingPhoneNumbers.json') && init?.method === 'POST') {
+      const p = new URLSearchParams(init.body ?? '');
+      const sid = `PN${String(++this.bought).padStart(32, '0')}`;
+      this.owned.set(sid, p.get('PhoneNumber')!);
+      return { ok: true, status: 201, json: async () => ({ sid, phone_number: p.get('PhoneNumber') }), text: async () => '' };
+    }
+    const del = /\/IncomingPhoneNumbers\/(PN\w+)\.json$/.exec(url);
+    if (del && init?.method === 'DELETE') {
+      this.owned.delete(del[1]!);
+      return { ok: true, status: 204, json: async () => null, text: async () => '' };
+    }
     return none;
   };
 }
@@ -198,6 +215,43 @@ describe('calling from the computer', () => {
     phone.dialEvent(d.dial_id, { state: 'answered' });
     phone.token(true);
     expect(db.prepare('SELECT state, error FROM phone_dial WHERE id = ?').get(d.dial_id)).toMatchObject({ state: 'ended', error: expect.stringMatching(/closed or reloaded/) });
+  });
+});
+
+describe('New number', () => {
+  it("buys a number Twilio has free, makes callbacks ring here, and releases the burned one after 14 days unless you keep it", async () => {
+    setUpTwilio();
+    phone.saveSettings({ incoming_url: 'https://handler.twilio.com/twiml/EH0123456789' });
+    const found = await phone.availableNumbers('614');
+    expect(found).toEqual({ monthly_price: 1.15, numbers: [{ e164: '+16145550301', locality: 'Columbus', region: 'OH' }, { e164: '+16145550302', locality: 'Columbus', region: 'OH' }] });
+
+    // The first bought number replaces the one added by hand: that one is retired, but it isn't Twilio's to release.
+    const a = await phone.buyNumber({ e164: '+16145550301', label: 'Columbus 1', replaces_number_id: num });
+    expect(a.replaced).toMatchObject({ id: num, release_after: null });
+    const buy = twilio.seen.find((s) => s.method === 'POST')!;
+    expect(Object.fromEntries(new URLSearchParams(buy.body))).toEqual({ PhoneNumber: '+16145550301', FriendlyName: 'Columbus 1', VoiceUrl: 'https://handler.twilio.com/twiml/EH0123456789', VoiceMethod: 'POST' });
+    expect(db.prepare('SELECT provider, provider_number_id, status, label FROM caller_number WHERE id = ?').get(a.id))
+      .toEqual({ provider: 'twilio', provider_number_id: `PN${'1'.padStart(32, '0')}`, status: 'active', label: 'Columbus 1' });
+    expect(db.prepare('SELECT status, retire_reason FROM caller_number WHERE id = ?').get(num)).toEqual({ status: 'retired', retire_reason: 'burned: replaced by +16145550301' });
+    await expect(phone.buyNumber({ e164: '+16145550301' })).rejects.toThrow(/already listed/);
+
+    // That one burns too: it rings here for 14 days, then goes back to Twilio.
+    const b = await phone.buyNumber({ e164: '+16145550302', replaces_number_id: a.id });
+    const after = Date.parse(b.replaced!.release_after!);
+    expect(after - Date.now()).toBeGreaterThan(13.9 * 86_400_000);
+    expect(await phone.releaseDue(new Date(after - 60_000).toISOString())).toBe(0);
+    expect(await phone.releaseDue(new Date(after + 60_000).toISOString())).toBe(1);
+    expect(twilio.owned.has(`PN${'1'.padStart(32, '0')}`)).toBe(false);
+    expect((db.prepare('SELECT released_at FROM caller_number WHERE id = ?').get(a.id) as { released_at: string | null }).released_at).not.toBeNull();
+    const { updateNumber, keepNumber } = await import('../../src/server/domain/numbers.js');
+    expect(() => updateNumber(db, a.id, { status: 'active' })).toThrow(/given back to Twilio/);
+
+    // Keep it: a third replaces b, and b is kept instead of released.
+    const c = await phone.buyNumber({ e164: '+16145550301'.replace('301', '303'), replaces_number_id: b.id });
+    expect(c.replaced?.release_after).toBeTruthy();
+    keepNumber(db, b.id);
+    expect(await phone.releaseDue(new Date(Date.now() + 30 * 86_400_000).toISOString())).toBe(0);
+    expect(twilio.owned.size).toBe(2);
   });
 });
 

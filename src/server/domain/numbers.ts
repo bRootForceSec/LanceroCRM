@@ -5,9 +5,10 @@ import { DomainError } from '../core/errors.js';
 import { audit } from '../core/audit.js';
 import { normalizeUsPhone } from './normalize.js';
 import { sqlCodes } from '../db/outcomeCodes.js';
+import { RELEASE_AFTER_DAYS } from '../../shared/phone.js';
 
-// Caller ID numbers: how each one is doing, and the reputation checks you do by hand.
-// Nothing here switches, buys or rotates numbers; that's always your call.
+// Caller ID numbers: how each one is doing, and the reputation checks you do by hand. Numbers are only bought when
+// you pick one in New number (Phone.buyNumber); the one it replaces is released RELEASE_AFTER_DAYS later unless you keep it.
 
 export const REPUTATION_CHECKS = [
   { item: 'free_caller_registry', label: 'Registered at the Free Caller Registry (freecallerregistry.com)' },
@@ -52,6 +53,7 @@ export interface NumberPatch {
 export function updateNumber(db: DB, id: string, b: NumberPatch) {
   const old = db.prepare('SELECT * FROM caller_number WHERE id = ?').get(id) as any;
   if (!old) throw new DomainError('number not found', 404);
+  if (old.released_at && b.status && b.status !== 'retired') throw new DomainError('that number was given back to Twilio, so it can\'t be used again');
   const now = nowIso();
   const next = {
     label: b.label !== undefined ? b.label?.trim() || null : old.label,
@@ -61,11 +63,13 @@ export function updateNumber(db: DB, id: string, b: NumberPatch) {
     reputation_status: b.reputation_status ?? old.reputation_status,
     reputation_updated_at: b.reputation_status && b.reputation_status !== old.reputation_status ? now : old.reputation_updated_at,
     notes: b.notes !== undefined ? b.notes : old.notes,
+    // Back in use: it's no longer waiting to be released.
+    release_after: b.status && b.status !== 'retired' ? null : old.release_after,
   };
   db.transaction(() => {
     db.prepare(
       `UPDATE caller_number SET label=@label, status=@status, retired_at=@retired_at, retire_reason=@retire_reason,
-       reputation_status=@reputation_status, reputation_updated_at=@reputation_updated_at, notes=@notes WHERE id=@id`,
+       reputation_status=@reputation_status, reputation_updated_at=@reputation_updated_at, notes=@notes, release_after=@release_after WHERE id=@id`,
     ).run({ ...next, id });
     audit(db, 'caller_number', id, 'update', old, next);
   })();
@@ -124,4 +128,60 @@ export function recordNumberCheck(
     uuidv7(), numberId, input.item, input.checked_on, input.checked_on ? input.result ?? 'ok' : null, input.note?.trim() || null, nowIso(),
   );
   return numberChecks(db, numberId);
+}
+
+type NumberRow = { id: string; e164: string; label: string | null; provider: string; provider_number_id: string | null; status: string; release_after: string | null; released_at: string | null };
+
+/**
+ * A number bought with New number: listed as active, with Twilio's id. The number it replaces (the caller ID you were
+ * using) is retired as burned; if it's a Twilio number, it's released RELEASE_AFTER_DAYS from now, so leads who call it
+ * back still ring the CRM until then.
+ */
+export function addBoughtNumber(db: DB, bought: { e164: string; sid: string; label: string | null }, replacesId: string | null, now = nowIso()) {
+  return db.transaction(() => {
+    const id = uuidv7();
+    db.prepare(
+      `INSERT INTO caller_number (id, e164, label, provider, provider_number_id, status, acquired_at, created_at) VALUES (?,?,?, 'twilio', ?, 'active', ?, ?)`,
+    ).run(id, bought.e164, bought.label, bought.sid, now, now);
+    audit(db, 'caller_number', id, 'insert', null, { e164: bought.e164, label: bought.label, provider: 'twilio', provider_number_id: bought.sid }, now);
+    let replaced: { id: string; e164: string; release_after: string | null } | null = null;
+    if (replacesId) {
+      const old = db.prepare('SELECT * FROM caller_number WHERE id = ?').get(replacesId) as NumberRow | undefined;
+      if (old && old.status !== 'retired') {
+        const releaseAfter = old.provider === 'twilio' && old.provider_number_id && !old.released_at
+          ? new Date(Date.parse(now) + RELEASE_AFTER_DAYS * DAY).toISOString() : null;
+        const reason = `burned: replaced by ${bought.e164}`;
+        db.prepare("UPDATE caller_number SET status = 'retired', retired_at = ?, retire_reason = ?, release_after = ? WHERE id = ?").run(now, reason, releaseAfter, old.id);
+        audit(db, 'caller_number', old.id, 'update', { status: old.status }, { status: 'retired', retire_reason: reason, release_after: releaseAfter }, now);
+        replaced = { id: old.id, e164: old.e164, release_after: releaseAfter };
+      }
+    }
+    return { id, e164: bought.e164, replaced };
+  })();
+}
+
+/** Keeps a retired number instead of releasing it to Twilio. */
+export function keepNumber(db: DB, id: string, now = nowIso()) {
+  const old = db.prepare('SELECT * FROM caller_number WHERE id = ?').get(id) as NumberRow | undefined;
+  if (!old) throw new DomainError('number not found', 404);
+  if (!old.release_after) return;
+  db.transaction(() => {
+    db.prepare('UPDATE caller_number SET release_after = NULL WHERE id = ?').run(id);
+    audit(db, 'caller_number', id, 'update', { release_after: old.release_after }, { release_after: null }, now);
+  })();
+}
+
+/** Twilio numbers whose 14 days are up: to be given back. */
+export function numbersToRelease(db: DB, now = nowIso()) {
+  return db.prepare(
+    `SELECT id, e164, provider_number_id FROM caller_number
+     WHERE provider = 'twilio' AND status = 'retired' AND release_after IS NOT NULL AND release_after <= ? AND released_at IS NULL AND provider_number_id IS NOT NULL`,
+  ).all(now) as { id: string; e164: string; provider_number_id: string }[];
+}
+
+export function markReleased(db: DB, id: string, now = nowIso()) {
+  db.transaction(() => {
+    db.prepare('UPDATE caller_number SET released_at = ?, release_after = NULL WHERE id = ?').run(now, id);
+    audit(db, 'caller_number', id, 'update', { released_at: null }, { released_at: now }, now);
+  })();
 }

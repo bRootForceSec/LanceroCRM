@@ -7,9 +7,10 @@ import { LEAD_NAME } from '../db/sql.js';
 import { nowIso, uuidv7 } from '../ids.js';
 import type { Fetch } from './googleCalendar.js';
 import { TwilioApi, voiceToken, type CallRecord, type TwilioCreds } from './twilio.js';
+import { addBoughtNumber, markReleased, numbersToRelease } from './numbers.js';
 import {
   DEFAULT_PHONE, PhoneSettings, TWILIO_SECRETS, TwilioKeys, twimlBins,
-  type DialStarted, type DialState, type PhoneProviderName, type PhoneStatus, type PhoneToken,
+  type AvailableNumber, type DialStarted, type DialState, type PhoneProviderName, type PhoneStatus, type PhoneToken,
 } from '../../shared/phone.js';
 
 // Calling from the computer (shared/phone.ts). The browser places the call; this keeps a row per dial (phone_dial),
@@ -83,6 +84,13 @@ export function startDial(db: DB, provider: PhoneProviderName, input: z.infer<ty
     return { dial_id: id, provider, to_e164: input.to_e164, from_e164: from, duplicate: false };
   })();
 }
+
+export const BuyInput = z.object({
+  e164: z.string().regex(/^\+1[2-9]\d{9}$/, 'not a US number'),
+  label: z.string().trim().max(60).nullish(),
+  /** The caller ID it replaces: retired as burned. */
+  replaces_number_id: z.string().max(64).nullish(),
+});
 
 export const DialEvent = z.object({
   state: z.enum(['ringing', 'answered', 'ended', 'failed']),
@@ -338,11 +346,63 @@ export class Phone {
     }
   }
 
+  private api(): TwilioApi {
+    const c = this.creds();
+    if (!c) throw new DomainError('save your Twilio Account SID and API key first (Settings → Calling)');
+    return new TwilioApi(c, this.fetcher);
+  }
+
+  /** New number: the numbers Twilio has free in an area code, and what one costs a month (null when Twilio doesn't say). */
+  async availableNumbers(areaCode: string): Promise<{ numbers: AvailableNumber[]; monthly_price: number | null }> {
+    const api = this.api();
+    const [numbers, price] = await Promise.all([
+      api.availableNumbers(areaCode),
+      // The price is only shown; a lookup that fails doesn't stop you buying.
+      api.localNumberPrice().catch((e: Error) => { this.warn(`twilio number price: ${e.message}`); return null; }),
+    ]);
+    return { numbers, monthly_price: price };
+  }
+
+  /**
+   * Buys the number you picked, makes calls to it ring here (your "incoming" TwiML Bin), and retires the caller ID it
+   * replaces as burned (a Twilio one is released in 14 days).
+   */
+  async buyNumber(input: unknown) {
+    const b = BuyInput.parse(input);
+    const api = this.api();
+    if (this.db.prepare('SELECT 1 FROM caller_number WHERE e164 = ?').get(b.e164)) throw new DomainError('that number is already listed', 409);
+    const bought = await api.buyNumber(b.e164, loadPhoneSettings(this.db).incoming_url, b.label || 'Mortgage Protection CRM');
+    return addBoughtNumber(this.db, { e164: bought.e164, sid: bought.sid, label: b.label || null }, b.replaces_number_id ?? null);
+  }
+
+  /** Gives back the numbers whose 14 days are up. Each one released is noted; one that fails is tried again later. */
+  async releaseDue(now = nowIso()): Promise<number> {
+    const due = numbersToRelease(this.db, now);
+    if (!due.length || !this.creds()) return 0;
+    const api = this.api();
+    let n = 0;
+    for (const d of due) {
+      try {
+        await api.releaseNumber(d.provider_number_id);
+        markReleased(this.db, d.id, now);
+        n++;
+      } catch (e) {
+        this.warn(`releasing ${d.e164} to twilio: ${(e as Error).message}`);
+      }
+    }
+    return n;
+  }
+
   private async tick() {
     try {
       await this.reconcile();
     } catch (e) {
       this.warn(`twilio call records: ${(e as Error).message}`);
+    }
+    try {
+      await this.releaseDue();
+    } catch (e) {
+      this.warn(`twilio number release: ${(e as Error).message}`);
     }
   }
 

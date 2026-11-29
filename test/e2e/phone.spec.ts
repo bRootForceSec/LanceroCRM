@@ -108,4 +108,15 @@ test('call from the computer with the practice phone, redial, hang up, save', as
   await page.locator('.topbar nav').getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Calls to check' })).toBeVisible();
   await expect(page.getByText('Nothing to check.')).toBeVisible();
+
+  // New number (Numbers page, Replace): before Twilio is set up, it says so instead of buying anything.
+  await page.locator('.topbar nav').getByRole('button', { name: 'Numbers', exact: true }).click();
+  await page.getByRole('button', { name: 'Replace' }).click();
+  const dlg = page.getByRole('dialog', { name: 'New number' });
+  await expect(dlg).toContainText('Replaces (614) 555-0199, which is retired as burned.');
+  await expect(dlg.getByLabel('Area code')).toHaveValue('614');
+  await expect(page.locator('.toast')).toContainText('save your Twilio Account SID and API key first');
+  await page.screenshot({ path: 'test-results/phone-new-number.png', fullPage: true });
+  await dlg.getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('cell', { name: '(614) 555-0199' })).toBeVisible();
 });

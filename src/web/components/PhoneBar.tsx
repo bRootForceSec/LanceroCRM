@@ -25,9 +25,11 @@ function said(c: LiveCall, now: number): string {
   return c.answeredAt ? `Ended · rang ${rang}, talked ${clock((c.endedAt ?? now) - c.answeredAt)}` : `Ended · rang ${rang}, no answer`;
 }
 
-export function PhoneBar({ hangupKey, muteKey, practiceFrom }: {
+export function PhoneBar({ hangupKey, muteKey, practiceFrom, onNewNumber }: {
   hangupKey: string;
   muteKey: string;
+  /** Your caller ID is burned: buy another (Twilio only). */
+  onNewNumber?: () => void;
   /** The lead's number on screen: the practice phone can ring as if it called you back. */
   practiceFrom?: string | null;
 }) {
@@ -60,6 +62,9 @@ export function PhoneBar({ hangupKey, muteKey, practiceFrom }: {
         )}
         {p.provider === 'fake' && !live && !p.incoming && practiceFrom && (
           <button className="btn small" onClick={() => phone.practiceRing(practiceFrom)} title="See what a callback looks like: this lead's number rings in">Practice a callback</button>
+        )}
+        {p.provider === 'twilio' && onNewNumber && (
+          <button className="btn small" onClick={onNewNumber} title="Your caller ID is burned: buy another in the area code you want">New number</button>
         )}
         <button className="btn small" onClick={() => { setAudio(!audio); if (!audio) void phone.loadDevices(); }} aria-expanded={audio}>Mic and speaker</button>
       </div>

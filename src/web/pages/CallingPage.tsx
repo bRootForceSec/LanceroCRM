@@ -20,6 +20,7 @@ import { LIST_ORDERS, type ListOrder } from '../../shared/listOrder';
 import { sheetBlocks, type SheetBlockId } from '../../shared/sheetLayout';
 import { LeadTags } from '../components/LeadDetails';
 import { PhoneBar } from '../components/PhoneBar';
+import { NewNumberDialog } from '../components/NewNumber';
 import { phone } from '../phone';
 
 const SELECTED_KEY = 'mpcrm.selectedLead';
@@ -52,7 +53,7 @@ function loadOpened(): Opened | null {
 }
 
 export function CallingPage() {
-  const { toast, keys, calling, bumpStats } = useApp();
+  const { toast, keys, calling, bumpStats, meta } = useApp();
   const settings = calling?.settings;
   const { go } = useApp();
   const [list, setListState] = useState<CallListResponse | null>(null);
@@ -71,6 +72,9 @@ export function CallingPage() {
   const [qr, setQr] = useState<string | null>(null);
   /** Picking a text for the lead on screen (T). */
   const [texting, setTexting] = useState(false);
+  /** New number open; `bought` counts numbers bought here, so the buttons start again on the new caller ID. */
+  const [newNumber, setNewNumber] = useState(false);
+  const [bought, setBought] = useState(0);
   const [listDialog, setListDialog] = useState<'clear' | 'load' | 'save_as' | null>(null);
   const [order, setOrderState] = useState<ListOrder>(() => {
     const o = getStored(ORDER_KEY);
@@ -450,7 +454,7 @@ export function CallingPage() {
     }
   }, [saved, toast, bumpStats, loadDetail, items, selected, keys]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const modalOpen = editing || !!qr || !!listDialog || texting;
+  const modalOpen = editing || !!qr || !!listDialog || texting || newNumber;
   /** The lead on screen is the one selected. Just after you move on, keys that act on a lead wait for it to load. */
   const ready = !!detail && detail.lead.id === selected;
   const phoneNow = detail ? detail.state?.active_phone_e164 ?? detail.lead.phone_e164 : null;
@@ -698,7 +702,14 @@ export function CallingPage() {
               <button className="btn small" onClick={backToList}>Back to list</button>
             </div>
           )}
-          {settings?.dial_method === 'computer' && <PhoneBar hangupKey={k('hangup')} muteKey={k('mute')} practiceFrom={phoneNow} />}
+          {settings?.dial_method === 'computer' && <PhoneBar hangupKey={k('hangup')} muteKey={k('mute')} practiceFrom={phoneNow} onNewNumber={() => setNewNumber(true)} />}
+          {newNumber && (
+            <NewNumberDialog
+              replaces={meta?.numbers.find((n) => n.id === callerIdRef.current) ?? null}
+              onDone={() => { setNewNumber(false); setBought((b) => b + 1); }}
+              onClose={() => setNewNumber(false)}
+            />
+          )}
           {!detail ? (
             <div className="empty">Select a lead from the list, or import leads first.</div>
           ) : (
@@ -733,7 +744,7 @@ export function CallingPage() {
                     case 'outcome':
                       return (
                         <LogCall
-                          key={`${detail.lead.id}-${restore?.leadId === detail.lead.id ? restore.n : 0}`}
+                          key={`${detail.lead.id}-${restore?.leadId === detail.lead.id ? restore.n : 0}-${bought}`}
                           d={detail}
                           showAll={showAll}
                           attempt={attempt}

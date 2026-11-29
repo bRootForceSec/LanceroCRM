@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState } from 'react';
 import { api, fmtDateTime, fmtPhone, type CallerNumber } from '../api';
 import { useApp } from '../App';
 import { todayRange, ymd } from '../when';
+import { NewNumberDialog } from '../components/NewNumber';
 
 // The numbers you call from: how each is doing, and the reputation checks you do by hand.
 // The app never switches numbers by itself.
@@ -51,7 +52,10 @@ function Checklist({ n }: { n: CallerNumber }) {
 }
 
 export function NumbersPage() {
-  const { meta, reloadMeta, toast } = useApp();
+  const { meta, reloadMeta, toast, calling } = useApp();
+  /** New number: open, replacing this number (or none). */
+  const [buying, setBuying] = useState<{ replaces: CallerNumber | null } | null>(null);
+  const computer = calling?.settings.dial_method === 'computer';
   const [number, setNumber] = useState('');
   const [label, setLabel] = useState('');
   const [stats, setStats] = useState<Map<string, Stats>>(new Map());
@@ -85,11 +89,16 @@ export function NumbersPage() {
     <>
       <div className="card">
         <h2>Your caller ID numbers</h2>
-        <p className="help">List the numbers you call from (for now, your Sideline number). Each logged call records which one you used. Nothing here buys, switches or changes a number with a provider. "Checklist" keeps the dates of the reputation checks you do by hand.</p>
+        <p className="help">
+          The numbers you call from. Each call records which one you used. "Checklist" keeps the dates of the reputation checks you do by hand.
+          {computer && ' New number buys one on Twilio; "Replace" on a number buys one and retires that number as burned (a Twilio number keeps ringing here for 14 days, then goes back to Twilio).'}
+        </p>
+        {buying && <NewNumberDialog replaces={buying.replaces} onDone={() => setBuying(null)} onClose={() => setBuying(null)} />}
         <div className="row" style={{ alignItems: 'flex-end' }}>
           <label className="field"><span>Number</span><input value={number} onChange={(e) => setNumber(e.target.value)} placeholder="(614) 555-0199" /></label>
           <label className="field"><span>Label</span><input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Sideline" /></label>
           <button className="btn primary" onClick={add} disabled={!number.trim()}>Add number</button>
+          {computer && <button className="btn" onClick={() => setBuying({ replaces: null })}>New number</button>}
         </div>
       </div>
       <table className="grid">
@@ -107,7 +116,16 @@ export function NumbersPage() {
               <td>{st?.contact_rate_7d != null ? `${Math.round(st.contact_rate_7d * 100)}%` : '–'}</td>
               <td>{st ? `${st.calls_30d} / ${st.dials_30d}` : ''}</td>
               <td>{st?.appointments ?? ''}</td>
-              <td>{n.status}{n.retired_at && <span className="muted"> {fmtDateTime(n.retired_at)}</span>}</td>
+              <td>
+                {n.status}{n.retired_at && <span className="muted"> {fmtDateTime(n.retired_at)}</span>}
+                {n.released_at && <div className="muted small">given back to Twilio {fmtDateTime(n.released_at)}</div>}
+                {n.release_after && (
+                  <div className="muted small">
+                    callbacks ring here until {fmtDateTime(n.release_after)}, then it goes back to Twilio{' '}
+                    <button className="btn small" onClick={() => api.post(`/phone/numbers/${n.id}/keep`, {}).then(reloadMeta, (e: Error) => toast(e.message, 'error'))}>Keep it</button>
+                  </div>
+                )}
+              </td>
               <td>
                 <select value={n.reputation_status} onChange={(e) => update(n, { reputation_status: e.target.value })} disabled={n.status === 'retired'}>
                   <option value="unchecked">Unchecked</option><option value="clear">Clear</option>
@@ -118,7 +136,7 @@ export function NumbersPage() {
               <td>{fmtDateTime(n.acquired_at)}</td>
               <td>
                 {n.status === 'retired' ? (
-                  <button className="btn small" onClick={() => update(n, { status: 'active' })}>Reactivate</button>
+                  !n.released_at && <button className="btn small" onClick={() => update(n, { status: 'active' })}>Reactivate</button>
                 ) : (
                   <button className="btn small danger" onClick={() => {
                     const booked = st?.appointments ?? 0;
@@ -127,6 +145,7 @@ export function NumbersPage() {
                     if (reason !== null) void update(n, { status: 'retired', retire_reason: reason });
                   }}>Retire</button>
                 )}
+                {computer && n.status !== 'retired' && <button className="btn small" onClick={() => setBuying({ replaces: n })} title="Buy a new number and retire this one as burned">Replace</button>}
                 <button className="btn small" onClick={() => setOpen(open === n.id ? null : n.id)} aria-expanded={open === n.id}>Checklist</button>
                 {n.retire_reason && n.status === 'retired' && <div className="muted small">{n.retire_reason}</div>}
               </td>

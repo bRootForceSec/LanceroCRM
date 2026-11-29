@@ -13,9 +13,21 @@ export const PhoneSettings = z.object({
   twiml_app_sid: z.string().trim().regex(/^AP[0-9a-f]{32}$/i, 'a TwiML App SID starts with AP and has 32 letters and digits after it').nullable().default(null),
   /** The name the CRM signs in to Twilio with, which the "incoming" TwiML Bin rings. Letters, digits, - and _. */
   identity: z.string().trim().regex(/^[\w-]{1,60}$/, 'use letters, digits, - and _ only').default('crm'),
+  /** The "incoming" TwiML Bin's URL: a number bought with New number sends its calls there, so callbacks ring here. */
+  incoming_url: z.string().trim().regex(/^https:\/\/[^\s]{8,300}$/, 'paste the TwiML Bin URL (it starts with https://)').nullable().default(null),
 });
 export type PhoneSettings = z.infer<typeof PhoneSettings>;
-export const DEFAULT_PHONE: PhoneSettings = { twiml_app_sid: null, identity: 'crm' };
+export const DEFAULT_PHONE: PhoneSettings = { twiml_app_sid: null, identity: 'crm', incoming_url: null };
+
+/** A number New number replaced keeps ringing the CRM this many days (callbacks), then goes back to Twilio. */
+export const RELEASE_AFTER_DAYS = 14;
+
+/** A number Twilio has free, for New number. */
+export interface AvailableNumber {
+  e164: string;
+  locality: string | null;
+  region: string | null;
+}
 
 /** The secrets your Twilio setup needs (the Account SID too, to keep it in one place). */
 export const TWILIO_SECRETS = ['twilio_account_sid', 'twilio_api_key_sid', 'twilio_api_key_secret'] as const;
