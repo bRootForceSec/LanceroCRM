@@ -19,6 +19,8 @@ import { describeSortStep, yourOrder } from '../../shared/listOrder';
 import { LIST_ORDERS, type ListOrder } from '../../shared/listOrder';
 import { sheetBlocks, type SheetBlockId } from '../../shared/sheetLayout';
 import { LeadTags } from '../components/LeadDetails';
+import { PhoneBar } from '../components/PhoneBar';
+import { phone } from '../phone';
 
 const SELECTED_KEY = 'mpcrm.selectedLead';
 /** A lead opened outside the list (looked up for an incoming call, or from Today), and where to go back to. */
@@ -33,7 +35,7 @@ function inOrder(l: CallListResponse, o: ListOrder): CallListItem[] {
   return l.items;
 }
 
-const freshAttempt = (): Attempt => ({ dials: 1, timerStart: null, dialedAt: null, to: null, shownAt: Date.now() });
+const freshAttempt = (): Attempt => ({ dials: 1, timerStart: null, dialedAt: null, to: null, shownAt: Date.now(), dialIds: [] });
 
 /** A lead on your call list. The list is kept by the app; it only changes when you add, skip, remove or clear. */
 type WorkItem = CallListItem;
@@ -83,6 +85,8 @@ export function CallingPage() {
   const showAll = !!detail && allFor === detail.lead.id;
   const toggleAll = () => detail && setAllFor(showAll ? null : detail.lead.id);
   const listRef = useRef<HTMLUListElement>(null);
+  /** The caller ID picked under the buttons, which a call from the computer goes out from. */
+  const callerIdRef = useRef<string | null>(null);
   /** After a save or skip with KDE Connect: the next lead's number goes to your phone once that lead is shown. */
   const autoSend = useRef<string | null>(null);
 
@@ -362,6 +366,19 @@ export function CallingPage() {
         api.post(`/leads/${detail.lead.id}/dialed-anyway`, {}).catch((e: Error) => toast(`Couldn't note the dial on the lead: ${e.message}`, 'error'));
       }
       const method = settings?.dial_method ?? 'copy';
+      // From the computer: Call just calls (again and again, if you like). Each dial counts, and ring and talk time
+      // come from the call itself, so there's no timer.
+      if (method === 'computer') {
+        if (!detail) return;
+        const leadId = detail.lead.id;
+        try {
+          const dialId = await phone.dial(leadId, e164, callerIdRef.current);
+          setAttempt((a) => ({ ...a, to: e164, dialedAt: a.dialedAt ?? Date.now(), dials: a.dialIds.length ? a.dials + 1 : a.dials, dialIds: [...a.dialIds, dialId] }));
+        } catch (e: any) {
+          toast(`Couldn't call: ${e.message}`, 'error');
+        }
+        return;
+      }
       setAttempt((a) => ({ ...a, to: e164, dialedAt: a.dialedAt ?? Date.now(), timerStart: a.timerStart ?? (settings?.use_timer === false ? null : Date.now()) }));
       const copy = async () => {
         try {
@@ -399,6 +416,7 @@ export function CallingPage() {
         appointment_for: string | null;
         dialed_at: string | null;
         objections: string[];
+        dial_ids: string[];
       }>(`/calls/${s.callId}/void`, { reason: 'undo' });
       const appt = r.appointment_for ? fromWall(r.appointment_for) : null;
       const cb = appt ? callbackFields(appt.at.toISOString(), appt.anyTime, s.tz) : callbackFields(r.callback_due_at, r.callback_any_time, s.tz);
@@ -418,7 +436,7 @@ export function CallingPage() {
         },
       });
       // The clock on this lead carries on from where it was when you saved.
-      setAttempt({ dials: r.dial_count, timerStart: null, dialedAt: r.dialed_at ? Date.parse(r.dialed_at) : null, to: null, shownAt: Date.now() - (r.lead_seconds ?? 0) * 1000 });
+      setAttempt({ dials: r.dial_count, timerStart: null, dialedAt: r.dialed_at ? Date.parse(r.dialed_at) : null, to: null, shownAt: Date.now() - (r.lead_seconds ?? 0) * 1000, dialIds: r.dial_ids ?? [] });
       markDone(s.leadId, null);
       void loadList();
       // A looked-up lead outside the list comes back as one, so the list stays as it is.
@@ -466,6 +484,8 @@ export function CallingPage() {
       else if (act('dials_up')) { e.preventDefault(); setAttempt((a) => ({ ...a, dials: a.dials + 1 })); }
       else if (act('dials_down')) { e.preventDefault(); setAttempt((a) => ({ ...a, dials: Math.max(1, a.dials - 1) })); }
       else if (act('undo')) { e.preventDefault(); void undo(); }
+      else if (act('hangup')) { if (phone.live()) { e.preventDefault(); phone.hangup(); } }
+      else if (act('mute')) { if (phone.live()) { e.preventDefault(); phone.toggleMute(); } }
       else if (act('edit')) { if (detail) { e.preventDefault(); setEditing(true); } }
       else if (act('called_back')) { if (ready && detail) { e.preventDefault(); void toggleCalledBack(detail, toast).then((at) => calledBack(detail.lead.id, at)); } }
       else if (act('copy_tag')) { if (detail) { e.preventDefault(); void copyCalendarTag(detail.lead, toast); } }
@@ -513,7 +533,7 @@ export function CallingPage() {
 
   const current = { count: items.length, savedName: list?.saved_list_id ? list.name : null, unsaved: !!list?.unsaved };
   const k = (a: keyof KeyMap['actions']) => keyLabel(keys.actions[a]?.[0] ?? '');
-  const dialLabel = settings?.dial_method === 'qr' ? 'Show QR' : settings?.dial_method === 'kdeconnect' ? 'Dial on phone' : 'Copy number';
+  const dialLabel = settings?.dial_method === 'computer' ? 'Call' : settings?.dial_method === 'qr' ? 'Show QR' : settings?.dial_method === 'kdeconnect' ? 'Dial on phone' : 'Copy number';
 
   return (
     <div className="calling">
@@ -678,6 +698,7 @@ export function CallingPage() {
               <button className="btn small" onClick={backToList}>Back to list</button>
             </div>
           )}
+          {settings?.dial_method === 'computer' && <PhoneBar hangupKey={k('hangup')} muteKey={k('mute')} />}
           {!detail ? (
             <div className="empty">Select a lead from the list, or import leads first.</div>
           ) : (
@@ -724,6 +745,7 @@ export function CallingPage() {
                           onRefresh={refreshDetail}
                           dialCounter={sheet?.dial_counter ?? true}
                           callerId={sheet?.caller_id ?? true}
+                          onCallerId={(id) => { callerIdRef.current = id; }}
                         />
                       );
                     case 'calls':

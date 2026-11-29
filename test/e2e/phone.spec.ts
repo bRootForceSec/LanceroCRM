@@ -1,0 +1,93 @@
+import { test, expect } from '@playwright/test';
+import { spawn, type ChildProcess } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+// Calling from the computer, before Twilio is set up: the practice phone rings, "answers", hangs up on H, and the
+// call saved after it carries its ring and talk time.
+
+const PORT = 5197;
+let server: ChildProcess;
+let launchUrl = '';
+let dataDir = '';
+
+test.beforeAll(async () => {
+  dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mpcrm-e2e-'));
+  server = spawn('node', ['dist/server/main.js'], { env: { ...process.env, MPCRM_DATA_DIR: dataDir, MPCRM_PORT: String(PORT) } });
+  launchUrl = await new Promise<string>((resolve, reject) => {
+    let out = '';
+    server.stdout!.on('data', (d) => {
+      out += d;
+      const m = out.match(/Open: (http\S+)/);
+      if (m) resolve(m[1]!);
+    });
+    server.on('exit', (c) => reject(new Error(`server exited ${c}: ${out}`)));
+    setTimeout(() => reject(new Error(`server did not start: ${out}`)), 15_000);
+  });
+});
+
+test.afterAll(async () => {
+  if (server && server.exitCode === null) {
+    await new Promise((r) => { server.once('exit', r); server.kill('SIGTERM'); setTimeout(r, 5000); });
+  }
+  if (dataDir) fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 3 });
+});
+
+test('call from the computer with the practice phone, redial, hang up, save', async ({ page }) => {
+  page.on('dialog', (d) => void d.accept());
+  await page.goto(launchUrl);
+
+  await page.getByRole('button', { name: 'Numbers' }).click();
+  await page.getByPlaceholder('(614) 555-0199').fill('614-555-0199');
+  await page.getByPlaceholder('e.g. Sideline').fill('Line A');
+  await page.getByRole('button', { name: 'Add number' }).click();
+  await expect(page.getByRole('cell', { name: '(614) 555-0199' })).toBeVisible();
+
+  await page.locator('.topbar nav').getByRole('button', { name: 'Import', exact: true }).click();
+  const file = path.join(dataDir, 'leads.csv');
+  fs.copyFileSync('test/fixtures/sample-leads.csv', file);
+  await page.locator('input[type=file]:not([webkitdirectory])').setInputFiles(file);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Check them now' }).click();
+  await page.getByRole('button', { name: 'Discard' }).click();
+  await page.getByRole('button', { name: 'Discard' }).click();
+  await page.getByRole('button', { name: 'Import 4 leads' }).click();
+  await expect(page.getByText('Import finished')).toBeVisible();
+
+  // Settings → Calling: call from this computer. Twilio's setup shows, with the practice phone until it's done.
+  await page.locator('.topbar nav').getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByText('Call from this computer').click();
+  await expect(page.getByRole('heading', { name: 'Calling from this computer (Twilio)' })).toBeVisible();
+  await expect(page.getByText(/Still needed: your Twilio Account SID and API key and the SID of your TwiML App/)).toBeVisible();
+  await expect(page.getByText('<Client>crm</Client>')).toBeVisible();
+  await page.screenshot({ path: 'test-results/phone-settings.png', fullPage: true });
+
+  await page.locator('.topbar nav').getByRole('button', { name: 'Calling', exact: true }).click();
+  const bar = page.getByRole('region', { name: 'Phone' });
+  await expect(bar).toContainText('Practice phone');
+  await expect(page.locator('.phone-big')).toBeVisible();
+
+  // First dial: rings, and you hang up before anyone answers.
+  await page.keyboard.press('c');
+  await expect(bar).toContainText('Ringing');
+  await page.keyboard.press('h');
+  await expect(bar).toContainText('no answer');
+  // Redial right away: it answers, you talk, hang up.
+  await page.keyboard.press('c');
+  await expect(bar).toContainText('Talking with', { timeout: 10_000 });
+  await expect(page.locator('.dial-counter')).toContainText('2 dials');
+  await page.screenshot({ path: 'test-results/phone-calling.png', fullPage: true });
+  await page.keyboard.press('h');
+  await expect(bar).toContainText('talked');
+
+  // No answer saves at once, with both dials.
+  await page.keyboard.press('1');
+  await expect(page.locator('.undo-bar')).toContainText('2 dials');
+  const calls = await (await page.request.get(`http://127.0.0.1:${PORT}/api/calls`)).json();
+  expect(calls).toHaveLength(1);
+  expect(calls[0]).toMatchObject({ provider: 'fake', dial_count: 2 });
+  expect(calls[0].ring_seconds).toBeGreaterThanOrEqual(3);
+  const diag = await (await page.request.get(`http://127.0.0.1:${PORT}/api/phone/diagnostics`)).json();
+  expect(diag.dials).toEqual([]);
+});

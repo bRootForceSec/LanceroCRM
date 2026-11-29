@@ -3,6 +3,7 @@ import { api, fmtDateTime } from '../api';
 import { useApp } from '../App';
 import { useLeadTypes } from '../leadTypes';
 import { CallingCard, ShortcutsCard, TextsCard } from './CallingSettingsCards';
+import { PhoneCard } from './PhoneCard';
 import { UpdatePanel } from '../components/UpdateBar';
 import { ProductsCard } from './ProductsCard';
 import { GoogleCalendarCard } from './GoogleCalendarCard';
@@ -33,7 +34,7 @@ interface County {
 }
 
 const SECTIONS: Section[] = [
-  { id: 'settings-calling', title: 'Calling', help: 'How dialing works, who can be called, the call list order, your texts and your keyboard keys.', cards: () => <><CallingCard /><TextsCard /><ShortcutsCard /></> },
+  { id: 'settings-calling', title: 'Calling', help: 'How dialing works, who can be called, the call list order, your texts and your keyboard keys.', cards: () => <><CallingCard /><PhoneSetup /><TextsCard /><ShortcutsCard /></> },
   { id: 'settings-leads', title: 'Leads', help: 'Lead types and prices, and counties.', cards: () => <><LeadTypesCard /><CountiesCard /></> },
   { id: 'settings-connected', title: 'Unitrust and Google', help: 'The Unitrust extension, products and comp, and Google Calendar.', cards: () => <><UnitrustCard /><ProductsCard /><GoogleCalendarCard /></> },
   { id: 'settings-imports', title: 'Imports', help: 'The AI that reads scanned lead pages, and how pages are kept.', cards: () => <><AiCard /><LeadPagesCard /></> },
@@ -384,4 +385,10 @@ function countyMatches(c: County, find: string): boolean {
   const q = find.trim().toLowerCase();
   if (!q) return true;
   return `${c.name} ${c.state}`.toLowerCase().includes(q) || [...c.area_codes, ...c.built_in].some((code) => code.startsWith(q));
+}
+
+/** Twilio's setup shows once the Dial button calls from this computer. */
+function PhoneSetup() {
+  const { calling } = useApp();
+  return calling?.settings.dial_method === 'computer' ? <PhoneCard /> : null;
 }

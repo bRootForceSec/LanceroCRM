@@ -24,6 +24,8 @@ export interface Attempt {
   to: string | null;
   /** When this lead came on screen, for the time spent on it. */
   shownAt: number;
+  /** Calls placed from the computer for this attempt: they're saved with the call, and give it its ring and talk time. */
+  dialIds: string[];
 }
 
 /** What you had entered, put back after an undo. */
@@ -77,8 +79,10 @@ function Timer({ start, onReset }: { start: number; onReset: () => void }) {
  * Phase 2 replaces "log" with "call" but keeps this outcome panel.
  */
 export function LogCall({
-  d, showAll, attempt, setDials, resetTimer, restore, active, onSaved, onRefresh, dialCounter = true, callerId = true,
+  d, showAll, attempt, setDials, resetTimer, restore, active, onSaved, onRefresh, dialCounter = true, callerId = true, onCallerId,
 }: {
+  /** Told the caller ID picked, so a call from the computer goes out from it. */
+  onCallerId?: (numberId: string | null) => void;
   d: LeadDetail;
   /** Show the dial counter and timer (Automation → Calling screen). */
   dialCounter?: boolean;
@@ -108,6 +112,7 @@ export function LogCall({
   }, [d, activeNumbers]);
 
   const [numberId, setNumberId] = useState(restore?.numberId ?? defaultNumber.id);
+  useEffect(() => onCallerId?.(numberId || null), [numberId, onCallerId]);
   const [button, setButton] = useState<string | null>(restore?.button ?? null);
   const [day, setDay] = useState(restore?.day ?? '');
   const [time, setTime] = useState(restore?.time ?? '');
@@ -210,7 +215,9 @@ export function LogCall({
         on_the_spot: spot,
         do_not_call: doNotCall,
         left_voicemail: leftVm,
-        talk_seconds: minutes ? Number(minutes) * 60 : timerSeconds(o),
+        // Called from the computer: talk time comes from the calls themselves, unless you typed minutes.
+        talk_seconds: minutes ? Number(minutes) * 60 : attempt.dialIds.length ? null : timerSeconds(o),
+        dial_ids: attempt.dialIds,
         dial_count: attempt.dials,
         lead_seconds: Math.round((Date.now() - attempt.shownAt) / 1000),
         dialed_at: attempt.dialedAt ? new Date(attempt.dialedAt).toISOString() : null,

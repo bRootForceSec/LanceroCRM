@@ -358,7 +358,7 @@ export function callHistory(
   const search = searchWhere(q.search);
   const rows = db
     .prepare(
-      `SELECT c.id, c.lead_id, c.channel, c.from_number_id, c.from_e164, c.to_e164, c.requested_at, c.state, c.talk_seconds, c.dial_count, c.lead_seconds, c.voided_at,
+      `SELECT c.id, c.lead_id, c.channel, c.provider, c.ring_seconds, c.from_number_id, c.from_e164, c.to_e164, c.requested_at, c.state, c.talk_seconds, c.dial_count, c.lead_seconds, c.voided_at,
               c.time_known,
               ${LEAD_NAME} lead_name, l.county, n.label from_label,
               (SELECT o.outcome_code FROM call_outcome o WHERE o.call_id = c.id

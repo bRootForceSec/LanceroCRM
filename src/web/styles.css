@@ -512,3 +512,10 @@ th button.sort { background: none; border: 0; padding: 0; font: inherit; font-we
 .status-chip.c-orange { background: #a8461b; }
 .status-chip.c-red { background: #b3261e; }
 .status-chip.c-purple { background: #5b3fc4; }
+
+/* Calling from the computer: the phone on the Calling screen, and the TwiML to paste in Settings. */
+.phone-bar { border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; margin: 6px 0; background: var(--panel-2); font-variant-numeric: tabular-nums; }
+.phone-bar.live { border-color: var(--good); }
+.phone-bar .row { gap: 8px; align-items: center; flex-wrap: wrap; }
+.twiml { display: block; margin-top: 6px; }
+.twiml pre { margin: 4px 0 0; padding: 6px 8px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 4px; overflow-x: auto; font-size: 12px; }
