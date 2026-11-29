@@ -29,6 +29,8 @@ import { registerDataRoutes } from './dataRoutes.js';
 import { registerUnitrustRoutes } from './unitrustRoutes.js';
 import { registerGoogleRoutes } from './googleRoutes.js';
 import { GoogleCalendar } from '../domain/googleCalendar.js';
+import { registerPhoneRoutes } from './phoneRoutes.js';
+import { Phone } from '../domain/phone.js';
 import { productsNeedingRules } from '../domain/policies.js';
 import { KdeConnect } from '../dialer.js';
 import { runEventRules } from '../domain/rules.js';
@@ -56,6 +58,8 @@ export interface AppDeps {
   openLead?: (leadId: string) => void;
   /** Google Calendar. Defaults to one made here (not syncing on its own; server.ts starts it). */
   calendar?: GoogleCalendar;
+  /** Calling from the computer. Defaults to one made here (not looking up Twilio records on its own; server.ts starts it). */
+  phone?: Phone;
 }
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
@@ -117,6 +121,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerDataRoutes(app, { db, config });
   registerUnitrustRoutes(app, { db, secrets, calendar });
   registerGoogleRoutes(app, { calendar });
+  registerPhoneRoutes(app, { db, phone: deps.phone ?? new Phone(db, secrets) });
 
   // ---------- version & updates ----------
   const updates = deps.updates ?? new Updates(null, { commit: 'dev', built_at: null });

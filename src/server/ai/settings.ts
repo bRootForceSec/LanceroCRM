@@ -35,7 +35,8 @@ export function saveAiSettings(db: DB, input: unknown): AiSettings {
   return s;
 }
 
-export type SecretName = 'anthropic_api_key' | 'openai_api_key' | 'unitrust_extension_key' | 'google_client_id' | 'google_client_secret' | 'google_refresh_token';
+export type SecretName = 'anthropic_api_key' | 'openai_api_key' | 'unitrust_extension_key' | 'google_client_id' | 'google_client_secret' | 'google_refresh_token'
+  | 'twilio_account_sid' | 'twilio_api_key_sid' | 'twilio_api_key_secret';
 
 export class Secrets {
   constructor(private file: string) {}

@@ -1,0 +1,72 @@
+import * as z from 'zod/v4';
+
+// Calling from the computer (Settings → Calling, "Call from this computer"). The browser does the call with Twilio's
+// calling library; the server signs its short-lived token and keeps a row per dial (phone_dial). Until your Twilio
+// keys are saved, a fake phone stands in, so the whole flow works without Twilio. Shapes shared by both sides.
+
+/** Who places the calls: Twilio, or the fake phone that pretends to (no keys saved yet, and in tests). */
+export type PhoneProviderName = 'twilio' | 'fake';
+
+/** Your Twilio setup that isn't secret. The Account SID and API key are in the secrets file. */
+export const PhoneSettings = z.object({
+  /** The TwiML App your outgoing calls go through (AP…). Its Voice URL is the "outgoing" TwiML Bin. */
+  twiml_app_sid: z.string().trim().regex(/^AP[0-9a-f]{32}$/i, 'a TwiML App SID starts with AP and has 32 letters and digits after it').nullable().default(null),
+  /** The name the CRM signs in to Twilio with, which the "incoming" TwiML Bin rings. Letters, digits, - and _. */
+  identity: z.string().trim().regex(/^[\w-]{1,60}$/, 'use letters, digits, - and _ only').default('crm'),
+});
+export type PhoneSettings = z.infer<typeof PhoneSettings>;
+export const DEFAULT_PHONE: PhoneSettings = { twiml_app_sid: null, identity: 'crm' };
+
+/** The secrets your Twilio setup needs (the Account SID too, to keep it in one place). */
+export const TWILIO_SECRETS = ['twilio_account_sid', 'twilio_api_key_sid', 'twilio_api_key_secret'] as const;
+export type TwilioSecret = (typeof TWILIO_SECRETS)[number];
+
+export const TwilioKeys = z.object({
+  account_sid: z.string().trim().regex(/^AC[0-9a-f]{32}$/i, 'an Account SID starts with AC and has 32 letters and digits after it'),
+  api_key_sid: z.string().trim().regex(/^SK[0-9a-f]{32}$/i, 'an API key SID starts with SK and has 32 letters and digits after it'),
+  api_key_secret: z.string().trim().min(16, "that doesn't look like an API key secret").max(200),
+});
+
+/** What Settings shows about calling from the computer. Never the secrets themselves. */
+export interface PhoneStatus {
+  provider: PhoneProviderName;
+  settings: PhoneSettings;
+  /** Which Twilio keys are saved. */
+  saved: Record<TwilioSecret, boolean>;
+  /** What's still missing before calls go through Twilio, in words. Empty when ready. */
+  missing: string[];
+  /** The TwiML for the two TwiML Bins you make in Twilio, ready to paste. */
+  twiml: { outgoing: string; incoming: string };
+}
+
+/** The sign-in for the browser's phone. A Twilio token lasts an hour; the fake phone needs none. */
+export type PhoneToken =
+  | { provider: 'twilio'; token: string; identity: string; expires_at: string }
+  | { provider: 'fake'; identity: string };
+
+/** How a dial stands, as the browser tells it and Twilio's record confirms it. */
+export const DIAL_STATES = ['requested', 'ringing', 'answered', 'ended', 'failed'] as const;
+export type DialState = (typeof DIAL_STATES)[number];
+
+/** A dial placed: what the browser passes to Twilio. */
+export interface DialStarted {
+  dial_id: string;
+  provider: PhoneProviderName;
+  to_e164: string;
+  from_e164: string | null;
+  /** The same key sent twice gives back the dial already made. */
+  duplicate: boolean;
+}
+
+/**
+ * The TwiML Bins to paste in Twilio. The outgoing one dials the lead from your caller ID, waiting to connect your
+ * headset until they answer (answerOnBridge), so ring time is ring time. The incoming one rings the CRM.
+ */
+export function twimlBins(identity: string): { outgoing: string; incoming: string } {
+  return {
+    outgoing:
+      '<?xml version="1.0" encoding="UTF-8"?>\n<Response>\n  <Dial callerId="{{CallerId}}" answerOnBridge="true" timeout="30">\n    <Number>{{To}}</Number>\n  </Dial>\n</Response>',
+    incoming:
+      `<?xml version="1.0" encoding="UTF-8"?>\n<Response>\n  <Dial answerOnBridge="true" timeout="25">\n    <Client>${identity}</Client>\n  </Dial>\n</Response>`,
+  };
+}
