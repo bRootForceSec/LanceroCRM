@@ -1,5 +1,5 @@
 import type { DB } from '../db/connection.js';
-import { nowIso } from '../ids.js';
+import { nowIso, uuidv7 } from '../ids.js';
 import { DomainError } from '../core/errors.js';
 import { audit } from '../core/audit.js';
 import { CURRENT_NOTE } from '../db/sql.js';
@@ -13,6 +13,9 @@ import { callableIds, callableSql } from './callable.js';
 import { leadStatuses, statusFlags } from './statuses.js';
 import { buttonsHiddenFor } from './buttons.js';
 import { leadCustomValues } from './customFields.js';
+import { normalizeUsPhone } from './normalize.js';
+import { rebuildLeadState } from './leadState.js';
+import { rowFingerprint, type LeadDraft } from './importer.js';
 
 // Reading leads for the Leads page and the lead view, and resolving "same person?" links.
 
@@ -47,6 +50,40 @@ export function listLeads(db: DB, f: LeadFilter, paging: { page?: number; per_pa
     page,
     per_page: perPage,
   };
+}
+
+/** The batch that leads you start yourself (from a number someone called from) go in. */
+const TYPED_IN = 'typed_in';
+
+/**
+ * A lead with nothing but a phone number, for someone who called and isn't in the CRM yet: you fill in the rest as
+ * you talk. A number a lead already has opens that lead instead (`created: false`). Its leads go in one batch, "Typed
+ * in", made the first time.
+ */
+export function addTypedLead(db: DB, phone: string, now = nowIso()): { id: string; created: boolean } {
+  const n = normalizeUsPhone(phone);
+  if (!n.value) throw new DomainError(n.problem ? n.problem.replace(/^phone/, 'that number') : 'type the phone number');
+  return db.transaction(() => {
+    const had = db.prepare('SELECT lead_id FROM lead_number WHERE e164 = ? LIMIT 1').get(n.value) as { lead_id: string } | undefined;
+    if (had) return { id: had.lead_id, created: false };
+    let batch = (db.prepare('SELECT id FROM import_batch WHERE source = ? ORDER BY imported_at LIMIT 1').get(TYPED_IN) as { id: string } | undefined)?.id;
+    if (!batch) {
+      batch = uuidv7();
+      db.prepare("INSERT INTO import_batch (id, name, source, imported_at, column_mapping_json, notes) VALUES (?, 'Typed in', ?, ?, '{}', ?)")
+        .run(batch, TYPED_IN, now, 'Leads you started from a number someone called from.');
+    }
+    const rowNumber = ((db.prepare('SELECT max(row_number) n FROM import_row WHERE batch_id = ?').get(batch) as { n: number | null }).n ?? 0) + 1;
+    const id = uuidv7();
+    const rowId = uuidv7();
+    const fp = rowFingerprint({ phone_e164: n.value } as LeadDraft);
+    db.prepare("INSERT INTO import_row (id, batch_id, row_number, raw_json, row_fingerprint, status, lead_id) VALUES (?, ?, ?, ?, ?, 'accepted', ?)")
+      .run(rowId, batch, rowNumber, JSON.stringify({ Phone: phone.trim() }), fp, id);
+    db.prepare('INSERT INTO lead (id, batch_id, import_row_id, phone_raw, phone_e164, phone_valid, created_at) VALUES (?, ?, ?, ?, ?, 1, ?)')
+      .run(id, batch, rowId, phone.trim(), n.value, now);
+    audit(db, 'lead', id, 'typed_in', null, { phone_e164: n.value }, now);
+    rebuildLeadState(db, [id], now);
+    return { id, created: true };
+  })();
 }
 
 /** Whether a lead with this id is in the CRM. */

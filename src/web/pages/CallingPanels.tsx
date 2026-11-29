@@ -26,7 +26,8 @@ interface LookupRow {
 
 /**
  * Incoming call: type part of their number (or a name) and open the lead, any status, without touching the list.
- * Enter opens the top match; the arrow keys pick another.
+ * Enter opens the top match; the arrow keys pick another. When no lead has the number, Enter starts a blank lead with
+ * just that number, to call and fill in.
  */
 export function CallerLookup({ inputRef, hotkey, onOpen }: { inputRef: RefObject<HTMLInputElement | null>; hotkey: string; onOpen: (id: string) => void }) {
   const { toast } = useApp();
@@ -66,12 +67,26 @@ export function CallerLookup({ inputRef, hotkey, onOpen }: { inputRef: RefObject
     return () => clearTimeout(t);
   }, [q, toast, onOpen]);
 
-  const open = (r: LookupRow | undefined) => {
-    if (!r) return;
-    onOpen(r.id);
+  const done = (id: string) => {
+    onOpen(id);
     setQ('');
     setRows(null);
     inputRef.current?.blur();
+  };
+  const open = (r: LookupRow | undefined) => {
+    if (r) done(r.id);
+  };
+  // A whole number (10 digits, or 11 starting with 1) that no lead has can start a blank lead.
+  const digits = q.replace(/\D/g, '');
+  const whole = digits.length === 10 || (digits.length === 11 && digits.startsWith('1'));
+  const startBlank = async () => {
+    try {
+      const r = await api.post<{ id: string; created: boolean }>('/leads/typed-in', { phone: q.trim() });
+      if (r.created) toast(`Started a blank lead for ${fmtPhone(`+1${digits.slice(-10)}`)}. Fill it in as you talk.`);
+      done(r.id);
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    }
   };
 
   return (
@@ -84,7 +99,11 @@ export function CallerLookup({ inputRef, hotkey, onOpen }: { inputRef: RefObject
         onChange={(e) => setQ(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Escape') { setQ(''); setRows(null); (e.target as HTMLInputElement).blur(); }
-          else if (e.key === 'Enter') { e.preventDefault(); open(rows?.[hi]); }
+          else if (e.key === 'Enter') {
+            e.preventDefault();
+            if (rows?.length) open(rows[hi]);
+            else if (whole) void startBlank();
+          }
           else if (e.key === 'ArrowDown') { e.preventDefault(); setHi((h) => Math.min((rows?.length ?? 1) - 1, h + 1)); }
           else if (e.key === 'ArrowUp') { e.preventDefault(); setHi((h) => Math.max(0, h - 1)); }
         }}
@@ -94,7 +113,13 @@ export function CallerLookup({ inputRef, hotkey, onOpen }: { inputRef: RefObject
       />
       {rows && (
         <ul className="lookup-results" role="listbox">
-          {rows.length === 0 && <li className="muted">No lead has that number.</li>}
+          {rows.length === 0 && (
+            whole ? (
+              <li role="option" aria-selected className="hi" onMouseDown={(e) => { e.preventDefault(); void startBlank(); }}>
+                No lead has that number. <b>Enter</b> starts a blank lead for {fmtPhone(`+1${digits.slice(-10)}`)} to call.
+              </li>
+            ) : <li className="muted">No lead has that number.</li>
+          )}
           {rows.map((r, i) => (
             <li key={r.id} role="option" aria-selected={i === hi} className={i === hi ? 'hi' : ''}
               onMouseDown={(e) => { e.preventDefault(); open(r); }} onMouseEnter={() => setHi(i)}>
