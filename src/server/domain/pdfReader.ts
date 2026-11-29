@@ -2,8 +2,10 @@ import { getDocument, Util, type PDFPageProxy } from 'pdfjs-dist/legacy/build/pd
 import { PDFDocument } from 'pdf-lib';
 import type { FieldValues } from './importer.js';
 import type { LeadFieldKey } from './mapping.js';
+import { readFormPage } from './pdfForms.js';
 
-// Reads lead pages that have typed text (the "Mortgage Protection Call-in Delivery Notice" layout).
+// Reads lead pages that have typed text (the "Mortgage Protection Call-in Delivery Notice" layout; the other
+// typed layouts are in pdfForms.ts).
 // Each value is placed by where it sits on the page: under which label, in which column.
 // Pages with no text (scans, mailer cards) or an unknown layout are left for the AI reader.
 
@@ -138,7 +140,11 @@ export function readPageItems(page: number, items: Item[]): PageRead {
       used.add(it);
     } else if (LABEL_CONTINUATION.test(t)) used.add(it);
   }
-  if (found.length < MIN_LABELS) return { ...empty, kind: 'unknown_layout' };
+  if (found.length < MIN_LABELS) {
+    // Not a call-in notice: one of the other typed layouts, or left for the AI reader.
+    const form = readFormPage(texts);
+    return form ? { ...empty, ...form, kind: 'text' } : { ...empty, kind: 'unknown_layout' };
+  }
 
   const colX = (c: LabelDef['col']) => {
     const xs = found.filter((f) => f.col === c).map((f) => f.x);
