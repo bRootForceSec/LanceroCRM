@@ -51,6 +51,9 @@ interface DialRow {
 const getDial = (db: DB, id: string) => db.prepare('SELECT * FROM phone_dial WHERE id = ?').get(id) as DialRow | undefined;
 const secsBetween = (a: string | null, b: string | null) => (a && b ? Math.max(0, Math.round((Date.parse(b) - Date.parse(a)) / 1000)) : null);
 
+/** +13175550100 as (317) 555-0100, for messages. */
+const fmtE164 = (e: string) => (/^\+1\d{10}$/.test(e) ? `(${e.slice(2, 5)}) ${e.slice(5, 8)}-${e.slice(8)}` : e);
+
 export const DialInput = z.object({
   lead_id: z.string().min(1).max(64),
   to_e164: z.string().regex(/^\+\d{8,15}$/, 'not a phone number'),
@@ -242,6 +245,8 @@ export class Phone {
   private timer: NodeJS.Timeout | null = null;
   private soon: NodeJS.Timeout | null = null;
   private busy = false;
+  /** The numbers Twilio lets you call from, as last read (looked up again after a few minutes, or on a miss). */
+  private callerIdsRead: { at: number; ids: Set<string> } | null = null;
 
   constructor(
     private db: DB,
@@ -311,8 +316,37 @@ export class Phone {
     return { provider: 'twilio', identity: s.identity, ...voiceToken(c, s.twiml_app_sid, s.identity, Date.parse(now)) };
   }
 
-  startDial(input: unknown): DialStarted {
-    return startDial(this.db, this.provider(), DialInput.parse(input));
+  /**
+   * Starts a dial. Through Twilio, the caller ID has to be a number on your Twilio account (or one you verified there):
+   * any other one (your cell, a number from before Twilio) is refused here with what to do, instead of Twilio hanging
+   * up on the call. If Twilio can't be asked, the dial goes ahead.
+   */
+  async startDial(input: unknown, now = Date.now()): Promise<DialStarted> {
+    const d = DialInput.parse(input);
+    const provider = this.provider();
+    const c = this.creds();
+    if (provider === 'twilio' && c && d.from_number_id) {
+      const from = (this.db.prepare('SELECT e164 FROM caller_number WHERE id = ?').get(d.from_number_id) as { e164: string } | undefined)?.e164;
+      if (from && !(await this.canCallFrom(c, from, now))) {
+        throw new DomainError(
+          `${fmtE164(from)} isn't on your Twilio account, so Twilio can't call from it. To use it, call from that phone and pick the outcome here to log the call. Or pick one of your Twilio numbers as the caller ID.`,
+        );
+      }
+    }
+    return startDial(this.db, provider, d);
+  }
+
+  private async canCallFrom(c: TwilioCreds, e164: string, now: number): Promise<boolean> {
+    const fresh = this.callerIdsRead && now - this.callerIdsRead.at < 10 * 60_000;
+    if (fresh && this.callerIdsRead!.ids.has(e164)) return true;
+    try {
+      // Read again on a miss too: the number may have just been bought or verified.
+      this.callerIdsRead = { at: now, ids: await new TwilioApi(c, this.fetcher).callerIds() };
+    } catch (e) {
+      this.warn(`Couldn't read your Twilio numbers, so the caller ID wasn't checked: ${(e as Error).message}`);
+      return true;
+    }
+    return this.callerIdsRead.ids.has(e164);
   }
 
   dialEvent(dialId: string, input: unknown) {

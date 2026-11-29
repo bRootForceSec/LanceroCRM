@@ -40,6 +40,9 @@ class FakeTwilio {
   calls = new Map<string, { parent: Record<string, unknown>; children: Record<string, unknown>[] }>();
   seen: { url: string; auth: string | undefined; method: string; body?: string }[] = [];
   owned = new Map<string, string>();
+  /** Numbers already on the account, and caller IDs verified with Twilio. */
+  mine = ['+16145550199'];
+  verified: string[] = [];
   bought = 0;
   fetch: Fetch = async (url, init) => {
     this.seen.push({ url, auth: init?.headers?.authorization, method: init?.method ?? 'GET', body: init?.body });
@@ -54,6 +57,8 @@ class FakeTwilio {
     const p = /ParentCallSid=(CA\w+)/.exec(url);
     if (p) return ok({ calls: this.calls.get(p[1]!)?.children ?? [] });
     // Like Twilio: a Standard API key can't read the account resource itself.
+    if (url.endsWith('/IncomingPhoneNumbers.json?PageSize=1000')) return ok({ incoming_phone_numbers: [...this.mine, ...this.owned.values()].map((phone_number) => ({ phone_number })) });
+    if (url.endsWith('/OutgoingCallerIds.json?PageSize=1000')) return ok({ outgoing_caller_ids: this.verified.map((phone_number) => ({ phone_number })) });
     if (url.endsWith(`/Accounts/${AC}.json`)) return { ok: false, status: 401, json: async () => ({ code: 20003, message: 'Authenticate' }), text: async () => '' };
     if (url.endsWith(`/Accounts/${AC}/Calls.json?PageSize=1`)) return ok({ calls: [] });
     if (url.endsWith(`/Applications/${AP}.json`)) return ok({ friendly_name: 'CRM calls' });
@@ -128,21 +133,21 @@ describe('calling from the computer', () => {
     expect(expires_at).toBe('2026-11-20T16:00:00.000Z');
   });
 
-  it('places as many dials as you like, back to back, and only to the lead\'s own numbers', () => {
-    const a = phone.startDial({ lead_id: jane, to_e164: janePhone, from_number_id: num, idempotency_key: 'dial-key-1' });
-    const b = phone.startDial({ lead_id: jane, to_e164: janePhone, from_number_id: num, idempotency_key: 'dial-key-2' });
+  it('places as many dials as you like, back to back, and only to the lead\'s own numbers', async () => {
+    const a = await phone.startDial({ lead_id: jane, to_e164: janePhone, from_number_id: num, idempotency_key: 'dial-key-1' });
+    const b = await phone.startDial({ lead_id: jane, to_e164: janePhone, from_number_id: num, idempotency_key: 'dial-key-2' });
     expect(a).toMatchObject({ provider: 'fake', from_e164: '+16145550199', duplicate: false });
     expect(b.dial_id).not.toBe(a.dial_id);
-    expect(phone.startDial({ lead_id: jane, to_e164: janePhone, from_number_id: num, idempotency_key: 'dial-key-1' })).toMatchObject({ dial_id: a.dial_id, duplicate: true });
-    expect(() => phone.startDial({ lead_id: jane, to_e164: '+13125550000', idempotency_key: key() })).toThrow(/this lead's numbers/);
+    expect(await phone.startDial({ lead_id: jane, to_e164: janePhone, from_number_id: num, idempotency_key: 'dial-key-1' })).toMatchObject({ dial_id: a.dial_id, duplicate: true });
+    await expect(phone.startDial({ lead_id: jane, to_e164: '+13125550000', idempotency_key: key() })).rejects.toThrow(/this lead's numbers/);
     // Twilio needs a caller ID; the fake phone doesn't.
-    expect(phone.startDial({ lead_id: jane, to_e164: janePhone, idempotency_key: key() }).from_e164).toBeNull();
+    expect((await phone.startDial({ lead_id: jane, to_e164: janePhone, idempotency_key: key() })).from_e164).toBeNull();
     setUpTwilio();
-    expect(() => phone.startDial({ lead_id: jane, to_e164: janePhone, idempotency_key: key() })).toThrow(/caller ID/);
+    await expect(phone.startDial({ lead_id: jane, to_e164: janePhone, idempotency_key: key() })).rejects.toThrow(/caller ID/);
   });
 
-  it('works out ring and talk time from what the browser saw, and puts them on the call you save', () => {
-    const d = phone.startDial({ lead_id: jane, to_e164: janePhone, from_number_id: num, idempotency_key: key() });
+  it('works out ring and talk time from what the browser saw, and puts them on the call you save', async () => {
+    const d = await phone.startDial({ lead_id: jane, to_e164: janePhone, from_number_id: num, idempotency_key: key() });
     // Placed a minute ago, so the browser's times are all in the past.
     const at0 = new Date(Date.now() - 60_000).toISOString();
     db.prepare('UPDATE phone_dial SET requested_at = ? WHERE id = ?').run(at0, d.dial_id);
@@ -168,8 +173,8 @@ describe('calling from the computer', () => {
     expect(() => logManualCall(db, { lead_id: jane, idempotency_key: key(), outcome_code: 'no_answer', dial_ids: [d.dial_id] })).toThrow(/another call/);
   });
 
-  it('keeps talk time you typed yourself', () => {
-    const d = phone.startDial({ lead_id: jane, to_e164: janePhone, idempotency_key: key() });
+  it('keeps talk time you typed yourself', async () => {
+    const d = await phone.startDial({ lead_id: jane, to_e164: janePhone, idempotency_key: key() });
     phone.dialEvent(d.dial_id, { state: 'answered' });
     phone.dialEvent(d.dial_id, { state: 'ended' });
     const { call_id } = logManualCall(db, { lead_id: jane, idempotency_key: key(), outcome_code: 'no_answer', talk_seconds: 300, dial_ids: [d.dial_id] });
@@ -178,8 +183,8 @@ describe('calling from the computer', () => {
 
   it("fills in ring and talk time from Twilio's record of the call once it's in", async () => {
     setUpTwilio();
-    const a = phone.startDial({ lead_id: jane, to_e164: janePhone, from_number_id: num, idempotency_key: key() });
-    const b = phone.startDial({ lead_id: jane, to_e164: janePhone, from_number_id: num, idempotency_key: key() });
+    const a = await phone.startDial({ lead_id: jane, to_e164: janePhone, from_number_id: num, idempotency_key: key() });
+    const b = await phone.startDial({ lead_id: jane, to_e164: janePhone, from_number_id: num, idempotency_key: key() });
     phone.dialEvent(a.dial_id, { state: 'ended', provider_call_id: sid(1) });
     phone.dialEvent(b.dial_id, { state: 'answered', provider_call_id: sid(2) });
     phone.dialEvent(b.dial_id, { state: 'ended' });
@@ -216,8 +221,37 @@ describe('calling from the computer', () => {
     expect(readCallRecord({ sid: sid(4), status: 'in-progress', start_time: t(0), end_time: null, duration: null }, []).final).toBe(false);
   });
 
-  it('a fresh Calling screen ends any dial left open from before', () => {
-    const d = phone.startDial({ lead_id: jane, to_e164: janePhone, idempotency_key: key() });
+  it("refuses a caller ID that isn't on your Twilio account, and takes one you verified or just added", async () => {
+    setUpTwilio();
+    const cell = uuidv7();
+    db.prepare("INSERT INTO caller_number (id, e164, label, created_at) VALUES (?, '+15745550123', 'My cell', ?)").run(cell, new Date().toISOString());
+    await expect(phone.startDial({ lead_id: jane, to_e164: janePhone, from_number_id: cell, idempotency_key: key() }))
+      .rejects.toThrow("(574) 555-0123 isn't on your Twilio account, so Twilio can't call from it. To use it, call from that phone and pick the outcome here");
+    expect(db.prepare('SELECT count(*) n FROM phone_dial').get()).toEqual({ n: 0 });
+    // Logging the call by hand from that number still works.
+    const { call_id } = logManualCall(db, { lead_id: jane, idempotency_key: key(), outcome_code: 'no_answer', from_number_id: cell });
+    expect(db.prepare('SELECT from_number_id FROM call WHERE id = ?').get(call_id)).toEqual({ from_number_id: cell });
+    // Verified with Twilio a moment later: a miss reads the list again.
+    twilio.verified.push('+15745550123');
+    expect(await phone.startDial({ lead_id: jane, to_e164: janePhone, from_number_id: cell, idempotency_key: key() })).toMatchObject({ from_e164: '+15745550123' });
+    // A Twilio number is read once and remembered.
+    const reads = () => twilio.seen.filter((x) => x.url.includes('/IncomingPhoneNumbers.json?')).length;
+    const before = reads();
+    await phone.startDial({ lead_id: jane, to_e164: janePhone, from_number_id: num, idempotency_key: key() });
+    await phone.startDial({ lead_id: jane, to_e164: janePhone, from_number_id: num, idempotency_key: key() });
+    expect(reads()).toBe(before);
+  });
+
+  it("dials anyway when Twilio can't be asked which numbers are yours", async () => {
+    setUpTwilio();
+    const cell = uuidv7();
+    db.prepare("INSERT INTO caller_number (id, e164, label, created_at) VALUES (?, '+15745550124', 'Cell', ?)").run(cell, new Date().toISOString());
+    const down = new Phone(db, secrets, async () => { throw new Error('offline'); });
+    expect(await down.startDial({ lead_id: jane, to_e164: janePhone, from_number_id: cell, idempotency_key: key() })).toMatchObject({ provider: 'twilio' });
+  });
+
+  it('a fresh Calling screen ends any dial left open from before', async () => {
+    const d = await phone.startDial({ lead_id: jane, to_e164: janePhone, idempotency_key: key() });
     phone.dialEvent(d.dial_id, { state: 'answered' });
     phone.token(true);
     expect(db.prepare('SELECT state, error FROM phone_dial WHERE id = ?').get(d.dial_id)).toMatchObject({ state: 'ended', error: expect.stringMatching(/closed or reloaded/) });
