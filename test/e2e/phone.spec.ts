@@ -104,6 +104,27 @@ test('call from the computer with the practice phone, redial, hang up, save', as
   await page.keyboard.press('h');
   await expect(bar).toContainText('Ended · they called');
 
+  // Someone calls from a number no lead has: look it up, Enter starts a blank lead, and you call it from there.
+  await page.keyboard.press('l');
+  await page.keyboard.type('(317) 555-0177');
+  await expect(page.locator('.lookup-results li').first()).toContainText('Enter starts a blank lead for (317) 555-0177');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Started a blank lead for (317) 555-0177')).toBeVisible();
+  await expect(page.locator('.lead-name')).toHaveText('(no name)');
+  await page.keyboard.press('c');
+  await expect(bar).toContainText('(317) 555-0177');
+  await page.keyboard.press('h');
+  await expect(bar).toContainText('Ended');
+  await page.keyboard.press('1');
+  await expect(page.locator('.undo-bar')).toContainText('Saved for this lead: No answer');
+  const blank = (await (await page.request.get(`http://127.0.0.1:${PORT}/api/calls`)).json()).find((c: { phone_e164?: string; to_e164?: string }) => (c.to_e164 ?? c.phone_e164) === '+13175550177');
+  expect(blank).toMatchObject({ provider: 'fake', dial_count: 1 });
+  // Typing the number again finds that lead.
+  await page.keyboard.press('l');
+  await page.keyboard.type('3175550177');
+  await expect(page.locator('.lookup-results li').first()).toContainText('No name');
+  await page.keyboard.press('Escape');
+
   // Settings shows the calls to check: none.
   await page.locator('.topbar nav').getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Calls to check' })).toBeVisible();

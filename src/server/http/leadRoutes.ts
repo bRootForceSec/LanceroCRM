@@ -6,7 +6,7 @@ import type { Config } from '../config.js';
 import { DomainError } from '../core/errors.js';
 import { logManualCall, changeOutcome, addLeadAction, addNote, editNote, deleteNote, callHistory, changeCallerId } from '../domain/calls.js';
 import { listRefill, runCallRules, runEventRules } from '../domain/rules.js';
-import { leadExists, listLeads, getLeadDetail, leadPdfPage, setLinkStatus } from '../domain/leads.js';
+import { addTypedLead, leadExists, listLeads, getLeadDetail, leadPdfPage, setLinkStatus } from '../domain/leads.js';
 import { parseList } from '../domain/groupFilter.js';
 import { setLeadTypeForMatching } from '../domain/leadEdit.js';
 import { createCustomField, deleteCustomField, listCustomFields, moveCustomField, updateCustomField } from '../domain/customFields.js';
@@ -51,6 +51,8 @@ export function registerLeadRoutes(
 
   // ---------- leads ----------
   app.get('/api/leads', async (req) => listLeads(db, toLeadFilter(LeadQuery.parse(req.query)), LeadPaging.parse(req.query)));
+  // Someone called from a number no lead has: a lead with just that number, to call and fill in.
+  app.post('/api/leads/typed-in', async (req) => addTypedLead(db, z.object({ phone: z.string().trim().min(1).max(40) }).parse(req.body).phone));
   // Fixes the lead type after import: every lead matching the filters (e.g. one batch) gets the new type and its price.
   app.post('/api/leads/set-type', async (req) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
