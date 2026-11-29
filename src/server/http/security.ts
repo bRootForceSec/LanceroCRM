@@ -70,9 +70,12 @@ export function registerSecurity(app: FastifyInstance, opts: { token: string; po
     reply.header('x-frame-options', 'DENY');
     reply.header('referrer-policy', 'no-referrer');
     reply.header('cache-control', 'no-store');
+    // Calling from the computer: Twilio's calling library talks to Twilio (wss/https *.twilio.com) and plays its ring
+    // and hang-up sounds from sdk.twilio.com. The call's audio itself is WebRTC, which this policy doesn't cover.
     reply.header(
       'content-security-policy',
-      "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+      "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
+        "connect-src 'self' https://*.twilio.com wss://*.twilio.com; media-src 'self' blob: https://sdk.twilio.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     );
     return payload;
   });

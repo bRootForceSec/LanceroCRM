@@ -1,0 +1,232 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import { createHmac } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { FastifyInstance } from 'fastify';
+import { tempConfig, sampleCsv } from '../helpers.js';
+import { openDatabase, type DB } from '../../src/server/db/connection.js';
+import { parseSpreadsheet } from '../../src/server/domain/spreadsheet.js';
+import { suggestMapping } from '../../src/server/domain/mapping.js';
+import { commitImport } from '../../src/server/domain/importer.js';
+import { logManualCall, voidCall } from '../../src/server/domain/calls.js';
+import { Phone, phoneDiagnostics } from '../../src/server/domain/phone.js';
+import { readCallRecord, voiceToken } from '../../src/server/domain/twilio.js';
+import type { Fetch } from '../../src/server/domain/googleCalendar.js';
+import { Secrets } from '../../src/server/ai/settings.js';
+import { buildApp } from '../../src/server/http/app.js';
+import { uuidv7 } from '../../src/server/ids.js';
+
+const TOKEN = 'test-token-0123456789abcdef0123456789abcdef';
+const auth = { host: '127.0.0.1:5170', cookie: `mpcrm_session=${TOKEN}` };
+const write = { ...auth, origin: 'http://127.0.0.1:5170' };
+const AC = `AC${'a'.repeat(32)}`;
+const SK = `SK${'b'.repeat(32)}`;
+const AP = `AP${'c'.repeat(32)}`;
+const SECRET = 'the-api-key-secret-0123456789';
+const sid = (n: number) => `CA${String(n).padStart(32, '0')}`;
+const key = () => `k-${uuidv7()}`;
+
+let db: DB;
+let dataDir: string;
+let secrets: Secrets;
+let phone: Phone;
+let jane: string;
+let janePhone: string;
+let num: string;
+let twilio: FakeTwilio;
+
+/** Twilio's Calls API, just enough: a parent call per CallSid and the child leg its Dial made. */
+class FakeTwilio {
+  calls = new Map<string, { parent: Record<string, unknown>; children: Record<string, unknown>[] }>();
+  seen: { url: string; auth: string | undefined }[] = [];
+  fetch: Fetch = async (url, init) => {
+    this.seen.push({ url, auth: init?.headers?.authorization });
+    const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) });
+    const none = { ok: false, status: 404, json: async () => ({}), text: async () => '' };
+    const m = /\/Calls\/(CA\w+)\.json$/.exec(url);
+    if (m) return this.calls.has(m[1]!) ? ok(this.calls.get(m[1]!)!.parent) : none;
+    const p = /ParentCallSid=(CA\w+)/.exec(url);
+    if (p) return ok({ calls: this.calls.get(p[1]!)?.children ?? [] });
+    if (url.endsWith(`/Accounts/${AC}.json`)) return ok({ friendly_name: 'My account', status: 'active', type: 'Full' });
+    if (url.endsWith(`/Applications/${AP}.json`)) return ok({ friendly_name: 'CRM calls' });
+    return none;
+  };
+}
+
+const t = (s: number) => new Date(Date.parse('2026-11-20T15:00:00Z') + s * 1000).toUTCString();
+
+beforeEach(async () => {
+  const c = tempConfig();
+  dataDir = c.dataDir;
+  db = openDatabase(c.dbFile);
+  const parsed = await parseSpreadsheet(sampleCsv(), 'a.csv');
+  const sheet = parsed.sheets[0]!;
+  commitImport(db, parsed, sheet, suggestMapping(sheet.headers), { name: 'b1' });
+  const j = db.prepare("SELECT id, phone_e164 FROM lead WHERE first_name = 'Jane'").get() as { id: string; phone_e164: string };
+  jane = j.id;
+  janePhone = j.phone_e164;
+  num = uuidv7();
+  db.prepare("INSERT INTO caller_number (id, e164, label, created_at) VALUES (?, '+16145550199', 'Line A', ?)").run(num, new Date().toISOString());
+  secrets = Secrets.inDataDir(dataDir);
+  twilio = new FakeTwilio();
+  phone = new Phone(db, secrets, twilio.fetch);
+});
+
+const setUpTwilio = () => {
+  phone.saveKeys({ account_sid: AC, api_key_sid: SK, api_key_secret: SECRET });
+  phone.saveSettings({ twiml_app_sid: AP });
+};
+
+describe('calling from the computer', () => {
+  it('uses the fake phone until the Twilio keys and TwiML App are saved, and says what is missing', () => {
+    expect(phone.status()).toMatchObject({ provider: 'fake', missing: ['your Twilio Account SID and API key', 'the SID of your TwiML App'] });
+    expect(phone.token(false)).toEqual({ provider: 'fake', identity: 'crm' });
+    phone.saveKeys({ account_sid: AC, api_key_sid: SK, api_key_secret: SECRET });
+    expect(phone.status()).toMatchObject({ provider: 'fake', missing: ['the SID of your TwiML App'] });
+    phone.saveSettings({ twiml_app_sid: AP });
+    const s = phone.status();
+    expect(s).toMatchObject({ provider: 'twilio', missing: [], saved: { twilio_account_sid: true, twilio_api_key_sid: true, twilio_api_key_secret: true } });
+    expect(JSON.stringify(s)).not.toContain(SECRET);
+    expect(s.twiml.incoming).toContain('<Client>crm</Client>');
+    // The keys are in the 0600 secrets file, not the database.
+    expect(JSON.stringify(db.prepare('SELECT * FROM app_setting').all())).not.toContain(SECRET);
+    if (process.platform !== 'win32') expect(fs.statSync(path.join(dataDir, 'secrets.json')).mode & 0o777).toBe(0o600);
+    expect(() => phone.saveKeys({ account_sid: 'nope', api_key_sid: SK, api_key_secret: SECRET })).toThrow();
+  });
+
+  it('signs a Twilio Voice token with the API key: outgoing through the TwiML App, incoming to the identity', () => {
+    const now = Date.parse('2026-11-20T15:00:00Z');
+    const { token, expires_at } = voiceToken({ account_sid: AC, api_key_sid: SK, api_key_secret: SECRET }, AP, 'crm', now);
+    const [h, p, sig] = token.split('.');
+    expect(createHmac('sha256', SECRET).update(`${h}.${p}`).digest('base64url')).toBe(sig);
+    expect(JSON.parse(Buffer.from(h!, 'base64url').toString())).toEqual({ alg: 'HS256', typ: 'JWT', cty: 'twilio-fpa;v=1' });
+    const body = JSON.parse(Buffer.from(p!, 'base64url').toString());
+    expect(body).toMatchObject({ iss: SK, sub: AC, exp: now / 1000 + 3600, grants: { identity: 'crm', voice: { incoming: { allow: true }, outgoing: { application_sid: AP } } } });
+    expect(expires_at).toBe('2026-11-20T16:00:00.000Z');
+  });
+
+  it('places as many dials as you like, back to back, and only to the lead\'s own numbers', () => {
+    const a = phone.startDial({ lead_id: jane, to_e164: janePhone, from_number_id: num, idempotency_key: 'dial-key-1' });
+    const b = phone.startDial({ lead_id: jane, to_e164: janePhone, from_number_id: num, idempotency_key: 'dial-key-2' });
+    expect(a).toMatchObject({ provider: 'fake', from_e164: '+16145550199', duplicate: false });
+    expect(b.dial_id).not.toBe(a.dial_id);
+    expect(phone.startDial({ lead_id: jane, to_e164: janePhone, from_number_id: num, idempotency_key: 'dial-key-1' })).toMatchObject({ dial_id: a.dial_id, duplicate: true });
+    expect(() => phone.startDial({ lead_id: jane, to_e164: '+13125550000', idempotency_key: key() })).toThrow(/this lead's numbers/);
+    // Twilio needs a caller ID; the fake phone doesn't.
+    expect(phone.startDial({ lead_id: jane, to_e164: janePhone, idempotency_key: key() }).from_e164).toBeNull();
+    setUpTwilio();
+    expect(() => phone.startDial({ lead_id: jane, to_e164: janePhone, idempotency_key: key() })).toThrow(/caller ID/);
+  });
+
+  it('works out ring and talk time from what the browser saw, and puts them on the call you save', () => {
+    const d = phone.startDial({ lead_id: jane, to_e164: janePhone, from_number_id: num, idempotency_key: key() });
+    // Placed a minute ago, so the browser's times are all in the past.
+    const at0 = new Date(Date.now() - 60_000).toISOString();
+    db.prepare('UPDATE phone_dial SET requested_at = ? WHERE id = ?').run(at0, d.dial_id);
+    const at = (s: number) => new Date(Date.parse(at0) + s * 1000).toISOString();
+    phone.dialEvent(d.dial_id, { state: 'ringing', at: at(1) });
+    phone.dialEvent(d.dial_id, { state: 'answered', at: at(12) });
+    phone.dialEvent(d.dial_id, { state: 'ringing', at: at(13) }); // late, ignored
+    const r = phone.dialEvent(d.dial_id, { state: 'ended', at: at(12) });
+    expect(r).toMatchObject({ state: 'ended', ring_seconds: 12, talk_seconds: 0 });
+
+    const { call_id } = logManualCall(db, { lead_id: jane, idempotency_key: key(), outcome_code: 'no_answer', dial_ids: [d.dial_id] });
+    expect(db.prepare('SELECT provider, ring_seconds, talk_seconds, state_confirmed_by FROM call WHERE id = ?').get(call_id))
+      .toEqual({ provider: 'fake', ring_seconds: 12, talk_seconds: 0, state_confirmed_by: 'client' });
+    expect(phoneDiagnostics(db)).toEqual([]);
+
+    // Undo lets go of the dial, and the call saved in its place takes it again.
+    const undone = voidCall(db, call_id, 'undo');
+    expect(undone.dial_ids).toEqual([d.dial_id]);
+    expect(phoneDiagnostics(db).map((x) => x.problems)).toEqual([['no outcome saved for it']]);
+    const again = logManualCall(db, { lead_id: jane, idempotency_key: key(), outcome_code: 'no_answer', dial_ids: undone.dial_ids });
+    expect((db.prepare('SELECT call_id FROM phone_dial WHERE id = ?').get(d.dial_id) as { call_id: string }).call_id).toBe(again.call_id);
+    // A dial belongs to one call.
+    expect(() => logManualCall(db, { lead_id: jane, idempotency_key: key(), outcome_code: 'no_answer', dial_ids: [d.dial_id] })).toThrow(/another call/);
+  });
+
+  it('keeps talk time you typed yourself', () => {
+    const d = phone.startDial({ lead_id: jane, to_e164: janePhone, idempotency_key: key() });
+    phone.dialEvent(d.dial_id, { state: 'answered' });
+    phone.dialEvent(d.dial_id, { state: 'ended' });
+    const { call_id } = logManualCall(db, { lead_id: jane, idempotency_key: key(), outcome_code: 'no_answer', talk_seconds: 300, dial_ids: [d.dial_id] });
+    expect((db.prepare('SELECT talk_seconds FROM call WHERE id = ?').get(call_id) as { talk_seconds: number }).talk_seconds).toBe(300);
+  });
+
+  it("fills in ring and talk time from Twilio's record of the call once it's in", async () => {
+    setUpTwilio();
+    const a = phone.startDial({ lead_id: jane, to_e164: janePhone, from_number_id: num, idempotency_key: key() });
+    const b = phone.startDial({ lead_id: jane, to_e164: janePhone, from_number_id: num, idempotency_key: key() });
+    phone.dialEvent(a.dial_id, { state: 'ended', provider_call_id: sid(1) });
+    phone.dialEvent(b.dial_id, { state: 'answered', provider_call_id: sid(2) });
+    phone.dialEvent(b.dial_id, { state: 'ended' });
+    const { call_id } = logManualCall(db, { lead_id: jane, idempotency_key: key(), outcome_code: 'no_answer', dial_count: 2, dial_ids: [a.dial_id, b.dial_id] });
+
+    // First dial: nobody picked up after 25 seconds. Second: rang 9 seconds, talked 95.
+    twilio.calls.set(sid(1), {
+      parent: { sid: sid(1), status: 'completed', start_time: t(0), end_time: t(25), duration: '25' },
+      children: [{ sid: 'CAchild1', status: 'no-answer', start_time: t(0), end_time: t(25), duration: null }],
+    });
+    // Twilio hasn't got the second yet.
+    expect(await phone.reconcile()).toBe(1);
+    expect(phoneDiagnostics(db).map((x) => x.problems)).toEqual([['Twilio has not confirmed this call yet']]);
+    twilio.calls.set(sid(2), {
+      parent: { sid: sid(2), status: 'completed', start_time: t(100), end_time: t(205), duration: '105' },
+      children: [{ sid: 'CAchild2', status: 'completed', start_time: t(100), end_time: t(204), duration: '95' }],
+    });
+    expect(await phone.reconcile()).toBe(1);
+    expect(db.prepare('SELECT provider, provider_session_id, ring_seconds, talk_seconds, hangup_cause, state_confirmed_by FROM call WHERE id = ?').get(call_id))
+      .toEqual({ provider: 'twilio', provider_session_id: sid(2), ring_seconds: 25 + 9, talk_seconds: 95, hangup_cause: 'completed', state_confirmed_by: 'provider' });
+    expect((db.prepare("SELECT count(*) n FROM call_event WHERE call_id = ? AND event_type = 'call.record_reconciled'").get(call_id) as { n: number }).n).toBe(2);
+    expect(phoneDiagnostics(db)).toEqual([]);
+    // Signed in with the API key, never anything else.
+    expect(twilio.seen.every((s) => s.auth === `Basic ${Buffer.from(`${SK}:${SECRET}`).toString('base64')}`)).toBe(true);
+    expect(await phone.reconcile()).toBe(0);
+  });
+
+  it('reads busy and failed legs as not answered', () => {
+    const r = readCallRecord(
+      { sid: sid(3), status: 'completed', start_time: t(0), end_time: t(4), duration: '4' },
+      [{ sid: 'CAx', status: 'busy', start_time: t(0), end_time: t(4), duration: null }],
+    );
+    expect(r).toMatchObject({ final: true, answered: false, ring_seconds: 4, talk_seconds: 0, hangup_cause: 'busy' });
+    expect(readCallRecord({ sid: sid(4), status: 'in-progress', start_time: t(0), end_time: null, duration: null }, []).final).toBe(false);
+  });
+
+  it('a fresh Calling screen ends any dial left open from before', () => {
+    const d = phone.startDial({ lead_id: jane, to_e164: janePhone, idempotency_key: key() });
+    phone.dialEvent(d.dial_id, { state: 'answered' });
+    phone.token(true);
+    expect(db.prepare('SELECT state, error FROM phone_dial WHERE id = ?').get(d.dial_id)).toMatchObject({ state: 'ended', error: expect.stringMatching(/closed or reloaded/) });
+  });
+});
+
+describe('phone routes', () => {
+  let app: FastifyInstance;
+  beforeEach(async () => {
+    app = await buildApp({ db, config: { ...tempConfig(), dataDir }, token: TOKEN, secrets, phone });
+  });
+
+  it('saves the keys, checks them with Twilio, and never sends a secret back', async () => {
+    let r = await app.inject({ method: 'PUT', url: '/api/phone/keys', headers: write, payload: { account_sid: AC, api_key_sid: SK, api_key_secret: SECRET } });
+    expect(r.statusCode).toBe(200);
+    expect(r.body).not.toContain(SECRET);
+    r = await app.inject({ method: 'PUT', url: '/api/phone/settings', headers: write, payload: { twiml_app_sid: AP } });
+    expect(r.json().provider).toBe('twilio');
+    r = await app.inject({ method: 'POST', url: '/api/phone/check', headers: write, payload: {} });
+    expect(r.json()).toEqual({ account: 'My account', app: 'CRM calls' });
+    r = await app.inject({ method: 'POST', url: '/api/phone/token', headers: write, payload: { fresh: true } });
+    expect(r.json()).toMatchObject({ provider: 'twilio', identity: 'crm' });
+    r = await app.inject({ method: 'POST', url: '/api/phone/dials', headers: write, payload: { lead_id: jane, to_e164: janePhone, from_number_id: num, idempotency_key: key() } });
+    expect(r.json()).toMatchObject({ provider: 'twilio', duplicate: false });
+    const dial = r.json().dial_id;
+    r = await app.inject({ method: 'POST', url: `/api/phone/dials/${dial}/events`, headers: write, payload: { state: 'ended', provider_call_id: sid(9) } });
+    expect(r.json().state).toBe('ended');
+    r = await app.inject({ method: 'POST', url: `/api/leads/${jane}/calls`, headers: write, payload: { idempotency_key: key(), outcome_code: 'no_answer', dial_ids: [dial] } });
+    expect(r.statusCode).toBe(200);
+    r = await app.inject({ method: 'GET', url: '/api/phone/diagnostics', headers: auth });
+    expect(r.json().dials[0].problems).toEqual(['Twilio has not confirmed this call yet']);
+    r = await app.inject({ method: 'DELETE', url: '/api/phone/keys', headers: write });
+    expect(r.json().provider).toBe('fake');
+  });
+});

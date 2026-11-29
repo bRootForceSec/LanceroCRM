@@ -13,6 +13,7 @@ import { TodayPage } from './pages/TodayPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { UpdateBar } from './components/UpdateBar';
 import { CallbackAlerts } from './components/CallbackAlerts';
+import { IncomingCall } from './components/PhoneBar';
 import { buildKeyMap, type CallingSettingsResponse, type KeyMap } from './shortcuts';
 import { getStored, getStoredJson, setStored, setStoredJson } from './storage';
 import { todayRange, ymd } from './when';
@@ -168,6 +169,7 @@ export function App() {
           {page === 'settings' && <SettingsPage />}
         </div>
         <CallbackAlerts />
+        <IncomingCall />
         {toastMsg && (
           <div className={`toast ${toastMsg.kind === 'error' ? 'error' : ''}`} role="status">
             {toastMsg.msg}

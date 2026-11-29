@@ -27,6 +27,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^0.131.0",
     "@fastify/static": "^10.1.6",
+    "@twilio/voice-sdk": "^2.19.0",
     "better-sqlite3": "^13.0.3",
     "csv-parse": "^7.0.3",
     "electron-updater": "^6.8.9",
@@ -120,7 +121,10 @@
         }
       ],
       "icon": "assets/icon.png",
-      "category": "public.app-category.business"
+      "category": "public.app-category.business",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "The CRM uses your microphone when you call leads from this computer."
+      }
     },
     "linux": {
       "target": [

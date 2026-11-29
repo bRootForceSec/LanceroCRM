@@ -238,6 +238,7 @@ export function registerLeadRoutes(
       appointment_for: z.string().max(20).nullish(),
       on_the_spot: z.boolean().nullish(),
       objections: z.array(z.object({ code: z.string().max(40), note: z.string().max(2000).nullish() })).max(20).nullish(),
+      dial_ids: z.array(z.string().max(64)).max(200).nullish(),
     }).parse(req.body);
     const r = logManualCall(db, { ...b, lead_id: id });
     // Rules for this outcome run after the call is saved; one that fails is in the rules log, never the call's error.

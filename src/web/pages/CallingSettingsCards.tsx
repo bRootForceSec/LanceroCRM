@@ -171,6 +171,7 @@ export function CallingCard() {
             ['copy', 'Copy the number', 'Paste it into Sideline or your dialer.'],
             ['qr', 'Show a QR code', 'Scan it with your phone camera to call. Works on Android and iPhone.'],
             ['kdeconnect', 'Send to my phone with KDE Connect', 'Your phone opens its dialer with the number filled in. Needs KDE Connect on this computer and the phone.'],
+            ['computer', 'Call from this computer', 'Calls go out through Twilio with your headset, and ring and talk time fill in by themselves. Set up Twilio below; until then a practice phone stands in.'],
           ] as const).map(([v, label, help]) => (
             <label key={v} className="choice">
               <input type="radio" name="dial_method" checked={s.dial_method === v} onChange={() => set({ dial_method: v })} />

@@ -29,6 +29,8 @@ export const SHORTCUT_ACTIONS = {
   voicemail: { label: 'Tick (or untick) "Left voicemail" for this call', keys: ['v'] },
   switch_mode: { label: 'Show every button, not only the ones for this lead', keys: ['m'] },
   text: { label: 'Text this lead: pick a text with 1-9 to show it as a QR code for your phone', keys: ['t'] },
+  hangup: { label: 'Hang up (calling from the computer)', keys: ['h'] },
+  mute: { label: 'Mute or unmute your microphone (calling from the computer)', keys: ['u'] },
 } as const;
 export type ShortcutAction = keyof typeof SHORTCUT_ACTIONS;
 
@@ -64,8 +66,11 @@ export const CallingSettings = z.object({
     .default({ no_show: [], sat_no_sale: [], prezi: [] }),
   /** From this hour on, a new appointment or callback defaults to tomorrow morning instead of today. */
   late_cutoff_hour: z.number().int().min(0).max(24).default(21),
-  /** How "dial" works: copy the number, show a QR code for your phone, or send it to your phone with KDE Connect. */
-  dial_method: z.enum(['copy', 'qr', 'kdeconnect']).default('copy'),
+  /**
+   * How "dial" works: copy the number, show a QR code for your phone, send it to your phone with KDE Connect, or call
+   * from this computer with your headset (Twilio; shared/phone.ts).
+   */
+  dial_method: z.enum(['copy', 'qr', 'kdeconnect', 'computer']).default('copy'),
   kdeconnect_device: z.string().max(100).nullable().default(null),
   /** Fill talk minutes from the timer when you save. */
   use_timer: z.boolean().default(true),

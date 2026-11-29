@@ -10,6 +10,7 @@ import { callObjections, recordObjections, type ObjectionInput } from './objecti
 import { appointmentTimeOfCall, cancelAppointmentsOfCall, recordAppointmentTime } from './appointments.js';
 import { currentOpenerVersion } from './scripts.js';
 import { loadOutcomeOverrides } from '../db/outcomeCodes.js';
+import { attachDials, detachDials } from './phone.js';
 import { buttonById, loadButtons, pressButtonTags, retagChangedOutcome, saveAskedFields, undoButtonTags } from './buttons.js';
 
 export interface ManualCallInput {
@@ -45,6 +46,8 @@ export interface ManualCallInput {
   on_the_spot?: boolean | null;
   /** Objections heard on the call (chips on the Calling screen). */
   objections?: ObjectionInput[] | null;
+  /** The dials placed from the computer for this call (domain/phone.ts): their ring and talk time go on the call. */
+  dial_ids?: string[] | null;
 }
 
 interface OutcomeRow {
@@ -144,6 +147,7 @@ export function logManualCall(db: DB, input: ManualCallInput) {
       );
     }
     recordObjections(db, callId, input.objections ?? [], 'manual', now);
+    attachDials(db, callId, lead.id, input.dial_ids ?? [], input.talk_seconds != null, now);
     if (input.appointment_for) {
       if (!outcomeDef(outcome.code)?.apptSet) throw new DomainError('only an appointment set takes an appointment time');
       recordAppointmentTime(db, lead.id, callId, input.from_number_id ?? null, input.appointment_for, now, !!input.on_the_spot);
@@ -173,6 +177,7 @@ export function voidCall(db: DB, callId: string, reason?: string | null) {
        VALUES (?, ?, 'manual', ?, 'manual.voided', 'call.voided', ?, ?, ?)`,
     ).run(uuidv7(), callId, `void:${callId}`, now, now, JSON.stringify({ reason: reason ?? null }));
     const out = currentOutcome(db, callId);
+    const dialIds = detachDials(db, callId);
     undoButtonTags(db, callId, now);
     const appointmentFor = appointmentTimeOfCall(db, callId);
     cancelAppointmentsOfCall(db, callId);
@@ -194,6 +199,7 @@ export function voidCall(db: DB, callId: string, reason?: string | null) {
       note: note?.body ?? null,
       appointment_for: appointmentFor,
       objections: callObjections(db, callId),
+      dial_ids: dialIds,
     };
   })();
 }
@@ -352,7 +358,7 @@ export function callHistory(
   const search = searchWhere(q.search);
   const rows = db
     .prepare(
-      `SELECT c.id, c.lead_id, c.channel, c.from_number_id, c.from_e164, c.to_e164, c.requested_at, c.state, c.talk_seconds, c.dial_count, c.lead_seconds, c.voided_at,
+      `SELECT c.id, c.lead_id, c.channel, c.provider, c.ring_seconds, c.from_number_id, c.from_e164, c.to_e164, c.requested_at, c.state, c.talk_seconds, c.dial_count, c.lead_seconds, c.voided_at,
               c.time_known,
               ${LEAD_NAME} lead_name, l.county, n.label from_label,
               (SELECT o.outcome_code FROM call_outcome o WHERE o.call_id = c.id
