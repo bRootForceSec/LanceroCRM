@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api } from '../api';
+import { api, fmtDateTime, fmtPhone } from '../api';
 import { useApp } from '../App';
 import type { PhoneStatus } from '../../shared/phone';
 
@@ -106,6 +106,71 @@ export function PhoneCard() {
           ))}
         </span>
       </div>
+    </div>
+  );
+}
+
+interface DiagRow {
+  id: string;
+  lead_id: string;
+  lead_name: string;
+  provider: string;
+  to_e164: string;
+  requested_at: string;
+  state: string;
+  ring_seconds: number | null;
+  talk_seconds: number | null;
+  problems: string[];
+}
+
+/**
+ * Diagnostics: calls from the computer in the last 14 days that need a look (Twilio hasn't confirmed them, they
+ * didn't go through, or no outcome was saved for them), and a button to ask Twilio for its records now.
+ */
+export function PhoneDiagnostics() {
+  const { toast, openLead } = useApp();
+  const [rows, setRows] = useState<DiagRow[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => api.get<{ dials: DiagRow[] }>('/phone/diagnostics').then((r) => setRows(r.dials)).catch((e: Error) => toast(e.message, 'error')), [toast]);
+  useEffect(() => void load(), [load]);
+  const reconcile = async () => {
+    setBusy(true);
+    try {
+      const r = await api.post<{ confirmed: number }>('/phone/reconcile', {});
+      toast(`Twilio confirmed ${r.confirmed} call${r.confirmed === 1 ? '' : 's'}`);
+      await load();
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!rows) return null;
+  return (
+    <div className="card">
+      <h2>Calls to check</h2>
+      <p className="help">
+        Calls from this computer in the last 14 days that need a look. Twilio's record of each call (ring and talk time) is looked up a few seconds after it
+        ends and every few minutes.{' '}
+        <button className="btn small" disabled={busy} onClick={reconcile}>Ask Twilio now</button>
+      </p>
+      {rows.length === 0 ? <div className="empty">Nothing to check.</div> : (
+        <table>
+          <thead><tr><th>When</th><th>Lead</th><th>Number</th><th>Ring</th><th>Talk</th><th>What's wrong</th></tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id}>
+                <td>{fmtDateTime(r.requested_at)}</td>
+                <td><button className="link" onClick={() => openLead(r.lead_id)}>{r.lead_name}</button></td>
+                <td>{fmtPhone(r.to_e164)}</td>
+                <td>{r.ring_seconds != null ? `${r.ring_seconds}s` : ''}</td>
+                <td>{r.talk_seconds != null ? `${r.talk_seconds}s` : ''}</td>
+                <td>{r.problems.join('; ')}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </div>
   );
 }

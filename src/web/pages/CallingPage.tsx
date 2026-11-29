@@ -698,7 +698,7 @@ export function CallingPage() {
               <button className="btn small" onClick={backToList}>Back to list</button>
             </div>
           )}
-          {settings?.dial_method === 'computer' && <PhoneBar hangupKey={k('hangup')} muteKey={k('mute')} />}
+          {settings?.dial_method === 'computer' && <PhoneBar hangupKey={k('hangup')} muteKey={k('mute')} practiceFrom={phoneNow} />}
           {!detail ? (
             <div className="empty">Select a lead from the list, or import leads first.</div>
           ) : (

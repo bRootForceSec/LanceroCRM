@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { fmtPhone } from '../api';
+import { useApp } from '../App';
 import { phone, usePhone, type LiveCall } from '../phone';
 
 // The phone on the Calling screen when you call from the computer: what the call is doing with its ring and talk
@@ -12,6 +13,10 @@ const clock = (ms: number) => {
 
 function said(c: LiveCall, now: number): string {
   const to = fmtPhone(c.to);
+  if (c.direction === 'in') {
+    if (c.state === 'answered') return `Talking with ${to} (they called) · ${clock(now - (c.answeredAt ?? now))}`;
+    return `Ended · they called, talked ${clock((c.endedAt ?? now) - (c.answeredAt ?? now))}`;
+  }
   if (c.state === 'connecting') return `Calling ${to}…`;
   if (c.state === 'ringing') return `Ringing ${to} · ${clock(now - c.startedAt)}`;
   if (c.state === 'answered') return `Talking with ${to} · ${clock(now - (c.answeredAt ?? now))}`;
@@ -20,7 +25,12 @@ function said(c: LiveCall, now: number): string {
   return c.answeredAt ? `Ended · rang ${rang}, talked ${clock((c.endedAt ?? now) - c.answeredAt)}` : `Ended · rang ${rang}, no answer`;
 }
 
-export function PhoneBar({ hangupKey, muteKey }: { hangupKey: string; muteKey: string }) {
+export function PhoneBar({ hangupKey, muteKey, practiceFrom }: {
+  hangupKey: string;
+  muteKey: string;
+  /** The lead's number on screen: the practice phone can ring as if it called you back. */
+  practiceFrom?: string | null;
+}) {
   const p = usePhone();
   const [now, setNow] = useState(Date.now());
   const [audio, setAudio] = useState(false);
@@ -48,6 +58,9 @@ export function PhoneBar({ hangupKey, muteKey }: { hangupKey: string; muteKey: s
             </button>
           </>
         )}
+        {p.provider === 'fake' && !live && !p.incoming && practiceFrom && (
+          <button className="btn small" onClick={() => phone.practiceRing(practiceFrom)} title="See what a callback looks like: this lead's number rings in">Practice a callback</button>
+        )}
         <button className="btn small" onClick={() => { setAudio(!audio); if (!audio) void phone.loadDevices(); }} aria-expanded={audio}>Mic and speaker</button>
       </div>
       {p.error && <div className="error">{p.error}</div>}
@@ -74,6 +87,31 @@ export function PhoneBar({ hangupKey, muteKey }: { hangupKey: string; muteKey: s
           {!named && <button className="btn small" onClick={() => void phone.allowMic()}>Allow the microphone</button>}
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * Someone calling one of your numbers, on any page: who it is (the lead with that number, if there is one), Answer
+ * (which opens their lead on the Calling screen) and Decline.
+ */
+export function IncomingCall() {
+  const { openLead, calling } = useApp();
+  const p = usePhone();
+  const computer = calling?.settings.dial_method === 'computer';
+  // Ready to ring from the moment the app opens, whatever page you're on.
+  useEffect(() => { if (computer) void phone.start(); }, [computer]);
+  if (!p.incoming) return null;
+  const answer = () => {
+    const leadId = phone.answer();
+    if (leadId) openLead(leadId);
+  };
+  return (
+    <div className="incoming-call" role="alertdialog" aria-label="Incoming call">
+      <b>{p.incoming.name ? `${p.incoming.name} is calling` : 'Incoming call'}</b> {fmtPhone(p.incoming.from) || p.incoming.from}
+      {!p.incoming.leadId && <span className="muted"> · no lead has this number</span>}
+      <button className="btn primary small" onClick={answer}>Answer</button>
+      <button className="btn danger small" onClick={() => phone.decline()}>Decline</button>
     </div>
   );
 }

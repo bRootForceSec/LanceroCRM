@@ -3,7 +3,7 @@ import { api, fmtDateTime } from '../api';
 import { useApp } from '../App';
 import { useLeadTypes } from '../leadTypes';
 import { CallingCard, ShortcutsCard, TextsCard } from './CallingSettingsCards';
-import { PhoneCard } from './PhoneCard';
+import { PhoneCard, PhoneDiagnostics } from './PhoneCard';
 import { UpdatePanel } from '../components/UpdateBar';
 import { ProductsCard } from './ProductsCard';
 import { GoogleCalendarCard } from './GoogleCalendarCard';
@@ -390,5 +390,5 @@ function countyMatches(c: County, find: string): boolean {
 /** Twilio's setup shows once the Dial button calls from this computer. */
 function PhoneSetup() {
   const { calling } = useApp();
-  return calling?.settings.dial_method === 'computer' ? <PhoneCard /> : null;
+  return calling?.settings.dial_method === 'computer' ? <><PhoneCard /><PhoneDiagnostics /></> : null;
 }

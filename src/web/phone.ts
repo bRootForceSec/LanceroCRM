@@ -7,6 +7,7 @@ import type { DialStarted, DialState, PhoneProviderName, PhoneToken } from '../s
 // for the whole app, so a call carries on while you move to the next lead. Twilio's calling library does the call; until
 // your Twilio keys are saved the fake phone stands in (it "rings" and "answers" with no sound), so the flow works
 // before Twilio is set up. Each dial is told to the server (domain/phone.ts), which fills in ring and talk time.
+// Someone calling one of your numbers back rings here too (the "incoming" TwiML Bin rings this phone's identity).
 
 const INPUT_KEY = 'mpcrm.phone.input';
 const OUTPUT_KEY = 'mpcrm.phone.output';
@@ -14,8 +15,11 @@ const OUTPUT_KEY = 'mpcrm.phone.output';
 export type LiveState = 'connecting' | 'ringing' | 'answered' | 'ended' | 'failed';
 
 export interface LiveCall {
-  dialId: string;
-  leadId: string;
+  /** The dial on the server; none for a call that came in. */
+  dialId: string | null;
+  leadId: string | null;
+  direction: 'out' | 'in';
+  /** The other end: the lead's number you called, or the number that called you. */
   to: string;
   from: string | null;
   state: LiveState;
@@ -37,6 +41,8 @@ export interface PhoneSnapshot {
   error: string | null;
   /** The call on now, or the last one (until the next dial). */
   call: LiveCall | null;
+  /** Someone calling you, not answered yet: their number, and the lead it's from if one has it. */
+  incoming: { from: string; leadId: string | null; name: string | null } | null;
   inputs: AudioDevice[];
   outputs: AudioDevice[];
   input: string;
@@ -52,18 +58,44 @@ interface Line {
 }
 type LineEvent = { state: Exclude<DialState, 'requested'>; sid?: string | null; error?: string | null };
 
+/** A call ringing in, as a backend gives it. */
+interface Ring {
+  from: string;
+  accept(on: (e: LineEvent) => void): Line;
+  reject(): void;
+  /** The caller gave up (or the call was taken elsewhere) before you answered. */
+  onGone(f: () => void): void;
+}
+
 interface Backend {
   provider: PhoneProviderName;
   dial(to: string, callerId: string | null, dialId: string, on: (e: LineEvent) => void): Promise<Line>;
+  /** The practice phone only: rings as if this number called. */
+  practiceRing?(from: string): void;
   setInput(id: string): Promise<void>;
   setOutput(id: string): Promise<void>;
   destroy(): void;
 }
 
 /** Pretends to call: rings at once, "answers" after a few seconds, and stays on until you hang up. */
-function fakeBackend(): Backend {
+function fakeBackend(incoming: (r: Ring) => void): Backend {
   return {
     provider: 'fake',
+    practiceRing(from) {
+      let gone: (() => void) | null = null;
+      const t = setTimeout(() => gone?.(), 30_000);
+      incoming({
+        from,
+        accept(on) {
+          clearTimeout(t);
+          let done = false;
+          setTimeout(() => on({ state: 'answered' }), 0);
+          return { hangup: () => { if (!done) { done = true; on({ state: 'ended' }); } }, mute() {} };
+        },
+        reject: () => clearTimeout(t),
+        onGone: (f) => { gone = f; },
+      });
+    },
     async dial(_to, _from, _id, on) {
       let done = false;
       const t1 = setTimeout(() => !done && on({ state: 'ringing' }), 300);
@@ -85,7 +117,21 @@ function fakeBackend(): Backend {
   };
 }
 
-async function twilioBackend(token: Extract<PhoneToken, { provider: 'twilio' }>, onError: (m: string) => void): Promise<Backend> {
+type TwilioCall = import('@twilio/voice-sdk').Call;
+
+/** A Twilio call's events, in our words. */
+function follow(call: TwilioCall, on: (e: LineEvent) => void) {
+  const sid = () => call.parameters?.CallSid ?? null;
+  call.on('ringing', () => on({ state: 'ringing', sid: sid() }));
+  call.on('accept', () => on({ state: 'answered', sid: sid() }));
+  call.on('disconnect', () => on({ state: 'ended', sid: sid() }));
+  call.on('cancel', () => on({ state: 'ended', sid: sid() }));
+  call.on('reject', () => on({ state: 'ended', sid: sid() }));
+  call.on('error', (e: { message?: string }) => on({ state: 'failed', sid: sid(), error: e.message ?? 'the call failed' }));
+  return { hangup: () => call.disconnect(), mute: (m: boolean) => call.mute(m) };
+}
+
+async function twilioBackend(token: Extract<PhoneToken, { provider: 'twilio' }>, onError: (m: string) => void, incoming: (r: Ring) => void): Promise<Backend> {
   const { Device } = await import('@twilio/voice-sdk');
   const device = new Device(token.token, { codecPreferences: ['opus', 'pcmu'] as never, tokenRefreshMs: 60_000 });
   device.on('tokenWillExpire', () => {
@@ -94,18 +140,28 @@ async function twilioBackend(token: Extract<PhoneToken, { provider: 'twilio' }>,
       .catch((e: Error) => onError(`Couldn't renew the Twilio sign-in: ${e.message}`));
   });
   device.on('error', (e: { message?: string }) => onError(`Twilio: ${e.message ?? 'something went wrong'}`));
+  // Callbacks: someone calling one of your numbers rings here while the CRM is open.
+  device.on('incoming', (call: TwilioCall) => {
+    incoming({
+      from: call.parameters?.From ?? '',
+      accept(on) {
+        const line = follow(call, on);
+        call.accept();
+        return line;
+      },
+      reject: () => call.reject(),
+      onGone(f) {
+        call.on('cancel', f);
+        call.on('disconnect', f);
+        call.on('reject', f);
+      },
+    });
+  });
+  device.register().catch((e: Error) => onError(`Callbacks won't ring here: ${e.message}`));
   return {
     provider: 'twilio',
     async dial(to, callerId, dialId, on) {
-      const call = await device.connect({ params: { To: to, CallerId: callerId ?? '', DialId: dialId } });
-      const sid = () => call.parameters?.CallSid ?? null;
-      call.on('ringing', () => on({ state: 'ringing', sid: sid() }));
-      call.on('accept', () => on({ state: 'answered', sid: sid() }));
-      call.on('disconnect', () => on({ state: 'ended', sid: sid() }));
-      call.on('cancel', () => on({ state: 'ended', sid: sid() }));
-      call.on('reject', () => on({ state: 'ended', sid: sid() }));
-      call.on('error', (e: { message?: string }) => on({ state: 'failed', sid: sid(), error: e.message ?? 'the call failed' }));
-      return { hangup: () => call.disconnect(), mute: (m) => call.mute(m) };
+      return follow(await device.connect({ params: { To: to, CallerId: callerId ?? '', DialId: dialId } }), on);
     },
     async setInput(id) {
       if (device.audio) await device.audio.setInputDevice(id || 'default');
@@ -124,6 +180,7 @@ let snap: PhoneSnapshot = {
   provider: null,
   error: null,
   call: null,
+  incoming: null,
   inputs: [],
   outputs: [],
   input: getStored(INPUT_KEY) ?? '',
@@ -142,6 +199,27 @@ function setCall(patch: Partial<LiveCall>) {
 let backend: Backend | null = null;
 let starting: Promise<Backend> | null = null;
 let line: Line | null = null;
+let ringing: Ring | null = null;
+
+/** Someone is calling: it rings until you answer or decline (or they give up). Busy on a call: they're turned away. */
+function onRing(r: Ring) {
+  if (phone.live() || ringing) return r.reject();
+  ringing = r;
+  set({ incoming: { from: r.from, leadId: null, name: null } });
+  r.onGone(() => {
+    if (ringing !== r) return;
+    ringing = null;
+    set({ incoming: null });
+  });
+  const digits = r.from.replace(/\D/g, '').slice(-10);
+  if (digits.length < 10) return;
+  api.get<{ rows: { id: string; first_name: string | null; last_name: string | null }[] }>('/leads', { search: digits })
+    .then(({ rows }) => {
+      const l = rows[0];
+      if (l && ringing === r) set({ incoming: { from: r.from, leadId: l.id, name: [l.first_name, l.last_name].filter(Boolean).join(' ') || null } });
+    })
+    .catch((e: Error) => set({ error: `Couldn't look up who's calling: ${e.message}` }));
+}
 
 /** Signs the phone in (once; again when the server's provider changed, like your Twilio keys just saved). */
 async function ready(want?: PhoneProviderName): Promise<Backend> {
@@ -152,7 +230,7 @@ async function ready(want?: PhoneProviderName): Promise<Backend> {
   starting = (async () => {
     // The first sign-in on this page: any dial left open from before (a reload mid-call) has ended.
     const t = await api.post<PhoneToken>('/phone/token', { fresh: !snap.provider });
-    const b = t.provider === 'twilio' ? await twilioBackend(t, (m) => set({ error: m })) : fakeBackend();
+    const b = t.provider === 'twilio' ? await twilioBackend(t, (m) => set({ error: m }), onRing) : fakeBackend(onRing);
     if (snap.input) await b.setInput(snap.input).catch(() => set({ input: '' }));
     if (snap.output) await b.setOutput(snap.output).catch(() => set({ output: '' }));
     backend = b;
@@ -194,7 +272,7 @@ export const phone = {
     const started = await api.post<DialStarted>('/phone/dials', { lead_id: leadId, to_e164: to, from_number_id: fromNumberId, idempotency_key: newKey() });
     const b = await ready(started.provider);
     const id = started.dial_id;
-    set({ error: null, call: { dialId: id, leadId, to, from: started.from_e164, state: 'connecting', startedAt: Date.now(), answeredAt: null, endedAt: null, muted: false, error: null } });
+    set({ error: null, call: { dialId: id, leadId, direction: 'out', to, from: started.from_e164, state: 'connecting', startedAt: Date.now(), answeredAt: null, endedAt: null, muted: false, error: null } });
     const on = (e: LineEvent) => {
       if (snap.call?.dialId !== id) return report(id, e);
       if (e.state === 'ringing') setCall({ state: 'ringing' });
@@ -214,6 +292,33 @@ export const phone = {
   hangup() {
     line?.hangup();
     line = null;
+  },
+
+  /** Answers the call ringing in. Returns its lead, if one has the number, to open it. */
+  answer(): string | null {
+    const r = ringing;
+    const who = snap.incoming;
+    if (!r || !who) return null;
+    ringing = null;
+    if (phone.live()) phone.hangup();
+    const at = Date.now();
+    set({ incoming: null, error: null, call: { dialId: null, leadId: who.leadId, direction: 'in', to: who.from, from: null, state: 'answered', startedAt: at, answeredAt: at, endedAt: null, muted: false, error: null } });
+    line = r.accept((e) => {
+      if (snap.call?.direction !== 'in' || snap.call.startedAt !== at) return;
+      if ((e.state === 'ended' || e.state === 'failed') && snap.call?.state === 'answered') setCall({ state: e.state, endedAt: Date.now(), error: e.error ?? null });
+    });
+    return who.leadId;
+  },
+
+  decline() {
+    ringing?.reject();
+    ringing = null;
+    set({ incoming: null });
+  },
+
+  /** The practice phone: rings as if this number called you back. */
+  practiceRing(from: string) {
+    backend?.practiceRing?.(from);
   },
 
   toggleMute() {

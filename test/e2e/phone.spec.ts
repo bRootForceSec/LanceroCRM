@@ -90,4 +90,22 @@ test('call from the computer with the practice phone, redial, hang up, save', as
   expect(calls[0].ring_seconds).toBeGreaterThanOrEqual(3);
   const diag = await (await page.request.get(`http://127.0.0.1:${PORT}/api/phone/diagnostics`)).json();
   expect(diag.dials).toEqual([]);
+
+  // A callback: the practice phone rings as if the lead on screen called. Answer opens their lead.
+  const caller = (await page.locator('.lead-name').innerText()).trim();
+  await bar.getByRole('button', { name: 'Practice a callback' }).click();
+  const ring = page.getByRole('alertdialog', { name: 'Incoming call' });
+  await expect(ring).toContainText(`${caller} is calling`);
+  await page.screenshot({ path: 'test-results/phone-incoming.png', fullPage: true });
+  await ring.getByRole('button', { name: 'Answer' }).click();
+  await expect(ring).toHaveCount(0);
+  await expect(bar).toContainText('(they called)');
+  await expect(page.locator('.lead-name')).toHaveText(caller);
+  await page.keyboard.press('h');
+  await expect(bar).toContainText('Ended · they called');
+
+  // Settings shows the calls to check: none.
+  await page.locator('.topbar nav').getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Calls to check' })).toBeVisible();
+  await expect(page.getByText('Nothing to check.')).toBeVisible();
 });
