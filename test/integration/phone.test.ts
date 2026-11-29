@@ -45,6 +45,10 @@ class FakeTwilio {
     this.seen.push({ url, auth: init?.headers?.authorization, method: init?.method ?? 'GET', body: init?.body });
     const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) });
     const none = { ok: false, status: 404, json: async () => ({}), text: async () => '' };
+    if (url.startsWith('https://api.twilio.com/') && init?.headers?.authorization !== `Basic ${Buffer.from(`${SK}:${SECRET}`).toString('base64')}`) {
+      const body = { code: 20003, message: 'Authenticate', status: 401 };
+      return { ok: false, status: 401, json: async () => body, text: async () => JSON.stringify(body) };
+    }
     const m = /\/Calls\/(CA\w+)\.json$/.exec(url);
     if (m) return this.calls.has(m[1]!) ? ok(this.calls.get(m[1]!)!.parent) : none;
     const p = /ParentCallSid=(CA\w+)/.exec(url);
@@ -282,5 +286,14 @@ describe('phone routes', () => {
     expect(r.json().dials[0].problems).toEqual(['Twilio has not confirmed this call yet']);
     r = await app.inject({ method: 'DELETE', url: '/api/phone/keys', headers: write });
     expect(r.json().provider).toBe('fake');
+  });
+
+  it("says why Twilio turned the keys down, with Twilio's own words", async () => {
+    // The account's Auth Token in place of the API key's secret: the commonest mix-up.
+    await app.inject({ method: 'PUT', url: '/api/phone/keys', headers: write, payload: { account_sid: AC, api_key_sid: SK, api_key_secret: 'f'.repeat(32) } });
+    const r = await app.inject({ method: 'POST', url: '/api/phone/check', headers: write, payload: {} });
+    expect(r.statusCode).toBe(502);
+    expect(r.json().error).toContain('Twilio said: Authenticate, error 20003');
+    expect(r.json().error).toContain('not your account\'s Auth Token');
   });
 });
