@@ -168,8 +168,9 @@ export class TwilioApi {
 
   /** Checks the keys work and the TwiML App exists. Says what's wrong in words. */
   async check(appSid: string | null): Promise<{ account: string; app: string | null }> {
-    const a = await this.get<{ friendly_name?: string; status?: string; type?: string }>('.json');
-    if (a.status && a.status !== 'active') throw new DomainError(`your Twilio account is ${a.status}`, 502);
+    // A Standard API key can't read the account itself (/Accounts/AC….json is for the Auth Token only), so the check
+    // reads one recent call, which every Standard key may do, the same as placing and reading calls.
+    await this.get<{ calls?: unknown[] }>('/Calls.json?PageSize=1');
     let app: string | null = null;
     if (appSid) {
       try {
@@ -179,7 +180,7 @@ export class TwilioApi {
         throw e;
       }
     }
-    return { account: `${a.friendly_name ?? 'Twilio account'}${a.type === 'Trial' ? ' (trial: it can only call numbers you verified in Twilio)' : ''}`, app };
+    return { account: `account ${this.creds.account_sid}`, app };
   }
 
   /** Twilio's record of a call the browser placed (its CallSid), or null when Twilio doesn't have it yet. */

@@ -53,7 +53,9 @@ class FakeTwilio {
     if (m) return this.calls.has(m[1]!) ? ok(this.calls.get(m[1]!)!.parent) : none;
     const p = /ParentCallSid=(CA\w+)/.exec(url);
     if (p) return ok({ calls: this.calls.get(p[1]!)?.children ?? [] });
-    if (url.endsWith(`/Accounts/${AC}.json`)) return ok({ friendly_name: 'My account', status: 'active', type: 'Full' });
+    // Like Twilio: a Standard API key can't read the account resource itself.
+    if (url.endsWith(`/Accounts/${AC}.json`)) return { ok: false, status: 401, json: async () => ({ code: 20003, message: 'Authenticate' }), text: async () => '' };
+    if (url.endsWith(`/Accounts/${AC}/Calls.json?PageSize=1`)) return ok({ calls: [] });
     if (url.endsWith(`/Applications/${AP}.json`)) return ok({ friendly_name: 'CRM calls' });
     if (url.includes('/AvailablePhoneNumbers/US/Local.json?AreaCode=614')) {
       return ok({ available_phone_numbers: [{ phone_number: '+16145550301', locality: 'Columbus', region: 'OH' }, { phone_number: '+16145550302', locality: 'Columbus', region: 'OH' }] });
@@ -272,7 +274,7 @@ describe('phone routes', () => {
     r = await app.inject({ method: 'PUT', url: '/api/phone/settings', headers: write, payload: { twiml_app_sid: AP } });
     expect(r.json().provider).toBe('twilio');
     r = await app.inject({ method: 'POST', url: '/api/phone/check', headers: write, payload: {} });
-    expect(r.json()).toEqual({ account: 'My account', app: 'CRM calls' });
+    expect(r.json()).toEqual({ account: `account ${AC}`, app: 'CRM calls' });
     r = await app.inject({ method: 'POST', url: '/api/phone/token', headers: write, payload: { fresh: true } });
     expect(r.json()).toMatchObject({ provider: 'twilio', identity: 'crm' });
     r = await app.inject({ method: 'POST', url: '/api/phone/dials', headers: write, payload: { lead_id: jane, to_e164: janePhone, from_number_id: num, idempotency_key: key() } });
