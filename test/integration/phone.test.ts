@@ -43,6 +43,9 @@ class FakeTwilio {
   /** Numbers already on the account, and caller IDs verified with Twilio. */
   mine = ['+16145550199'];
   verified: string[] = [];
+  /** The TwiML App's Request URL, and Twilio's Debugger errors. */
+  appUrl: string | null = 'https://handler.twilio.com/twiml/EHout';
+  alerts: Record<string, string>[] = [];
   bought = 0;
   fetch: Fetch = async (url, init) => {
     this.seen.push({ url, auth: init?.headers?.authorization, method: init?.method ?? 'GET', body: init?.body });
@@ -61,7 +64,8 @@ class FakeTwilio {
     if (url.endsWith('/OutgoingCallerIds.json?PageSize=1000')) return ok({ outgoing_caller_ids: this.verified.map((phone_number) => ({ phone_number })) });
     if (url.endsWith(`/Accounts/${AC}.json`)) return { ok: false, status: 401, json: async () => ({ code: 20003, message: 'Authenticate' }), text: async () => '' };
     if (url.endsWith(`/Accounts/${AC}/Calls.json?PageSize=1`)) return ok({ calls: [] });
-    if (url.endsWith(`/Applications/${AP}.json`)) return ok({ friendly_name: 'CRM calls' });
+    if (url.endsWith(`/Applications/${AP}.json`)) return ok({ friendly_name: 'CRM calls', voice_url: this.appUrl });
+    if (url.startsWith('https://monitor.twilio.com/v1/Alerts')) return ok({ alerts: this.alerts });
     if (url.includes('/AvailablePhoneNumbers/US/Local.json?AreaCode=614')) {
       return ok({ available_phone_numbers: [{ phone_number: '+16145550301', locality: 'Columbus', region: 'OH' }, { phone_number: '+16145550302', locality: 'Columbus', region: 'OH' }] });
     }
@@ -308,7 +312,7 @@ describe('phone routes', () => {
     r = await app.inject({ method: 'PUT', url: '/api/phone/settings', headers: write, payload: { twiml_app_sid: AP } });
     expect(r.json().provider).toBe('twilio');
     r = await app.inject({ method: 'POST', url: '/api/phone/check', headers: write, payload: {} });
-    expect(r.json()).toEqual({ account: `account ${AC}`, app: 'CRM calls' });
+    expect(r.json()).toEqual({ account: `account ${AC}`, app: 'CRM calls', app_url: 'https://handler.twilio.com/twiml/EHout', errors: [] });
     r = await app.inject({ method: 'POST', url: '/api/phone/token', headers: write, payload: { fresh: true } });
     expect(r.json()).toMatchObject({ provider: 'twilio', identity: 'crm' });
     r = await app.inject({ method: 'POST', url: '/api/phone/dials', headers: write, payload: { lead_id: jane, to_e164: janePhone, from_number_id: num, idempotency_key: key() } });
@@ -322,6 +326,22 @@ describe('phone routes', () => {
     expect(r.json().dials[0].problems).toEqual(['Twilio has not confirmed this call yet']);
     r = await app.inject({ method: 'DELETE', url: '/api/phone/keys', headers: write });
     expect(r.json().provider).toBe('fake');
+  });
+
+  it("says when the TwiML App doesn't send calls to the outgoing Bin, and shows Twilio's latest errors", async () => {
+    await app.inject({ method: 'PUT', url: '/api/phone/keys', headers: write, payload: { account_sid: AC, api_key_sid: SK, api_key_secret: SECRET } });
+    await app.inject({ method: 'PUT', url: '/api/phone/settings', headers: write, payload: { twiml_app_sid: AP, incoming_url: 'https://handler.twilio.com/twiml/EHin' } });
+    const check = () => app.inject({ method: 'POST', url: '/api/phone/check', headers: write, payload: {} });
+    twilio.appUrl = null;
+    let r = await check();
+    expect(r.statusCode).toBe(400);
+    expect(r.json().error).toContain('Your TwiML App "CRM calls" has no Request URL, so Twilio hangs up every call (31005)');
+    twilio.appUrl = 'https://handler.twilio.com/twiml/EHin';
+    expect((await check()).json().error).toContain('sends calls to the "incoming" Bin');
+    twilio.appUrl = 'https://handler.twilio.com/twiml/EHout';
+    twilio.alerts = [{ error_code: '13214', date_created: 'Mon, 30 Nov 2026 14:20:00 +0000', alert_text: 'Msg=Dial%3A+Invalid+callerId+value&sourceComponent=12000', more_info: 'https://www.twilio.com/docs/errors/13214' }];
+    r = await check();
+    expect(r.json().errors).toEqual([{ code: '13214', at: '2026-11-30T14:20:00.000Z', message: 'Dial: Invalid callerId value', more_info: 'https://www.twilio.com/docs/errors/13214' }]);
   });
 
   it("says why Twilio turned the keys down, with Twilio's own words", async () => {

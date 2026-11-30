@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, fmtDateTime, fmtPhone } from '../api';
 import { useApp } from '../App';
-import type { PhoneStatus } from '../../shared/phone';
+import type { PhoneCheck, PhoneStatus } from '../../shared/phone';
 
 // Settings → Calling, when the Dial button calls from this computer: your Twilio keys (kept in the secrets file, never
 // shown again), the TwiML App, the two TwiML Bins to paste in Twilio, and a check that it all works. Until it's set up,
@@ -14,6 +14,7 @@ export function PhoneCard() {
   const [app, setApp] = useState('');
   const [incoming, setIncoming] = useState('');
   const [busy, setBusy] = useState(false);
+  const [checked, setChecked] = useState<PhoneCheck | null>(null);
   const load = useCallback(() => api.get<PhoneStatus>('/phone').then((s) => { setV(s); setApp(s.settings.twiml_app_sid ?? ''); setIncoming(s.settings.incoming_url ?? ''); }).catch((e: Error) => toast(e.message, 'error')), [toast]);
   useEffect(() => void load(), [load]);
   if (!v) return null;
@@ -49,8 +50,12 @@ export function PhoneCard() {
     if (r) setV(r);
   };
   const check = async () => {
-    const r = await run(() => api.post<{ account: string; app: string | null }>('/phone/check', {}));
-    if (r) toast(`Twilio works: ${r.account}${r.app ? `, TwiML App "${r.app}"` : ''}`);
+    setChecked(null);
+    const r = await run(() => api.post<PhoneCheck>('/phone/check', {}));
+    if (r) {
+      toast(`Twilio works: ${r.account}${r.app ? `, TwiML App "${r.app}"` : ''}`);
+      setChecked(r);
+    }
   };
   const copy = (text: string, what: string) =>
     navigator.clipboard.writeText(text).then(() => toast(`Copied the ${what} TwiML`), () => toast('Could not copy; select the text instead', 'error'));
@@ -120,6 +125,24 @@ export function PhoneCard() {
           ))}
         </span>
       </div>
+      {checked && (
+        <div className="help">
+          {checked.app_url && <p>Your TwiML App sends calls to <code>{checked.app_url}</code>. That should be the "outgoing" Bin's URL.</p>}
+          {checked.errors.length === 0 ? <p>Twilio has no recent errors.</p> : (
+            <>
+              <p>Twilio's latest errors (Monitor → Errors in Twilio), newest first:</p>
+              <ul>
+                {checked.errors.map((e, i) => (
+                  <li key={i}>
+                    {fmtDateTime(e.at)}: <b>{e.code}</b> {e.message}{' '}
+                    {e.more_info && <a href={e.more_info} target="_blank" rel="noreferrer">what it means</a>}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }

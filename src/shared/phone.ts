@@ -82,3 +82,20 @@ export function twimlBins(identity: string): { outgoing: string; incoming: strin
       `<?xml version="1.0" encoding="UTF-8"?>\n<Response>\n  <Dial answerOnBridge="true" timeout="25">\n    <Client>${identity}</Client>\n  </Dial>\n</Response>`,
   };
 }
+
+/** One of Twilio's errors from its Debugger: its code (like 13214), when, and what it says. */
+export interface TwilioAlert {
+  code: string;
+  at: string;
+  message: string;
+  more_info: string | null;
+}
+
+/** What Settings → Calling → Check they work found. */
+export interface PhoneCheck {
+  account: string;
+  app: string | null;
+  /** Where the TwiML App sends calls (the "outgoing" Bin's URL). */
+  app_url: string | null;
+  errors: TwilioAlert[];
+}

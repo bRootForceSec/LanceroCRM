@@ -296,7 +296,8 @@ export class Phone {
   async check() {
     const c = this.creds();
     if (!c) throw new DomainError('save your Twilio Account SID and API key first');
-    return new TwilioApi(c, this.fetcher).check(loadPhoneSettings(this.db).twiml_app_sid);
+    const st = loadPhoneSettings(this.db);
+    return new TwilioApi(c, this.fetcher).check(st.twiml_app_sid, st.incoming_url);
   }
 
   /**

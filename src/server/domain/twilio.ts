@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { DomainError } from '../core/errors.js';
 import type { Fetch } from './googleCalendar.js';
+import type { PhoneCheck, TwilioAlert } from '../../shared/phone.js';
 
 // Twilio, for calling from the computer (domain/phone.ts). Two things only, both with Node's own crypto and fetch:
 // the short-lived token the browser's calling library signs in with, and reading Twilio's record of a call after it
@@ -178,20 +179,52 @@ export class TwilioApi {
   }
 
   /** Checks the keys work and the TwiML App exists. Says what's wrong in words. */
-  async check(appSid: string | null): Promise<{ account: string; app: string | null }> {
+  /**
+   * Whether the keys work and the TwiML App is set up to dial: it has to send calls to the "outgoing" Bin. Also brings
+   * Twilio's latest errors (its Debugger), which say why a call was hung up when the browser only gets "31005".
+   */
+  async check(appSid: string | null, incomingUrl: string | null = null): Promise<PhoneCheck> {
     // A Standard API key can't read the account itself (/Accounts/AC….json is for the Auth Token only), so the check
     // reads one recent call, which every Standard key may do, the same as placing and reading calls.
     await this.get<{ calls?: unknown[] }>('/Calls.json?PageSize=1');
     let app: string | null = null;
+    let appUrl: string | null = null;
     if (appSid) {
+      let a: { friendly_name?: string; voice_url?: string | null };
       try {
-        app = (await this.get<{ friendly_name?: string }>(`/Applications/${appSid}.json`)).friendly_name ?? appSid;
+        a = await this.get<{ friendly_name?: string; voice_url?: string | null }>(`/Applications/${appSid}.json`);
       } catch (e) {
         if (e instanceof DomainError && e.status === 404) throw new DomainError('Twilio has no TwiML App with that SID on this account', 400);
         throw e;
       }
+      app = a.friendly_name ?? appSid;
+      appUrl = a.voice_url?.trim() || null;
+      const fix = `In Twilio: Voice → TwiML Apps → "${app}" → Voice Configuration → Request URL: paste the "outgoing" TwiML Bin's URL and Save.`;
+      if (!appUrl) throw new DomainError(`Your TwiML App "${app}" has no Request URL, so Twilio hangs up every call (31005). ${fix}`, 400);
+      if (incomingUrl && appUrl === incomingUrl) throw new DomainError(`Your TwiML App "${app}" sends calls to the "incoming" Bin, which rings this CRM instead of the lead. ${fix}`, 400);
     }
-    return { account: `account ${this.creds.account_sid}`, app };
+    return { account: `account ${this.creds.account_sid}`, app, app_url: appUrl, errors: await this.alerts() };
+  }
+
+  /** Twilio's latest errors and warnings (Monitor → Errors), newest first, or none when they can't be read. */
+  async alerts(): Promise<TwilioAlert[]> {
+    try {
+      const r = await this.send<{ alerts?: { error_code?: string; alert_text?: string; date_created?: string; more_info?: string }[] }>(
+        'GET', 'https://monitor.twilio.com/v1/Alerts?PageSize=5',
+      );
+      return (r.alerts ?? []).map((a) => {
+        const text = a.alert_text ?? '';
+        let msg = text;
+        try {
+          msg = new URLSearchParams(text).get('Msg') ?? text;
+        } catch {
+          // Not key=value text: show it as it is.
+        }
+        return { code: a.error_code ?? '', at: iso(a.date_created) ?? '', message: msg.slice(0, 300), more_info: a.more_info ?? null };
+      });
+    } catch {
+      return [];
+    }
   }
 
   /** Twilio's record of a call the browser placed (its CallSid), or null when Twilio doesn't have it yet. */
