@@ -25,6 +25,21 @@ export const APPT_DAYS = [
 ] as const;
 export type ApptDays = (typeof APPT_DAYS)[number]['key'];
 
+/**
+ * The order the Leads page lists leads in, and the order they go onto the call list in (picked or every match).
+ * Called longest ago first is for working no-answers: whoever you tried least recently comes up first.
+ */
+export const LEAD_ORDERS = [
+  { key: 'called_oldest', label: 'Last called longest ago first' },
+  { key: 'called_newest', label: 'Last called most recently first' },
+  { key: 'fewest_calls', label: 'Fewest calls first' },
+  { key: 'imported_oldest', label: 'Oldest imports first' },
+  { key: 'imported_newest', label: 'Newest imports first' },
+  { key: 'recent', label: 'Latest activity first' },
+] as const;
+export type LeadOrder = (typeof LEAD_ORDERS)[number]['key'];
+export const isLeadOrder = (k: string): k is LeadOrder => LEAD_ORDERS.some((o) => o.key === k);
+
 /** "Not dialed in the last N minutes" choices. */
 export const DIAL_GAPS = [15, 30, 60, 120, 240] as const;
 
@@ -107,6 +122,8 @@ export const LeadQuery = z.object({
   field_max: z.coerce.number().optional(),
   /** A number, money or formula field to put leads in order by, highest first (leads with no value last). */
   sort_field: z.string().max(64).optional(),
+  /** The order to list leads in and add them to the call list in (LEAD_ORDERS); left out, the usual one. */
+  order: z.enum(LEAD_ORDERS.map((o) => o.key) as [LeadOrder, ...LeadOrder[]]).optional(),
   /** Only leads with an appointment this many days ago (1 is yesterday). */
   appt_days_ago: z.coerce.number().int().min(0).max(60).optional(),
   /** Only leads waiting on the call list (called ones count as off it). The opposite of not_on_list. */

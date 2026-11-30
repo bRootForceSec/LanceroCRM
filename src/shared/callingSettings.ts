@@ -27,6 +27,7 @@ export const SHORTCUT_ACTIONS = {
   copy_tag: { label: 'Copy "#MP Lead ID Last name" for your calendar', keys: ['i'] },
   do_not_call: { label: 'Tick (or untick) "Do not call" for this call', keys: ['d'] },
   voicemail: { label: 'Tick (or untick) "Left voicemail" for this call', keys: ['v'] },
+  onspot: { label: 'Onspot!: set the appointment for right now, then log how it went', keys: ['o'] },
   switch_mode: { label: 'Show every button, not only the ones for this lead', keys: ['m'] },
   text: { label: 'Text this lead: pick a text with 1-9 to show it as a QR code for your phone', keys: ['t'] },
   hangup: { label: 'Hang up (calling from the computer)', keys: ['h'] },

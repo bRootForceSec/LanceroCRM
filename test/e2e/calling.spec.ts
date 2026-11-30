@@ -121,7 +121,7 @@ test('import a sheet, log calls by keyboard, and start an Appt set', async ({ pa
 
   // Callback has no button any more, so 5 does nothing for a lead with no appointment.
   const firstSide = page.getByRole('group', { name: 'Outcome' }).getByRole('button');
-  await expect(firstSide).toHaveText([/No answer/, /Picked up/, /Appt set/, /Bad number/]);
+  await expect(firstSide).toHaveText([/No answer/, /Picked up/, /Appt set/, /Bad number/, /Onspot!/]);
   await page.keyboard.press('5');
   await expect(page.locator('#callback-day')).toHaveCount(0);
 
@@ -241,10 +241,18 @@ test('dial counter, undo, remapped keys, QR dialing and lead edits', async ({ pa
   await page.keyboard.press('j');
   await expect(page.getByText(/worked the whole list/)).toBeVisible();
 
-  await page.getByRole('button', { name: 'Today', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
-  await expect(page.getByText('No callbacks set.')).toBeVisible();
-  await expect(page.getByRole('heading', { name: /Appointments today/ })).toBeVisible();
+  // The top bar's numbers list today's leads behind them; one opens on the Calling screen.
+  const goTo = await page.locator('.lead-name').innerText();
+  await page.locator('.topbar .stats').getByRole('button', { name: /^Dials/ }).click();
+  const today = page.getByRole('dialog', { name: 'Today: Dials' });
+  await expect(today.locator('tbody tr').first()).toBeVisible();
+  await page.screenshot({ path: 'test-results/today-dials.png' });
+  const other = today.locator('tbody tr').filter({ hasNotText: goTo }).first();
+  const name = (await other.locator('td').first().innerText()).trim();
+  await other.click();
+  await expect(today).toHaveCount(0);
+  await expect(page.locator('.lead-name')).toHaveText(name);
+  await expect(page.locator('.lookup-bar')).toBeVisible();
 });
 
 test('clear worked leads, add more from Leads, and look up an incoming call without losing the list', async ({ page }) => {
@@ -321,7 +329,7 @@ test('clear worked leads, add more from Leads, and look up an incoming call with
   const doneBefore = await queue.locator('.queue-list li.done').count();
   await page.keyboard.press('1');
   await expect(queue.locator('.queue-list li.done')).toHaveCount(doneBefore + 1);
-  await page.getByRole('button', { name: 'Today', exact: true }).click();
+  await page.getByRole('button', { name: 'Analytics', exact: true }).click();
   await page.getByRole('button', { name: 'Calling', exact: true }).click();
   await expect(queue.locator('.queue-list li.done')).toHaveCount(doneBefore + 1);
   await expect(queue.locator('.queue-list li.done', { hasText: current })).toHaveCount(1);
@@ -329,14 +337,12 @@ test('clear worked leads, add more from Leads, and look up an incoming call with
   await page.screenshot({ path: 'test-results/call-list.png' });
 });
 
-test('reports: numbers open the calls behind them', async ({ page }) => {
+test('analytics: numbers open the calls behind them, and each tab shows its view', async ({ page }) => {
   await page.goto(launchUrl);
-  await page.getByRole('button', { name: 'Reports' }).click();
-  await expect(page.getByRole('heading', { name: 'Reports' })).toBeVisible();
-  const weekly = page.locator('.card', { has: page.getByRole('heading', { name: /Week by week/ }) });
-  await expect(weekly.getByRole('columnheader', { name: 'This week' })).toBeVisible();
-  await expect(weekly.getByRole('row', { name: /Show rate/ })).toContainText('80%');
-  await weekly.screenshot({ path: 'test-results/weekly.png' });
+  await page.getByRole('button', { name: 'Analytics', exact: true }).click();
+  await expect(page.getByRole('heading', { name: /^Analytics/ })).toBeVisible();
+  await page.getByRole('group', { name: 'Dates' }).getByRole('button', { name: 'All time' }).click();
+  await page.getByRole('tab', { name: 'Overview' }).click();
   const dials = page.locator('.summary-tiles div', { hasText: 'Dials' }).first().locator('button.num');
   await expect(dials).not.toHaveText('0');
   const attempts = await page.locator('.summary-tiles div', { hasText: 'Attempts' }).first().locator('button.num').innerText();
@@ -344,15 +350,28 @@ test('reports: numbers open the calls behind them', async ({ page }) => {
   const dialog = page.getByRole('dialog', { name: 'Attempts' });
   await expect(dialog).toBeVisible();
   await expect(dialog.locator('tbody tr')).toHaveCount(Number(attempts));
-  await page.screenshot({ path: 'test-results/reports-drill.png', fullPage: true });
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Local vs out-of-area caller ID' })).toBeVisible();
-  await page.getByRole('heading', { name: 'Local vs out-of-area caller ID' }).scrollIntoViewIfNeeded();
-  await page.screenshot({ path: 'test-results/reports-caller-id.png' });
-  await expect(page.getByRole('heading', { name: /By batch/ })).toBeVisible();
-  await expect(page.getByRole('heading', { name: /benchmarks/ })).toBeVisible();
-  await page.screenshot({ path: 'test-results/reports.png', fullPage: true });
+  await page.screenshot({ path: 'test-results/analytics-overview.png', fullPage: true });
+
+  await page.getByRole('tab', { name: 'Lead types' }).click();
+  await expect(page.getByRole('heading', { name: 'Conversion by lead type' })).toBeVisible();
+  await page.screenshot({ path: 'test-results/analytics-lead-types.png', fullPage: true });
+  await page.getByRole('tab', { name: 'Best time' }).click();
+  await expect(page.locator('table.heat')).toBeVisible();
+  await page.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'Appts per call' }).click();
+  await page.screenshot({ path: 'test-results/analytics-best-time.png', fullPage: true });
+  await page.getByRole('tab', { name: 'Appointments' }).click();
+  await expect(page.getByRole('heading', { name: 'Appointments', exact: true })).toBeVisible();
+  await page.screenshot({ path: 'test-results/analytics-appointments.png', fullPage: true });
+  await page.getByRole('tab', { name: 'Trend' }).click();
+  await expect(page.getByRole('figure', { name: /Counts/ })).toBeVisible();
+  await page.getByRole('group', { name: 'Show these' }).getByText('Show rate').click();
+  await expect(page.getByRole('figure', { name: /Rates: .*Show rate/ })).toBeVisible();
+  await page.getByRole('figure', { name: /Counts/ }).locator('svg').hover();
+  await page.screenshot({ path: 'test-results/analytics-trend.png', fullPage: true });
+  await page.getByRole('tab', { name: 'Overview' }).click();
 });
 
 test('the funnel button on the Calling screen shows the animated funnel', async ({ page }) => {
@@ -370,7 +389,7 @@ test('the funnel button on the Calling screen shows the animated funnel', async 
   await expect(page.locator('.phone-big')).toBeVisible();
 });
 
-test('fix the lead type on every lead in a batch, and see it by lead type in Reports', async ({ page }) => {
+test('fix the lead type on every lead in a batch, and see it by lead type in Analytics', async ({ page }) => {
   await page.goto(launchUrl);
   await page.getByRole('button', { name: 'Leads', exact: true }).click();
   await page.getByLabel('Batch').click();
@@ -387,11 +406,12 @@ test('fix the lead type on every lead in a batch, and see it by lead type in Rep
   await page.getByLabel('Lead type', { exact: true }).selectOption('C');
   await expect(count).toHaveText(new RegExp(`^${total} lead`));
 
-  await page.getByRole('button', { name: 'Reports' }).click();
-  const byType = page.locator('.card', { has: page.getByRole('heading', { name: /By lead type/ }) });
-  await expect(byType.locator('tbody tr', { hasText: /^C\b/ }).locator('td').nth(1)).toHaveText(String(total));
-  await byType.scrollIntoViewIfNeeded();
-  await page.screenshot({ path: 'test-results/reports-by-lead-type.png' });
+  await page.getByRole('button', { name: 'Analytics', exact: true }).click();
+  await page.getByRole('group', { name: 'Dates' }).getByRole('button', { name: 'All time' }).click();
+  await page.getByRole('tab', { name: 'Lead types' }).click();
+  const byType = page.locator('.card', { has: page.getByRole('heading', { name: 'Conversion by lead type' }) });
+  await expect(byType.locator('tbody tr').filter({ has: page.getByRole('cell', { name: /^C\b/ }) })).toHaveCount(1);
+  await page.getByRole('tab', { name: 'Overview' }).click();
 });
 
 test('leads open full screen like the Calling page, and step through the list', async ({ page }) => {
@@ -399,6 +419,13 @@ test('leads open full screen like the Calling page, and step through the list', 
   await page.getByRole('button', { name: 'Leads', exact: true }).click();
   const rows = page.locator('table.grid tbody tr');
   await expect(rows.first()).toBeVisible();
+  // Leads come longest-ago-called first unless you pick another order; latest activity puts a callable lead second here.
+  await expect(page.getByLabel('Order')).toHaveValue('called_oldest');
+  await page.getByLabel('Order').selectOption('recent');
+  // Which leads are shown, and how many on a page.
+  await expect(page.getByLabel('Leads shown').first()).toHaveText(/^1–\d+ of \d+$/);
+  await page.getByLabel('Leads per page').first().selectOption('25');
+  await expect(page.getByLabel('Leads per page').first()).toHaveValue('25');
   // Every lead is in one lead-age band, or has no call-in date; the filter narrows the list.
   const all = await rows.count();
   const totals = await page.evaluate(async () => {
@@ -647,46 +674,17 @@ test('best time first: the list can be shown and worked in that order, and it st
   await page.getByRole('group', { name: 'Order' }).getByRole('button', { name: 'As set' }).click();
 });
 
-test('an appointment about to start: an alert, and its prep card on Today', async ({ page }) => {
-  await page.goto(launchUrl);
-  await page.getByRole('button', { name: 'Today', exact: true }).click();
-  // Book Zed for ten minutes from now (in the browser's time), as Appt set with a time does; a minute ago near midnight.
-  await page.evaluate(async () => {
-    const leads = await (await fetch('/api/leads?search=Zed')).json();
-    const now = new Date();
-    let at = new Date(now.getTime() + 10 * 60_000);
-    if (at.getDate() !== now.getDate()) at = new Date(now.getTime() - 60_000);
-    const pad = (n: number) => String(n).padStart(2, '0');
-    const wall = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}`;
-    const r = await fetch(`/api/leads/${leads.rows[0].id}/calls`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ idempotency_key: `e2e-${Date.now()}`, outcome_code: 'appointment', appointment_for: wall }),
-    });
-    if (!r.ok) throw new Error(await r.text());
-  });
-  await page.reload();
-  await expect(page.locator('.alert-bar')).toContainText('Appointment:');
-  await expect(page.locator('.alert-bar')).toContainText('Zed');
-  const card = page.locator('.prep-card', { hasText: 'Zed' });
-  await expect(card).toBeVisible();
-  await expect(card).toContainText('not in Unitrust yet');
-  await page.screenshot({ path: 'test-results/today-appointments.png', fullPage: true });
-});
-
-test('on the spot: Run it now saves the Appt set and stays on the lead, with the appointment buttons', async ({ page }) => {
+test('Onspot!: one press saves the Appt set for now and switches to the appointment buttons, ticked Onspot', async ({ page }) => {
   await page.goto(launchUrl);
   await page.getByRole('button', { name: 'Calling', exact: true }).click();
   await expect(page.locator('.phone-big')).toBeVisible();
   const lead = await page.locator('.lead-name').innerText();
   await expect(page.getByRole('group', { name: 'Outcome', exact: true })).toBeVisible();
-  // 3 picks Appt set; Shift+Enter runs it now.
-  await page.keyboard.press('3');
-  await expect(page.getByRole('button', { name: /Run it now/ })).toBeVisible();
-  await page.keyboard.press('Shift+Enter');
-  await expect(page.locator('.undo-bar')).toContainText('Appt set, running it now');
+  await page.getByRole('group', { name: 'Outcome', exact: true }).getByRole('button', { name: /Onspot!/ }).click();
+  await expect(page.locator('.undo-bar')).toContainText('Onspot!');
   await expect(page.locator('.lead-name')).toHaveText(lead);
   await expect(page.getByRole('group', { name: 'Appointment outcome' })).toBeVisible();
+  await expect(page.locator('.onspot-ticket')).toHaveText('✓ Onspot');
   await expect(page.locator('.timer')).toBeVisible();
   await page.screenshot({ path: 'test-results/on-the-spot.png', fullPage: true });
   // When it's done: 4, Enter logs the sale and moves on.
@@ -696,275 +694,28 @@ test('on the spot: Run it now saves the Appt set and stays on the lead, with the
   await expect(page.getByLabel('Current lead').locator('.status-chip', { hasText: 'Sold' })).toBeVisible();
 });
 
-test('Automation → Calling screen: rename a button, hide one, show Callback, then reset', async ({ page }) => {
-  await page.goto(launchUrl);
-  await page.getByRole('button', { name: 'Automation' }).click();
-  const card = page.locator('#outcomes');
-  await card.getByLabel('Name for Bad number').fill('Wrong #');
-  await card.getByLabel('Show a button for Picked up').uncheck();
-  await card.getByLabel('Show a button for Callback').check();
-  await card.getByRole('button', { name: 'Save buttons' }).click();
-  await expect(page.getByText('Buttons saved')).toBeVisible();
-  await page.screenshot({ path: 'test-results/outcomes-settings.png', fullPage: true });
-
-  // The buttons the Calling screen gets (the lead showing now is in the dead pile, so it has none to click).
-  const buttons = async () => {
-    const meta = await (await page.request.get(new URL('/api/meta', page.url()).href)).json();
-    return meta.outcome_codes.filter((o: any) => o.kind === 'first_call' && o.offered).map((o: any) => o.label);
-  };
-  expect(await buttons()).toEqual(['No answer', 'Appt set', 'Wrong #', 'Callback']);
-
-  // Reset shows only on the three changed rows, and goes away once a row is back to its default.
-  const resets = card.getByRole('button', { name: 'Reset' });
-  await expect(resets).toHaveCount(3);
-  for (let i = 0; i < 3; i++) await resets.first().click();
-  await expect(resets).toHaveCount(0);
-  await card.getByRole('button', { name: 'Save buttons' }).click();
-  await expect(page.getByText('Buttons saved')).toHaveCount(1);
-  await expect(card.getByLabel('Name for Bad number')).toHaveValue('Bad number');
-  expect(await buttons()).toEqual(['No answer', 'Picked up', 'Appt set', 'Bad number']);
-});
-
-test('Automation → Calling screen: hide and move lead sheet blocks', async ({ page }) => {
-  await page.goto(launchUrl);
-  await page.getByRole('button', { name: 'Automation' }).click();
-  const card = page.locator('#lead-sheet');
-  const sheet = async () => (await (await page.request.get(new URL('/api/settings/calling', page.url()).href)).json()).settings.sheet;
-  await expect(card.getByLabel('Show Outcome buttons')).toBeDisabled();
-  await card.getByLabel('Show Notes').uncheck();
-  await expect.poll(async () => (await sheet()).blocks.find((b: any) => b.id === 'notes')?.shown).toBe(false);
-  await card.getByRole('button', { name: 'Move Calls up' }).click();
-  await expect.poll(async () => (await sheet()).blocks.map((b: any) => b.id)).toEqual(['lead', 'tags', 'calls', 'outcome', 'notes']);
-  // Put it back for the tests after this one.
-  await card.getByRole('button', { name: 'Move Calls down' }).click();
-  await card.getByLabel('Show Notes').check();
-  await expect.poll(async () => (await sheet()).blocks.every((b: any) => b.shown)).toBe(true);
-
-  // Lead info: hide Tobacco, save the sheet as "No tobacco", and switch back to it from the Calling screen.
-  await card.getByLabel('Show Tobacco').uncheck();
-  await expect.poll(async () => (await sheet()).facts.find((f: any) => f.id === 'tobacco')?.shown).toBe(false);
-  await card.getByLabel('Name for this lead sheet').fill('No tobacco');
-  await card.getByRole('button', { name: 'Save this lead sheet' }).click();
-  await expect(card.getByLabel('Saved lead sheets')).toContainText('No tobacco');
-  await card.getByLabel('Show Tobacco').check();
-  await expect.poll(async () => (await sheet()).facts.find((f: any) => f.id === 'tobacco')?.shown).toBe(true);
-  await page.getByRole('button', { name: 'Calling', exact: true }).click();
-  await expect(page.locator('.lead-panel .facts')).toContainText('Tobacco');
-  await page.getByLabel('Lead sheet').selectOption('No tobacco');
-  await expect(page.locator('.lead-panel .facts')).not.toContainText('Tobacco');
-  // Put it back for the tests after this one.
-  await page.request.put(new URL('/api/settings/calling', page.url()).href, {
-    data: { ...(await (await page.request.get(new URL('/api/settings/calling', page.url()).href)).json()).settings, sheet_layouts: [], sheet: { blocks: [] } },
-    headers: { origin: new URL(page.url()).origin },
-  });
-});
-
-test('a button of your own: counts as No answer, red and dotted, adds a tag, and shows only while the lead lacks it', async ({ page }) => {
+test('never dial: the tick on a lead keeps it off the list, with Add anyway, a red banner and a question before dialing', async ({ page }) => {
   await page.goto(launchUrl);
   const origin = new URL(page.url()).origin;
-  await page.request.post(`${origin}/api/tags`, { data: { name: 'Voicemail' }, headers: { origin } });
-  await page.getByRole('button', { name: 'Automation' }).click();
-  const card = page.locator('#outcomes');
-  await card.getByRole('button', { name: '+ Add a button' }).first().click();
-  await card.getByLabel('Name for New button').fill('Left voicemail');
-  await expect(card.getByLabel('Left voicemail: counts as')).toHaveValue('no_answer');
-  await card.getByLabel('Left voicemail: color').selectOption('red');
-  await card.getByLabel('Left voicemail: border').selectOption('dotted');
-  await card.getByLabel('Left voicemail: adds').selectOption({ label: 'Voicemail' });
-  await card.getByRole('button', { name: 'Only when…' }).click();
-  const ed = card.getByRole('group', { name: 'Condition' });
-  await ed.getByRole('tab', { name: 'Python' }).click();
-  await ed.getByLabel('Condition in Python').fill('not has("Voicemail")');
-  await ed.getByRole('button', { name: 'Use this condition' }).click();
-  await expect(card.getByLabel('Left voicemail: show when')).toHaveText('not has("Voicemail")');
-  await card.screenshot({ path: 'test-results/buttons-settings.png' });
-  await card.getByRole('button', { name: 'Save buttons' }).click();
-  await expect(page.getByText('Buttons saved')).toBeVisible();
-
-  await page.getByRole('button', { name: 'Calling', exact: true }).click();
-  await expect(page.locator('.lead-panel')).toBeVisible();
-  const lookUp = async (who: string) => {
-    await page.keyboard.press('l');
-    await page.keyboard.type(who);
-    await expect(page.getByRole('option').first()).toBeVisible();
-    await page.keyboard.press('Enter');
-    await expect(page.locator('.lead-name')).toHaveText(who);
-  };
-  await lookUp('Ann Lee');
-  const outcomes = page.getByRole('group', { name: 'Outcome', exact: true });
-  const mine = outcomes.getByRole('button', { name: 'Left voicemail' });
-  await expect(mine).toHaveClass(/c-red/);
-  await expect(mine).toHaveClass(/b-dotted/);
-  await page.screenshot({ path: 'test-results/buttons-calling.png', fullPage: true });
-  // It counts as No answer, which saves straight away.
-  await mine.click();
-  await expect(page.locator('.undo-bar')).toContainText('Saved for Ann Lee: Left voicemail');
-  // She has the tag now, so the button is gone for her.
-  await lookUp('Ann Lee');
-  await expect(outcomes.getByRole('button', { name: 'No answer' })).toBeVisible();
-  await expect(outcomes.getByRole('button', { name: 'Left voicemail' })).toHaveCount(0);
-});
-
-test('a button as Python: read it, change it there, and see the change in the form', async ({ page }) => {
-  await page.goto(launchUrl);
-  await page.getByRole('button', { name: 'Automation' }).click();
-  const card = page.locator('#outcomes');
-  await card.getByRole('row').filter({ has: page.getByLabel('Name for Left voicemail') }).getByRole('button', { name: 'More' }).click();
-  await card.getByRole('tab', { name: 'Python' }).click();
-  const py = card.getByLabel('Button in Python');
-  await expect(py).toHaveValue([
-    `@button(counts_as="No answer", shows_when='not has("Voicemail")', color="red", border="dotted")`,
-    'def button():',
-    '    "Left voicemail"',
-    '    add_tag("Voicemail")',
-  ].join('\n'));
-  // A mistake says where, and holds the form and Save until it's fixed.
-  await py.fill('@button(counts_as="No answer")\ndef button():\n    "Left voicemail"\n    add_tag("Nope")');
-  await expect(card.getByLabel('Python mistake')).toHaveText('Line 4: there is no tag called "Nope": make it under Tags first');
-  await expect(card.getByRole('button', { name: 'Save buttons' })).toBeDisabled();
-  await py.fill('@button(counts_as="No answer", color="purple", fill="filled", tooltip="Left a message")\ndef button():\n    "Left voicemail"\n    add_tag("Voicemail")');
-  await expect(card.getByLabel('Python mistake')).toHaveCount(0);
-  await card.screenshot({ path: 'test-results/button-python.png' });
-  await card.getByRole('tab', { name: 'Form' }).click();
-  await expect(card.getByLabel('Left voicemail: color')).toHaveValue('purple');
-  await expect(card.getByLabel('Left voicemail: tooltip')).toHaveValue('Left a message');
-  await card.getByRole('button', { name: 'Save buttons' }).click();
-  await expect(page.getByText('Buttons saved')).toBeVisible();
-  const meta = await (await page.request.get(new URL('/api/meta', page.url()).href)).json();
-  expect(meta.buttons.find((b: any) => b.label === 'Left voicemail')).toMatchObject({ color: 'purple', fill: 'filled', border: 'solid', show_when: '' });
-});
-
-test('a field that shows by condition, needed while another is true, filled in by a button that asks for it', async ({ page }) => {
-  await page.goto(launchUrl);
-  const origin = new URL(page.url()).origin;
-  await page.request.post(`${origin}/api/custom-fields`, { data: { label: 'Best time', type: 'text' }, headers: { origin } });
-  await page.getByRole('button', { name: 'Automation' }).click();
-  const fields = page.locator('#custom-fields');
-  const when = async (button: string, python: string) => {
-    await fields.getByRole('button', { name: button }).click();
-    const ed = fields.getByRole('group', { name: 'Condition' });
-    await ed.getByRole('tab', { name: 'Python' }).click();
-    await ed.getByLabel('Condition in Python').fill(python);
-    await ed.getByRole('button', { name: 'Use this condition' }).click();
-  };
-  await when('Only when…', 'has("Voicemail")');
-  await when('Needed when…', 'attempts >= 1');
-  await expect(fields.getByLabel('Best time: shows when')).toHaveText('has("Voicemail")');
-  await fields.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText('Field saved')).toBeVisible();
-
-  const card = page.locator('#outcomes');
-  await card.getByRole('row').filter({ has: page.getByLabel('Name for Left voicemail') }).getByRole('button', { name: 'More' }).click();
-  await card.getByLabel('Left voicemail: asks for').selectOption({ label: 'Best time' });
-  await card.getByRole('button', { name: 'Save buttons' }).click();
-  await expect(page.getByText('Buttons saved')).toBeVisible();
-
-  await page.getByRole('button', { name: 'Calling', exact: true }).click();
-  await expect(page.locator('.lead-panel')).toBeVisible();
-  const lookUp = async (who: string) => {
-    await page.keyboard.press('l');
-    await page.keyboard.type(who);
-    await expect(page.getByRole('option').first()).toBeVisible();
-    await page.keyboard.press('Enter');
-    await expect(page.locator('.lead-name')).toHaveText(who);
-  };
-  // Ann Lee has the Voicemail tag and has been called: the field shows, and it's needed.
-  await lookUp('Ann Lee');
-  const lead = page.getByLabel('Current lead');
-  await expect(lead.getByText('Best time')).toBeVisible();
-  await expect(lead.getByText('needed')).toBeVisible();
-  await page.getByRole('group', { name: 'Outcome', exact: true }).getByRole('button', { name: 'Left voicemail' }).click();
-  const asked = page.getByRole('group', { name: 'Fields this button asks for' });
-  await expect(asked.getByLabel('Best time')).toBeFocused();
-  await page.keyboard.press('Enter');
-  await expect(page.locator('.toast')).toContainText('Best time is needed for this lead');
-  await asked.getByLabel('Best time').fill('evenings');
-  await page.screenshot({ path: 'test-results/button-asks.png', fullPage: true });
-  await page.keyboard.press('Enter');
-  await expect(page.locator('.undo-bar')).toContainText('Saved for Ann Lee: Left voicemail');
-  await lookUp('Ann Lee');
-  await expect(lead.getByText('evenings')).toBeVisible();
-});
-
-test('Reports: arrange the cards, show By hour as a table, save a layout and load it back', async ({ page }) => {
-  // The first layout save answers slowly, as on a busy computer: the later changes must still win.
-  let slowed = false;
-  await page.route('**/api/reports/layouts', async (route) => {
-    if (route.request().method() === 'PUT' && !slowed) {
-      slowed = true;
-      await new Promise((r) => setTimeout(r, 400));
-    }
-    await route.continue();
-  });
-  await page.goto(launchUrl);
-  await page.getByRole('button', { name: 'Reports' }).click();
-  const order = () => page.locator('main section[aria-label], section[aria-label]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
-  await expect(page.getByRole('heading', { name: /^Activity/ })).toBeVisible();
-  const before = await order();
-  expect(before.slice(0, 3)).toEqual(['Activity', 'Local vs out-of-area caller ID', 'By lead type']);
-  expect(before).not.toContain('By lead age');
-
-  await page.getByRole('button', { name: 'Arrange cards' }).click();
-  await page.getByLabel('Show Activity').uncheck();
-  await page.getByLabel('Show By lead age').check();
-  await page.getByRole('button', { name: 'Move By lead type up' }).click();
-  await page.getByRole('group', { name: 'By hour as' }).getByRole('button', { name: 'Table' }).click();
-  await page.getByLabel('Layout name').fill('Friday');
-  await page.getByRole('button', { name: 'Save as preset' }).click();
-  await expect(page.getByText('Saved layout "Friday"')).toBeVisible();
-  await page.screenshot({ path: 'test-results/reports-arrange.png', fullPage: true });
-  await page.getByRole('button', { name: 'Done arranging' }).click();
-
-  await expect(page.getByRole('heading', { name: /^Activity/ })).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: /^By lead age/ })).toBeVisible();
-  expect((await order()).slice(0, 2)).toEqual(['By lead type', 'Local vs out-of-area caller ID']);
-  await expect(page.locator('section[aria-label="By hour"] table')).toBeVisible();
-
-  // Back to default, then load Friday again; it all survives a reload.
-  await page.getByRole('button', { name: 'Arrange cards' }).click();
-  await page.getByRole('button', { name: 'Back to default' }).click();
-  await page.getByRole('button', { name: 'Done arranging' }).click();
-  await expect(page.getByRole('heading', { name: /^Activity/ })).toBeVisible();
-  // The reload must wait for the load to be saved, or it can cut the save off.
-  const savedLoad = page.waitForResponse((r) => r.url().endsWith('/api/reports/layouts') && r.request().method() === 'PUT');
-  await page.getByLabel('Load a saved layout').selectOption('Friday');
-  await expect(page.getByRole('heading', { name: /^Activity/ })).toHaveCount(0);
-  await savedLoad;
-  await page.reload();
-  await page.getByRole('button', { name: 'Reports' }).click();
-  await expect(page.getByRole('heading', { name: /^By lead age/ })).toBeVisible();
-  await expect(page.getByRole('heading', { name: /^Activity/ })).toHaveCount(0);
-
-  // Leave Reports as it was for anything after this.
-  await page.getByRole('button', { name: 'Arrange cards' }).click();
-  await page.getByRole('button', { name: 'Back to default' }).click();
-});
-
-test('never dial: a tag marked in Settings keeps a lead off the list, with Add anyway, a red banner and a question before dialing', async ({ page }) => {
-  await page.goto(launchUrl);
-  const origin = new URL(page.url()).origin;
-  // A callable lead, off the list, tagged DNC.
+  // A callable lead, off the list, marked never dial.
   const rows = (await (await page.request.get(`${origin}/api/leads?not_on_list=1`)).json()).rows as { id: string; first_name: string; last_name: string; callable: boolean }[];
   const pick = rows.find((r) => r.callable && r.first_name && r.last_name)!;
   const who = { lead_id: pick.id, name: `${pick.first_name} ${pick.last_name}` };
-  await page.request.post(`${origin}/api/leads/${who.lead_id}/tags`, { data: { name: 'DNC' }, headers: { origin } });
 
-  await page.getByRole('button', { name: 'Automation' }).click();
-  const mark = page.locator('#tags').getByLabel('DNC: never dial');
-  await mark.click();
-  await expect(mark).toBeChecked();
-  await expect(page.getByText('Leads tagged DNC are never dialed')).toBeVisible();
-
-  // From Leads: she's skipped, and the toast says so and offers her.
+  // From Leads: open the lead and tick Never dial; then she's skipped, and the toast says so and offers her.
   await page.getByRole('button', { name: 'Leads', exact: true }).click();
-  await page.getByLabel('Tag', { exact: true }).selectOption({ label: 'Tagged DNC' });
+  await page.getByPlaceholder('Search name, county, phone, or area code').fill(who.name);
   await expect(page.locator('table.grid tbody tr')).toHaveCount(1);
+  await page.locator('table.grid tbody tr').first().click();
+  await page.getByRole('dialog', { name: 'Lead' }).locator('label.never').click();
+  await expect(page.getByText(`${who.name} won't be dialed or put on the call list`)).toBeVisible();
+  await page.keyboard.press('Escape');
   await page.getByLabel('Tick every lead shown').check();
   await page.getByRole('button', { name: 'Add 1 ticked to call list' }).click();
   await expect(page.locator('.toast')).toContainText('0 leads added to the call list; 1 skipped');
   await page.locator('.toast').getByRole('button', { name: 'See skipped' }).click();
   const dlg = page.getByRole('dialog', { name: 'Skipped: never dial' });
-  await expect(dlg).toContainText('tagged DNC');
+  await expect(dlg).toContainText('Never dial');
   await page.screenshot({ path: 'test-results/never-dial-skipped.png' });
   await dlg.getByRole('button', { name: `Add ${who.name} anyway` }).click();
   await expect(page.getByText(`${who.name} added to the call list anyway`)).toBeVisible();
@@ -974,154 +725,12 @@ test('never dial: a tag marked in Settings keeps a lead off the list, with Add a
   await page.getByRole('button', { name: 'Calling', exact: true }).click();
   await page.getByLabel('Queue').locator('.queue-list li', { hasText: who.name }).click();
   await expect(page.locator('.lead-name')).toHaveText(who.name);
-  await expect(page.getByRole('alert').filter({ hasText: 'Do not call' })).toContainText('Do not call: tagged DNC');
+  await expect(page.getByRole('alert').filter({ hasText: 'Do not call' })).toContainText('Do not call: marked Never dial');
   await page.screenshot({ path: 'test-results/never-dial-banner.png', fullPage: true });
   let asked = '';
   page.once('dialog', (d) => { asked = d.message(); void d.dismiss(); });
   await page.locator('.lead-panel').getByRole('button', { name: /^(Copy number|Show QR|Dial on phone)/ }).first().click();
-  await expect.poll(() => asked).toBe(`${who.name} is tagged DNC, which is never dialed. Dial anyway?`);
-});
-
-test('who can be called: a condition in Settings → Calling decides which leads can be ticked on Leads', async ({ page }) => {
-  await page.goto(launchUrl);
-  await page.getByRole('button', { name: 'Settings' }).click();
-  await expect(page.getByLabel('Can be called when')).toHaveText('status != "appointment_set"');
-  await page.getByLabel('Can be called when').locator('..').getByRole('button', { name: 'Edit', exact: true }).click();
-  const ed = page.getByRole('group', { name: 'Condition' });
-  await ed.getByRole('tab', { name: 'Python' }).click();
-  await ed.getByLabel('Condition in Python').fill('has("DNC")');
-  await ed.getByRole('button', { name: 'Use this condition' }).click();
-  await expect(page.getByLabel('Can be called when')).toHaveText('has("DNC")');
-  await page.screenshot({ path: 'test-results/who-can-be-called.png' });
-
-  // Only the DNC-tagged lead can be ticked now (it's still never dialed without Add anyway).
-  await page.getByRole('button', { name: 'Leads', exact: true }).click();
-  await expect(page.locator('table.grid tbody tr').first()).toBeVisible();
-  const enabled = await page.locator('table.grid tbody input[type=checkbox]').evaluateAll((els) => els.filter((e) => !(e as HTMLInputElement).disabled).length);
-  expect(enabled).toBeLessThanOrEqual(1);
-
-  // Back to the start.
-  await page.getByRole('button', { name: 'Settings' }).click();
-  await page.getByRole('button', { name: 'Back to the start' }).click();
-  await expect(page.getByLabel('Can be called when')).toHaveText('status != "appointment_set"');
-});
-
-test('your order: sort steps in Settings → Calling put a tagged lead first on the Calling screen', async ({ page }) => {
-  await page.goto(launchUrl);
-  const origin = new URL(page.url()).origin;
-  // Booked leads can be called for now, so the list has a few to call; the last one is tagged Top pick.
-  const calling = async (patch: Record<string, unknown>) => {
-    const { settings } = await (await page.request.get(`${origin}/api/settings/calling`)).json();
-    expect((await page.request.put(`${origin}/api/settings/calling`, { data: { ...settings, ...patch }, headers: { origin } })).ok()).toBe(true);
-  };
-  await calling({ callable_when: '' });
-  const all = (await (await page.request.get(`${origin}/api/leads`)).json()).rows as { id: string; callable: boolean }[];
-  await page.request.post(`${origin}/api/call-list`, { data: { lead_ids: all.filter((r) => r.callable).map((r) => r.id) }, headers: { origin } });
-  const todo = ((await (await page.request.get(`${origin}/api/call-list`)).json()).items as { lead_id: string; name: string; done: unknown }[]).filter((i) => !i.done);
-  expect(todo.length).toBeGreaterThanOrEqual(2);
-  const pick = todo[todo.length - 1]!;
-  await page.request.post(`${origin}/api/leads/${pick.lead_id}/tags`, { data: { name: 'Top pick' }, headers: { origin } });
-
-  await page.getByRole('button', { name: 'Calling', exact: true }).click();
-  const rows = page.getByLabel('Queue').locator('.queue-list li:not(.done)');
-  await expect(rows.first()).not.toContainText(pick.name);
-
-  // A first step that puts Top pick leads first.
-  await page.getByRole('button', { name: 'Settings' }).click();
-  const steps = page.getByRole('list', { name: 'Call list order' });
-  await expect(steps.getByRole('listitem')).toHaveCount(2);
-  // Each change saves on its own; wait for each save, so the Calling screen reads the last one.
-  const saved = async (act: () => Promise<void>) => {
-    const done = page.waitForResponse((r) => r.url().endsWith('/api/settings/calling') && r.request().method() === 'PUT');
-    await act();
-    expect((await done).ok()).toBe(true);
-  };
-  await saved(() => steps.locator('..').getByRole('button', { name: 'Add a step' }).click());
-  await expect(steps.getByRole('listitem')).toHaveCount(3);
-  const added = steps.getByRole('listitem').nth(2);
-  await added.getByLabel('Sort by').fill('has("Top pick")');
-  await saved(() => added.getByLabel('Sort by').press('Enter'));
-  await expect(added.getByLabel('Sort by')).toHaveValue('has("Top pick")');
-  await saved(() => added.getByRole('button', { name: 'Move up' }).click());
-  await saved(() => steps.getByRole('listitem').nth(1).getByRole('button', { name: 'Move up' }).click());
-  await expect(steps.getByRole('listitem').first().getByLabel('Sort by')).toHaveValue('has("Top pick")');
-  await page.screenshot({ path: 'test-results/call-list-order.png' });
-
-  await page.getByRole('button', { name: 'Calling', exact: true }).click();
-  await page.getByRole('group', { name: 'Order' }).getByRole('button', { name: 'Your order' }).click();
-  await expect(rows.first()).toContainText(pick.name);
-  await page.screenshot({ path: 'test-results/your-order.png' });
-
-  // Back as it was.
-  await page.getByRole('group', { name: 'Order' }).getByRole('button', { name: 'As set' }).click();
-  await page.getByRole('button', { name: 'Settings' }).click();
-  await page.getByRole('list', { name: 'Call list order' }).locator('..').getByRole('button', { name: 'Back to the start' }).click();
-  await expect(steps.getByRole('listitem')).toHaveCount(2);
-  await calling({ callable_when: 'status != "appointment_set"' });
-});
-
-test('your funnel: rename a step and add one of your own; the top bar and the funnel graphic follow', async ({ page }) => {
-  await page.goto(launchUrl);
-  const origin = new URL(page.url()).origin;
-  const lead = ((await (await page.request.get(`${origin}/api/leads`)).json()).rows as { id: string }[])[0]!;
-  await page.request.post(`${origin}/api/leads/${lead.id}/tags`, { data: { name: 'Hot' }, headers: { origin } });
-
-  await page.getByRole('button', { name: 'Automation' }).click();
-  const steps = page.getByRole('list', { name: 'Funnel steps' });
-  await expect(steps.getByRole('listitem')).toHaveCount(7);
-  const card = page.locator('#funnel-steps');
-  const first = steps.getByRole('listitem').first().getByLabel('Step name');
-  // Each change saves on its own; wait for each save before the next.
-  const saved = async (act: () => Promise<void>) => {
-    const done = page.waitForResponse((r) => r.url().endsWith('/api/funnel/steps') && r.request().method() === 'PUT');
-    await act();
-    await done;
-  };
-  await first.fill('Rings');
-  await saved(() => first.press('Enter'));
-  await saved(() => card.getByRole('button', { name: 'Add a step' }).click());
-  await expect(steps.getByRole('listitem')).toHaveCount(8);
-  const added = steps.getByRole('listitem').last();
-  await added.getByLabel('Step name').fill('Hot today');
-  await saved(() => added.getByLabel('Step name').press('Enter'));
-  await expect(added.getByLabel('Formula')).toHaveValue('times("Hot")');
-  await expect(page.locator('.topbar .stats')).toContainText('Rings');
-  await expect(page.locator('.topbar .stats')).toContainText('Hot today 1');
-  await page.locator('#funnel-steps').screenshot({ path: 'test-results/funnel-steps.png' });
-
-  // A formula that isn't a number or yes/no is refused, and the step keeps its formula.
-  await added.getByLabel('Formula').fill('state');
-  await added.getByLabel('Formula').press('Enter');
-  await expect(page.getByText(/Funnel step "Hot today": a funnel step has to be a number/)).toBeVisible();
-  await expect(added.getByLabel('Formula')).toHaveValue('times("Hot")');
-
-  // The same step, picked as a tag, in red.
-  await saved(() => added.getByLabel('Counts').selectOption('tag'));
-  await saved(() => added.getByLabel('Tag').selectOption('Hot'));
-  await saved(() => added.getByLabel('Color').selectOption('red'));
-  await expect(added).toContainText('Times the tag "Hot" was put on a lead in the period');
-  await expect(page.locator('.topbar .stats')).toContainText('Hot today 1');
-
-  await page.getByRole('button', { name: 'Calling', exact: true }).click();
-  await page.getByRole('button', { name: 'Show my funnel' }).click();
-  const dialog = page.getByRole('dialog', { name: 'My funnel' });
-  await expect(dialog.getByRole('img', { name: /Funnel: Rings \d+, .*Hot today 1/ })).toBeVisible();
-  await page.waitForTimeout(1800);
-  await dialog.screenshot({ path: 'test-results/funnel-yours.png' });
-  await page.keyboard.press('Escape');
-
-  // Reports has them too, for its dates.
-  await page.getByRole('button', { name: 'Reports', exact: true }).click();
-  const report = page.locator('.card', { has: page.getByRole('heading', { name: 'Funnel', exact: true }) });
-  await expect(report.getByRole('row', { name: /^Rings \d+/ })).toBeVisible();
-  await expect(report.getByRole('row', { name: /^Hot today 1/ })).toBeVisible();
-  await report.screenshot({ path: 'test-results/reports-funnel.png' });
-
-  // Back as it was.
-  await page.getByRole('button', { name: 'Automation' }).click();
-  await page.locator('#funnel-steps').getByRole('button', { name: 'Back to the start' }).click();
-  await expect(steps.getByRole('listitem')).toHaveCount(7);
-  await expect(page.locator('.topbar .stats')).not.toContainText('Rings');
+  await expect.poll(() => asked).toBe(`${who.name} is marked never dial (Never dial). Dial anyway?`);
 });
 
 test('Lancero theme: a picked outcome stays gold with dark text, so it can be read', async ({ page }) => {

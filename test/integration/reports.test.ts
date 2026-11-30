@@ -68,18 +68,6 @@ beforeEach(async () => {
 });
 
 describe('reports', () => {
-  it('keeps how you arranged the cards, and the layouts you saved', async () => {
-    const get = async () => (await app.inject({ method: 'GET', url: '/api/reports/layouts', headers: auth })).json();
-    expect(await get()).toEqual({ current: [], presets: {} });
-    const mine = { current: [{ key: 'by_caller', hidden: false }, { key: 'by_hour', hidden: false, view: 'table' }], presets: { Friday: [{ key: 'weekly', hidden: false }] } };
-    const put = (payload: object) => app.inject({ method: 'PUT', url: '/api/reports/layouts', headers: write, payload });
-    expect((await put(mine)).statusCode).toBe(200);
-    expect(await get()).toEqual(mine);
-    expect((await put({ current: [{ key: 'by_hour', view: 'pie' }] })).statusCode).toBe(400);
-    expect((await put({ presets: { '  ': [] } })).statusCode).toBe(400);
-    expect(await get()).toEqual(mine);
-  });
-
   it('counts activity, leaving out undone calls and calls with no real time', () => {
     const r = buildReport(db, range());
     expect(r.activity).toMatchObject({
@@ -371,15 +359,19 @@ describe('week by week', () => {
 });
 
 describe('best time to call', () => {
-  it('puts every timed first call together by the lead\'s weekday and hour, with every weekday listed', () => {
+  it('puts every timed first call in the dates together by the lead\'s weekday and hour, with every weekday listed', () => {
     const tz = 'America/Indiana/Indianapolis';
-    const base = buildReport(db, range()).best_time;
+    // Back to before the October calls below: best time follows the dates like everything else.
+    const wide = (): ReportFilter => ({ ...range(), from: '2026-10-01T00:00:00.000Z' });
+    const base = buildReport(db, wide()).best_time;
     // Two Thursdays at 6 PM Eastern, one Monday at 10 AM; then a spreadsheet call, which has no real time.
     log('Amy', 'no_answer', { occurred_at: '2026-10-22T22:10:00.000Z' });
     log('Ben', 'no_appt', { occurred_at: '2026-10-15T22:40:00.000Z' });
     log('Cal', 'no_answer', { occurred_at: '2026-10-19T14:05:00.000Z' });
-    const b = buildReport(db, { ...range(), tz }).best_time;
+    const b = buildReport(db, { ...wide(), tz }).best_time;
     expect(b.by_weekday.map((d) => d.weekday)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    // Dates that leave October out don't count those calls.
+    expect(buildReport(db, { ...range(), tz }).best_time.overall.attempts).toBe(base.overall.attempts);
     // The setup's calls are an hour ago, so on a Thursday evening or a Monday they land in the same cells: count on top of them.
     const was = <T extends { attempts: number; contacts: number; days?: number }>(x: T | undefined) => ({ attempts: x?.attempts ?? 0, contacts: x?.contacts ?? 0, days: x?.days ?? 0 });
     const thuWas = was(base.cells.find((c) => c.key === '4:18'));
@@ -397,7 +389,7 @@ describe('best time to call', () => {
     expect(b.cells.reduce((n, c) => n + c.contacts, 0)).toBe(b.overall.contacts);
     // The spreadsheet call from beforeEach is left out and counted as such.
     expect(b.untimed_calls).toBe(1);
-    expect(drill(db, { ...range(), tz }, { section: 'best_time', key: 'day:4', metric: 'attempts' }).rows.length).toBe(b.by_weekday[4]!.attempts);
+    expect(drill(db, { ...wide(), tz }, { section: 'best_time', key: 'day:4', metric: 'attempts' }).rows.length).toBe(b.by_weekday[4]!.attempts);
   });
 });
 

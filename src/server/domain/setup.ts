@@ -8,7 +8,6 @@ import { loadCallingSettings, saveCallingSettings } from './callingSettings.js';
 import { createCustomField, listCustomFields, updateCustomField } from './customFields.js';
 import { loadStatusDefs } from './formulas.js';
 import { loadFunnelSteps, saveFunnelSteps } from './funnel.js';
-import { loadReportLayouts, saveReportLayouts } from './reportLayouts.js';
 import { loadTargets, saveTargets } from './reports.js';
 import { loadRules, loadTagShortcuts, saveRules, saveTagShortcuts } from './rules.js';
 import { saveStatuses } from './statuses.js';
@@ -32,7 +31,8 @@ const SetupFile = z.object({
   tag_shortcuts: z.unknown(),
   funnel_steps: z.unknown(),
   calling: z.unknown(),
-  report_layouts: z.unknown(),
+  /** Older files had how Reports was arranged; Analytics has no arrangement, so it's read and left. */
+  report_layouts: z.unknown().optional(),
   report_targets: z.unknown(),
 });
 
@@ -56,7 +56,6 @@ export function exportSetup(db: DB, now = new Date().toISOString()) {
     tag_shortcuts: loadTagShortcuts(db),
     funnel_steps: loadFunnelSteps(db),
     calling: loadCallingSettings(db),
-    report_layouts: loadReportLayouts(db),
     report_targets: loadTargets(db),
   };
 }
@@ -135,7 +134,6 @@ export function loadSetup(db: DB, input: unknown): SetupLoaded {
     part('Rules', () => saveRules(db, s.rules));
     part('Funnel steps', () => saveFunnelSteps(db, s.funnel_steps));
     part('Calling settings', () => saveCallingSettings(db, s.calling));
-    part('Report layouts', () => saveReportLayouts(db, s.report_layouts));
     part('Report targets', () => saveTargets(db, s.report_targets));
     return { tags_added: tagsAdded, fields_added: fieldsAdded };
   })();

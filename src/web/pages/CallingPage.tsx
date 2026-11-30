@@ -13,12 +13,10 @@ import { CALL_LIST_CHANGED, ClearListDialog, LoadListDialog, SaveAsDialog, sugge
 import { isAction, isTyping, keyLabel, type KeyMap } from '../shortcuts';
 import { getStored, getStoredJson, setStored, setStoredJson } from '../storage';
 import { LogCall, type Attempt, type FormValues, type Saved } from './LogCall';
-import { CallerLookup, EveryButton, SheetSwitch, Recent, UNDO_MS, UndoBar, otherNumber } from './CallingPanels';
+import { CallerLookup, EveryButton, Recent, UNDO_MS, UndoBar, otherNumber } from './CallingPanels';
 import { bestTimeFirst, bestTimeWords } from '../../shared/bestTime';
-import { describeSortStep, yourOrder } from '../../shared/listOrder';
 import { LIST_ORDERS, type ListOrder } from '../../shared/listOrder';
 import { sheetBlocks, type SheetBlockId } from '../../shared/sheetLayout';
-import { LeadTags } from '../components/LeadDetails';
 import { PhoneBar } from '../components/PhoneBar';
 import { NewNumberDialog } from '../components/NewNumber';
 import { phone } from '../phone';
@@ -26,13 +24,12 @@ import { phone } from '../phone';
 const SELECTED_KEY = 'mpcrm.selectedLead';
 /** A lead opened outside the list (looked up for an incoming call, or from Today), and where to go back to. */
 export const OPENED_KEY = 'mpcrm.openedLead';
-/** The order the list is shown and worked in: as set (by hand, or as added), best time first, or your sort steps. */
+/** The order the list is shown and worked in: as set (by hand, or as added), or best time first. */
 const ORDER_KEY = 'mpcrm.list.order';
 
 /** The list in the order it's shown and worked in. */
 function inOrder(l: CallListResponse, o: ListOrder): CallListItem[] {
   if (o === 'best_time') return bestTimeFirst(l.items, l.best_times, new Date(), l.best_time);
-  if (o === 'yours') return yourOrder(l.items, l.list_order, l.best_times, new Date(), l.best_time);
   return l.items;
 }
 
@@ -78,7 +75,8 @@ export function CallingPage() {
   const [listDialog, setListDialog] = useState<'clear' | 'load' | 'save_as' | null>(null);
   const [order, setOrderState] = useState<ListOrder>(() => {
     const o = getStored(ORDER_KEY);
-    return o && Object.hasOwn(LIST_ORDERS, o) ? (o as ListOrder) : 'set';
+    // "Your order" (sort formulas) is gone: a list kept in it shows as set.
+    return o && o !== 'yours' && Object.hasOwn(LIST_ORDERS, o) ? (o as ListOrder) : 'set';
   });
   const setOrder = (o: ListOrder) => {
     setOrderState(o);
@@ -365,7 +363,7 @@ export function CallingPage() {
       const never = detail?.never_dial;
       if (never && detail) {
         const who = [detail.lead.first_name, detail.lead.last_name].filter(Boolean).join(' ') || 'This lead';
-        if (!window.confirm(`${who} is tagged ${never.tag}, which is never dialed. Dial anyway?`)) return;
+        if (!window.confirm(`${who} is marked never dial (${never.tag}). Dial anyway?`)) return;
         // Noted on the lead; the dial goes ahead either way.
         api.post(`/leads/${detail.lead.id}/dialed-anyway`, {}).catch((e: Error) => toast(`Couldn't note the dial on the lead: ${e.message}`, 'error'));
       }
@@ -589,10 +587,6 @@ export function CallingPage() {
                 title={bestTimeWords(list?.best_time)}>
                 Best time first
               </button>
-              <button className={`btn small ${order === 'yours' ? 'primary' : ''}`} aria-pressed={order === 'yours'} onClick={() => setOrder('yours')}
-                title={`Your sort steps (Settings → Calling, "Call list order"): ${list?.list_order.map(describeSortStep).join(', then ') || 'none yet, so as set'}`}>
-                Your order
-              </button>
             </span>
           </div>
         </header>
@@ -685,8 +679,6 @@ export function CallingPage() {
       <section className="panel lead-panel" aria-label="Current lead">
         <header>
           <CallerLookup inputRef={lookupRef} hotkey={k('lookup')} onOpen={openOutside} />
-          {/* In the header, so it takes no room above the outcome buttons on a short screen. */}
-          <SheetSwitch />
           {detail && (
             <button className="btn small" onClick={() => setTexting(true)} title="Pick one of your texts, filled in for this lead, and scan it with your phone">
               Text <kbd>{k('text')}</kbd>
@@ -716,16 +708,15 @@ export function CallingPage() {
             <>
               {detail.never_dial && (
                 <div className="never-dial" role="alert">
-                  Do not call: tagged {detail.never_dial.tag}{detail.never_dial.at ? ` on ${fmtDateTime(detail.never_dial.at)}` : ''}
+                  Do not call: marked {detail.never_dial.tag}{detail.never_dial.at ? ` on ${fmtDateTime(detail.never_dial.at)}` : ''}
                   {detail.never_dial.source ? ` ${describeBy(detail.never_dial.source, detail.never_dial.source_name)}` : ''}. Dialing asks first.
                 </div>
               )}
               {(() => {
-                // The blocks in your order (Automation → Calling screen). Tags right after the lead sit beside its
-                // buttons, and calls next to notes share a row, as they always have.
+                // The blocks in their order; calls next to notes share a row, as they always have. Tags aren't shown:
+                // the lists a lead is in show by its name instead.
                 const order = sheetBlocks(calling?.settings.sheet).filter((b) => b.shown).map((b) => b.id);
                 const after = (id: SheetBlockId) => order[order.indexOf(id) + 1];
-                const tagsInline = after('lead') === 'tags';
                 const sheet = calling?.settings.sheet;
                 const callsBox = <div><h3>Calls</h3><CallHistory calls={detail.calls} onChange={refreshDetail} limit={sheet?.calls_shown ?? 0} /></div>;
                 const notesBox = <div><h3>Notes</h3><Notes key={detail.lead.id} d={detail} onChange={refreshDetail} rows={sheet?.notes_rows} /></div>;
@@ -733,14 +724,9 @@ export function CallingPage() {
                   switch (id) {
                     case 'lead':
                       return <LeadSummary key={id} d={detail} onDial={dial} dialLabel={dialLabel} dialKey={k('dial')} altKey={k('dial_alt')} onEdit={() => setEditing(true)} editKey={k('edit')}
-                        calledBackKey={k('called_back')} tagKey={k('copy_tag')} onCalledBack={(at) => calledBack(detail.lead.id, at)} showTags={tagsInline} sheet={sheet} />;
+                        calledBackKey={k('called_back')} tagKey={k('copy_tag')} onCalledBack={(at) => calledBack(detail.lead.id, at)} onNeverDial={refreshDetail} sheet={sheet} />;
                     case 'tags':
-                      if (tagsInline) return null;
-                      return (
-                        <div key={id} className="sheet-tags" aria-label="Tags">
-                          <LeadTags leadId={detail.lead.id} initial={detail.tags} />
-                        </div>
-                      );
+                      return null;
                     case 'outcome':
                       return (
                         <LogCall

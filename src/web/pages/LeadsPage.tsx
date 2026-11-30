@@ -9,19 +9,16 @@ import { useLeadTypes } from '../leadTypes';
 import { AGE_BANDS } from '../../shared/leadAge';
 import { BatchPicker } from '../components/BatchBrowse';
 import type { LeadType } from '../importTypes';
-import { APPT_DAYS, DIAL_GAPS, IMPORTED_WHEN, LAST_CALL, LEAD_PAGE_SIZES, gapLabel } from '../../shared/leadFilter';
+import { APPT_DAYS, DIAL_GAPS, IMPORTED_WHEN, LAST_CALL, LEAD_ORDERS, LEAD_PAGE_SIZES, gapLabel, isLeadOrder, type LeadOrder } from '../../shared/leadFilter';
 import { UnmarkedAppointments } from '../components/UnmarkedAppointments';
-import { NewRuleFromFilters } from './RulesCard';
-import { useTags } from '../tags';
-import { useCustomFields } from '../customFields';
-import { CustomFieldInput } from '../components/CustomFieldInput';
-import { ConditionEditor } from '../components/ConditionEditor';
-import { StatusChips } from './StatusesCard';
+import { StatusChips } from '../components/StatusChips';
 import { useStatuses } from '../statuses';
-import { isNumericField, normalizeCustomValue, showCustomValue } from '../../shared/customFields';
 
-// Where you pick who to call: filter the leads, tick the ones you want (or take every match),
-// and add them to the bottom of the call list on the Calling page, or put them in place of it.
+// Where you pick who to call: filter the leads, put them in the order you want, tick the ones you want (or take every
+// match), and add them to the bottom of the call list on the Calling page in that order, or put them in place of it.
+
+/** The order you picked last, kept on this computer. */
+const ORDER_KEY = 'mpcrm.leads.order';
 
 const SHOW_KEY = 'mpcrm.leads.show';
 
@@ -58,41 +55,20 @@ export function LeadsPage() {
   const [apptDays, setApptDays] = useState('');
   /** Leave out leads dialed in the last this many minutes; 0 for no limit. */
   const [gap, setGap] = useState(0);
-  /** A tag id, "none" for leads with no tags, or '' for any. */
-  const [tag, setTag] = useState('');
   const { types } = useLeadTypes();
-  const { tags, reload: reloadTags } = useTags();
-  const [tagging, setTagging] = useState(false);
-  /** A custom field to filter on ('' for none), and the value it must have ('' for any value). */
-  const [fieldId, setFieldId] = useState('');
-  const [fieldValue, setFieldValue] = useState('');
-  /** For a number field: the range (either end may be blank). */
-  const [fieldMin, setFieldMin] = useState('');
-  const [fieldMax, setFieldMax] = useState('');
-  /** A number field to put the highest first ('' for the usual order: latest activity first). */
-  const [sortField, setSortField] = useState('');
-  /** A condition in Python syntax ('' for none), and whether its editor is open. */
-  const [where, setWhere] = useState('');
-  /** One of your statuses shown as a tab (its id), or '' for the usual tabs. */
+  /** One of the lists shown as a tab (its id), or '' for All. */
   const [inStatus, setInStatus] = useState('');
   const { statuses } = useStatuses();
-  const [editingWhere, setEditingWhere] = useState(false);
-  const { fields } = useCustomFields();
-  const field = fields.find((f) => f.id === fieldId);
-  const numeric = !!field && isNumericField(field);
-  const sortBy = fields.find((f) => f.id === sortField);
-  const keptValue = useMemo(() => {
-    if (!field || numeric || !fieldValue.trim()) return undefined;
-    try {
-      return normalizeCustomValue(field, fieldValue) ?? undefined;
-    } catch {
-      // Not a value this field can hold (e.g. letters in a number): compare what was typed, which matches no one.
-      return fieldValue.trim();
-    }
-  }, [field, numeric, fieldValue]);
-  const num = (v: string) => (v.trim() && Number.isFinite(Number(v.replace(/[$,\s]/g, ''))) ? String(Number(v.replace(/[$,\s]/g, ''))) : undefined);
+  /** The order the leads are shown in, and go onto the call list in. Starts with the ones called longest ago. */
+  const [order, setOrderState] = useState<LeadOrder>(() => {
+    const o = getStored(ORDER_KEY);
+    return o && isLeadOrder(o) ? o : 'called_oldest';
+  });
+  const setOrder = (o: LeadOrder) => {
+    setOrderState(o);
+    setStored(ORDER_KEY, o);
+  };
   const [changingType, setChangingType] = useState(false);
-  const [makingRule, setMakingRule] = useState(false);
   const [rows, setRows] = useState<any[]>([]);
   // The filters the rows on screen were loaded for: until the new ones arrive, nothing can be ticked.
   const [rowsFor, setRowsFor] = useState<object | null>(null);
@@ -134,16 +110,10 @@ export function LeadsPage() {
     imported: imported || undefined,
     appt_days: apptDays || undefined,
     not_within_min: gap ? String(gap) : undefined,
-    tag: tag || undefined,
-    field_id: fieldId || undefined,
-    field_value: fieldId ? keptValue : undefined,
-    field_min: numeric ? num(fieldMin) : undefined,
-    field_max: numeric ? num(fieldMax) : undefined,
-    sort_field: sortField || undefined,
-    where: where || undefined,
     in_status: inStatus || undefined,
+    order,
     ...groupParams,
-  }), [status, search, batch, tried, notOnList, leadType, age, imported, apptDays, gap, tag, fieldId, keptValue, numeric, fieldMin, fieldMax, sortField, where, inStatus, groupParams.counties, groupParams.area_codes]); // eslint-disable-line react-hooks/exhaustive-deps
+  }), [status, search, batch, tried, notOnList, leadType, age, imported, apptDays, gap, inStatus, order, groupParams.counties, groupParams.area_codes]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const load = useCallback(
     () => api.get<{ rows: any[]; total: number; page: number }>('/leads', { ...filters, page: String(page), per_page: String(perPage) })
@@ -179,7 +149,7 @@ export function LeadsPage() {
     return n;
   });
 
-  const filtered = status !== 'all' || !!search || !!batch || !!tried || notOnList || !!leadType || !!age || !!imported || !!apptDays || !!gap || !!tag || !!fieldId || !!sortField || !!where || !!inStatus;
+  const filtered = status !== 'all' || !!search || !!batch || !!tried || notOnList || !!leadType || !!age || !!imported || !!apptDays || !!gap || !!inStatus;
   const clearFilters = () => {
     setStatus('all');
     setSearch('');
@@ -191,14 +161,6 @@ export function LeadsPage() {
     setImported('');
     setApptDays('');
     setGap(0);
-    setTag('');
-    setFieldId('');
-    setFieldValue('');
-    setFieldMin('');
-    setFieldMax('');
-    setSortField('');
-    setWhere('');
-    setEditingWhere(false);
     setInStatus('');
   };
   const typeLabel = (code: string | null) => (code ? types.find((t) => t.code === code)?.label ?? code : '');
@@ -207,7 +169,7 @@ export function LeadsPage() {
     reportAdded(r, replaced ? `Call list replaced: ${r.added} lead${r.added === 1 ? '' : 's'} on it` : undefined);
 
   const addPicked = async (swap?: { save_current_as: string | null }) => {
-    // In the order shown on screen.
+    // In the order shown on screen (the Order you picked).
     const ids = rows.filter((r) => picked.has(r.id)).map((r) => r.id);
     try {
       report(await api.post<AddResult>('/call-list', { lead_ids: ids, ...(swap ? { replace: true, ...swap } : {}) }), !!swap);
@@ -235,10 +197,10 @@ export function LeadsPage() {
     <>
       <div className="leads-tools">
         <div className="tabs">
-          {/* All, then your smart lists ticked as Leads tabs (Automation → Smart lists). */}
+          {/* All, then the lists (Never called, No answer, No-shows...). */}
           <button className={!inStatus && status === 'all' ? 'active' : ''} onClick={() => { setStatus('all'); setInStatus(''); }}>All</button>
           {statuses.filter((st) => st.tab).map((st) => (
-            <button key={st.id} className={inStatus === st.id ? 'active' : ''} title={`Your smart list: ${st.condition}`} onClick={() => { setStatus('all'); setInStatus(st.id); }}>{st.name}</button>
+            <button key={st.id} className={inStatus === st.id ? 'active' : ''} onClick={() => { setStatus('all'); setInStatus(st.id); }}>{st.name}</button>
           ))}
         </div>
       </div>
@@ -251,40 +213,9 @@ export function LeadsPage() {
           {types.map((t) => <option key={t.code} value={t.code}>{t.label}</option>)}
           <option value="none">No lead type</option>
         </select>
-        <select value={tag} onChange={(e) => setTag(e.target.value)} aria-label="Tag">
-          <option value="">Any tags</option>
-          {tags.map((t) => <option key={t.id} value={t.id}>Tagged {t.name}</option>)}
-          <option value="none">No tags</option>
+        <select value={order} onChange={(e) => setOrder(e.target.value as LeadOrder)} aria-label="Order" title="The order leads are listed in. Adding them to the call list keeps this order.">
+          {LEAD_ORDERS.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
         </select>
-        {fields.length > 0 && (
-          <span className="row" style={{ gap: 4 }}>
-            <select value={fieldId} onChange={(e) => { setFieldId(e.target.value); setFieldValue(''); setFieldMin(''); setFieldMax(''); }} aria-label="Your field" title="Only leads with this field filled in, or with the value you pick">
-              <option value="">Any of your fields</option>
-              {fields.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
-            </select>
-            {field && numeric && (
-              <>
-                <input value={fieldMin} onChange={(e) => setFieldMin(e.target.value)} inputMode="decimal" placeholder="at least" aria-label={`${field.label} at least`} style={{ width: 80 }} />
-                <input value={fieldMax} onChange={(e) => setFieldMax(e.target.value)} inputMode="decimal" placeholder="at most" aria-label={`${field.label} at most`} style={{ width: 80 }} />
-              </>
-            )}
-            {field && !numeric && (
-              <CustomFieldInput
-                field={field.type === 'formula' ? { ...field, type: field.result === 'yes_no' ? 'yes_no' : 'text' } : field}
-                value={fieldValue}
-                onChange={setFieldValue}
-                ariaLabel={`${field.label} is`}
-                blank="any value"
-              />
-            )}
-          </span>
-        )}
-        {fields.some(isNumericField) && (
-          <select value={sortField} onChange={(e) => setSortField(e.target.value)} aria-label="Order" title="Put the leads with the highest value first, e.g. your lead score. Adding them to the call list keeps this order.">
-            <option value="">Latest activity first</option>
-            {fields.filter(isNumericField).map((f) => <option key={f.id} value={f.id}>Highest {f.label} first</option>)}
-          </select>
-        )}
         <select value={age} onChange={(e) => setAge(e.target.value)} aria-label="Lead age" title="Days since the lead called in (the call-in date on the lead page)">
           <option value="">Any lead age</option>
           {AGE_BANDS.map((b) => <option key={b.key} value={b.key}>{b.label}</option>)}
@@ -309,20 +240,8 @@ export function LeadsPage() {
         <label className="row" style={{ gap: 4 }} title="Leaves out leads still waiting to be called on the list. Ones you already called from it can go back on.">
           <input type="checkbox" checked={notOnList} onChange={(e) => setNotOnList(e.target.checked)} /> Not on the call list
         </label>
-        <button className="btn small" onClick={() => setEditingWhere(true)} title="Only leads a condition is true for, built from tags, their history, calls and fields. Edit it as a form or as Python.">
-          {where ? 'Edit condition' : 'Condition…'}
-        </button>
         {filtered && <button className="btn small" onClick={clearFilters}>Clear filters</button>}
       </div>
-      {where && !editingWhere && (
-        <div className="leads-tools">
-          <span className="muted">Where</span> <code aria-label="Condition in use">{where}</code>
-          <button className="btn small" onClick={() => setWhere('')} aria-label="Remove the condition">×</button>
-        </div>
-      )}
-      {editingWhere && (
-        <ConditionEditor value={where} onApply={(w) => { setWhere(w); setEditingWhere(false); }} onCancel={() => setEditingWhere(false)} />
-      )}
       <div className="leads-tools">
         <span className="muted">{total} lead{total === 1 ? '' : 's'}</span>
         {pager}
@@ -346,12 +265,6 @@ export function LeadsPage() {
           <button className="btn" disabled={!total} onClick={() => setChangingType(true)} title="Fix the lead type on every lead matching these filters, e.g. one batch">
             Change lead type
           </button>
-          <button className="btn" disabled={!total} onClick={() => setTagging(true)} title="Put a tag on (or take it off) every lead matching these filters">
-            Tag all matching
-          </button>
-          <button className="btn" onClick={() => setMakingRule(true)} title="Do something to the leads matching these filters: every day, when you save a call, when the call list runs out... (Automation → Rules)">
-            Make a rule
-          </button>
           <button className="btn" onClick={() => go('calling')}>Go to Calling</button>
         </div>
       </div>
@@ -368,7 +281,7 @@ export function LeadsPage() {
                 onChange={() => setPicked(allPicked ? new Set() : new Set(pickable.map((r) => r.id)))}
               />
             </th>
-            <th>Name</th>{sortBy && <th>{sortBy.label}</th>}<th>Phone</th><th>County</th><th>Location</th><th>Type</th><th title="Days since the lead called in">Age</th><th>Batch</th><th title="Your smart lists this lead is in (Automation → Smart lists)">Smart lists</th><th>Attempts</th><th>Last call</th><th>Last outcome</th>
+            <th>Name</th><th>Phone</th><th>County</th><th>Location</th><th>Type</th><th title="Days since the lead called in">Age</th><th>Batch</th><th title="The lists this lead is in">Lists</th><th>Attempts</th><th>Last call</th><th>Last outcome</th>
           </tr>
         </thead>
         <tbody>
@@ -385,13 +298,12 @@ export function LeadsPage() {
                       aria-label={`Tick ${fullName(r)}`}
                       checked={picked.has(r.id)}
                       disabled={!can || !fresh}
-                      title={can ? 'Tick to add to the call list' : r.status === 'dead' || r.status === 'invalid' ? 'Bad-number and dead leads can\'t be called. Restore it first.' : 'Your "Can be called when" (Settings → Calling) leaves this lead out.'}
+                      title={can ? 'Tick to add to the call list' : r.status === 'dead' || r.status === 'invalid' ? 'Bad-number and dead leads can\'t be called. Restore it first.' : 'This lead can\'t be called right now (booked, or marked never dial).'}
                       onChange={() => toggle(r.id)}
                     />
                   )}
                 </td>
-                <td>{fullName(r)}{(r.tags as string[]).map((t) => <span key={t} className="tag-chip" style={{ marginLeft: 4, paddingRight: 8 }}>{t}</span>)}</td>
-                {sortBy && <td>{showCustomValue(sortBy, r.sort_value == null ? null : String(r.sort_value))}</td>}
+                <td>{fullName(r)}</td>
                 <td>{fmtPhone(r.phone_e164)}</td><td>{r.county ?? ''}</td><td>{[r.city, r.state].filter(Boolean).join(', ')}</td>
                 <td title={typeLabel(r.lead_type)}>{r.lead_type ?? ''}</td><td className="nowrap">{fmtLeadAge(r.callin_at)}</td><td>{r.batch_name}</td><td><StatusChips statuses={r.statuses} />{r.on_list && <span className="badge" style={{ marginLeft: 4 }}>on call list</span>}</td>
                 <td>{r.attempts_total}</td><td>{fmtDateTime(r.last_call_at)}</td><td>{outcomeLabel(r.last_outcome_code)}</td>
@@ -409,31 +321,6 @@ export function LeadsPage() {
           defaultName={suggestListName(callList.items, callList.name)}
           onConfirm={(name) => (replacing === 'all' ? addAll({ save_current_as: name }) : addPicked({ save_current_as: name }))}
           onCancel={() => setReplacing(null)}
-        />
-      )}
-      {makingRule && (
-        <NewRuleFromFilters filter={Object.fromEntries(Object.entries(filters).filter(([, v]) => v))} onClose={() => setMakingRule(false)} />
-      )}
-      {tagging && (
-        <TagMatchingDialog
-          total={total}
-          tags={tags.map((t) => t.name)}
-          scope={filtered ? 'matching these filters' : 'in the CRM'}
-          onCancel={() => setTagging(false)}
-          onConfirm={async (name, remove) => {
-            try {
-              const r = await api.post<{ changed: number; matched: number; tag: { id: string; name: string } }>('/leads/tag-matching', { ...filters, tag_name: name, remove });
-              const n = `${r.changed} lead${r.changed === 1 ? '' : 's'}`;
-              const rest = r.matched - r.changed;
-              toast(remove
-                ? `Took "${r.tag.name}" off ${n}${rest ? `; ${rest} didn't have it` : ''}`
-                : `Tagged ${n} "${r.tag.name}"${rest ? `; ${rest} already were` : ''}`);
-              setTagging(false);
-              await Promise.all([load(), reloadTags()]);
-            } catch (e: any) {
-              toast(e.message, 'error');
-            }
-          }}
         />
       )}
       {changingType && (
@@ -461,7 +348,7 @@ export function LeadsPage() {
         <LeadViewer
           id={open}
           list={rows.map((r) => ({ id: r.id, name: fullName(r), status: r.status, phone: r.phone_e164, county: r.county }))}
-          onClose={() => { setOpen(null); void load(); void reloadTags(); }}
+          onClose={() => { setOpen(null); void load(); }}
         />
       )}
     </>
@@ -514,56 +401,6 @@ function ChangeTypeDialog(props: {
           </p>
           <div className="row">
             <button className="btn primary" type="submit" disabled={busy || !code}>Change {n}</button>
-            <button className="btn" type="button" onClick={props.onCancel}>Cancel</button>
-          </div>
-        </div>
-      </form>
-    </div>
-  );
-}
-
-/** Puts a tag on every lead matching the filters, or takes one off. A new name makes a new tag. */
-function TagMatchingDialog(props: {
-  total: number;
-  tags: string[];
-  scope: string;
-  onConfirm: (name: string, remove: boolean) => Promise<void>;
-  onCancel: () => void;
-}) {
-  const [name, setName] = useState('');
-  const [remove, setRemove] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const n = `${props.total} lead${props.total === 1 ? '' : 's'}`;
-  const isNew = !!name.trim() && !props.tags.some((t) => t.toLowerCase() === name.trim().toLowerCase());
-  return (
-    <div className="modal-back" onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), props.onCancel())}>
-      <form
-        className="modal small-modal"
-        role="dialog"
-        aria-label="Tag all matching"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          setBusy(true);
-          try {
-            await props.onConfirm(name.trim(), remove);
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        <header><b>Tag all {n} {props.scope}</b></header>
-        <div className="body">
-          <label className="field">
-            <span>Tag</span>
-            <input list="tag-matching-names" value={name} onChange={(e) => setName(e.target.value)} autoFocus maxLength={40} aria-label="Tag name" placeholder="Type a tag, new or old" />
-            <datalist id="tag-matching-names">{props.tags.map((t) => <option key={t} value={t} />)}</datalist>
-          </label>
-          <label className="row" style={{ gap: 4 }}>
-            <input type="checkbox" checked={remove} onChange={(e) => setRemove(e.target.checked)} /> Take this tag off instead
-          </label>
-          <p className="help">{isNew && !remove ? `"${name.trim()}" is a new tag. ` : ''}You can rename or delete tags in Automation → Tags.</p>
-          <div className="row">
-            <button className="btn primary" type="submit" disabled={busy || !name.trim() || (remove && isNew)}>{remove ? `Take it off ${n}` : `Tag ${n}`}</button>
             <button className="btn" type="button" onClick={props.onCancel}>Cancel</button>
           </div>
         </div>

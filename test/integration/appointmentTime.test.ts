@@ -31,9 +31,9 @@ describe('appointment time on Appt set', () => {
     set(null);
     expect(currentAppointment(db, lead)).toBeNull();
     set('2099-10-30T14:00');
-    expect(currentAppointment(db, lead)).toEqual({ scheduled_for: '2099-10-30T14:00', source: 'app' });
+    expect(currentAppointment(db, lead)).toEqual({ scheduled_for: '2099-10-30T14:00', source: 'app', on_the_spot: false });
     set('2099-11-02');
-    expect(currentAppointment(db, lead)).toEqual({ scheduled_for: '2099-11-02', source: 'app' });
+    expect(currentAppointment(db, lead)).toEqual({ scheduled_for: '2099-11-02', source: 'app', on_the_spot: false });
   });
 
   it('refuses a time that is not one, or on an outcome that is not an appointment set', () => {
@@ -57,7 +57,7 @@ describe('appointment time on Appt set', () => {
     db.prepare(
       "INSERT INTO appointment (id, lead_id, scheduled_for, recorded_via, created_at, unitrust_key) VALUES (?, ?, '2099-10-30T15:00', 'unitrust', ?, 'k1')",
     ).run(uuidv7(), lead, later);
-    expect(currentAppointment(db, lead)).toEqual({ scheduled_for: '2099-10-30T15:00', source: 'unitrust' });
+    expect(currentAppointment(db, lead)).toEqual({ scheduled_for: '2099-10-30T15:00', source: 'unitrust', on_the_spot: false });
     // Lead status and counting still go by Unitrust and the calls, as before.
     expect((db.prepare('SELECT status FROM lead_state WHERE lead_id = ?').get(lead) as { status: string }).status).toBe('appointment_set');
   });

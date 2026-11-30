@@ -3,10 +3,9 @@ import * as z from 'zod/v4';
 import type { DB } from '../db/connection.js';
 import { DomainError } from '../core/errors.js';
 import { parseList } from '../domain/groupFilter.js';
-import { buildReport, drill, DrillSpec, loadTargets, reportCalls, reportJson, reportSheets, saveTargets, type ReportFilter, todayStats } from '../domain/reports.js';
+import { analytics, buildReport, drill, DrillSpec, loadTargets, reportCalls, reportJson, reportSheets, saveTargets, type ReportFilter, TODAY_MEASURES, todayLeads, todayStats } from '../domain/reports.js';
 import { toCsv, toXlsx } from '../domain/exporter.js';
 import { unmarkedAppointments } from '../domain/unitrustAppointments.js';
-import { loadReportLayouts, saveReportLayouts } from '../domain/reportLayouts.js';
 import { loadFunnelSteps, saveFunnelSteps } from '../domain/funnel.js';
 import { isApptDays, type ApptDays } from '../../shared/leadFilter.js';
 
@@ -16,6 +15,8 @@ const filterQuery = z.object({
   tz: z.string().max(80).default('UTC'),
   counties: z.string().max(4000).optional(),
   area_codes: z.string().max(400).optional(),
+  /** A lead type code, or "none" for leads with no type. */
+  lead_type: z.string().max(40).optional(),
 });
 
 function toFilter(q: z.infer<typeof filterQuery>): ReportFilter {
@@ -26,7 +27,8 @@ function toFilter(q: z.infer<typeof filterQuery>): ReportFilter {
   } catch {
     tz = 'UTC';
   }
-  return { from: q.from, to: q.to, tz, counties: parseList(q.counties), areaCodes: parseList(q.area_codes) };
+  const leadType = !q.lead_type ? undefined : q.lead_type === 'none' ? '' : q.lead_type;
+  return { from: q.from, to: q.to, tz, counties: parseList(q.counties), areaCodes: parseList(q.area_codes), leadType };
 }
 
 export function registerReportRoutes(app: FastifyInstance, deps: { db: DB }) {
@@ -35,9 +37,8 @@ export function registerReportRoutes(app: FastifyInstance, deps: { db: DB }) {
   // ---------- reports ----------
   app.get('/api/reports', async (req) => buildReport(db, toFilter(filterQuery.parse(req.query))));
 
-  // How you arranged Reports, and your saved presets.
-  app.get('/api/reports/layouts', async () => loadReportLayouts(db));
-  app.put('/api/reports/layouts', async (req) => saveReportLayouts(db, req.body));
+  // The Analytics page.
+  app.get('/api/analytics', async (req) => analytics(db, toFilter(filterQuery.parse(req.query))));
 
   app.get('/api/reports/drill', async (req) => {
     const q = filterQuery.extend(DrillSpec.shape).parse(req.query);
@@ -88,6 +89,12 @@ export function registerReportRoutes(app: FastifyInstance, deps: { db: DB }) {
     const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
     const q = z.object({ from: z.string().max(40), to: z.string().max(40), day: ymd.optional(), from_day: ymd.optional(), to_day: ymd.optional() }).parse(req.query);
     return todayStats(db, q.from, q.to, q.day, q.from_day && q.to_day ? { from: q.from_day, to: q.to_day } : undefined);
+  });
+
+  // The leads behind one number in the top bar (click it).
+  app.get('/api/stats/today/leads', async (req) => {
+    const q = z.object({ from: z.string().max(40), to: z.string().max(40), day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), measure: z.enum(TODAY_MEASURES) }).parse(req.query);
+    return todayLeads(db, q.from, q.to, q.day, q.measure);
   });
 
   // Appointments on those days still blue in Unitrust, for the reminder beside the no-shows.

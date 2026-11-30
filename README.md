@@ -139,6 +139,7 @@ These are the starting keys. Change any of them in **Settings → Keyboard short
 | `I` | Copy "#MP Lead ID Last name" for your calendar |
 | `D` | Tick (or untick) "Do not call" for this call |
 | `V` | Tick (or untick) "Left voicemail" for this call |
+| `O` | Onspot!: set the appointment for right now, then log how it went |
 | `M` | Show every button, not only the ones for this lead |
 | `T` | Text this lead: pick a text with 1-9 to show it as a QR code for your phone |
 | `H` | Hang up (calling from the computer) |

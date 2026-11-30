@@ -308,7 +308,7 @@ export interface LeadDetail {
   /** The PDF this lead came from is on this computer: its page can be shown (source_page on the lead). */
   source_pdf: boolean;
   /** The lead's appointment as it stands: typed on Appt set, or from Unitrust, which wins once it sends one. */
-  appointment: { scheduled_for: string; source: 'app' | 'unitrust' } | null;
+  appointment: { scheduled_for: string; source: 'app' | 'unitrust'; on_the_spot?: boolean } | null;
   /** When you marked that this lead called you back (null if not). */
   called_back_at: string | null;
   /** Your tags on this lead, by name. */

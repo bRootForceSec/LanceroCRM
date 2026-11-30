@@ -135,35 +135,12 @@ export function CallerLookup({ inputRef, hotkey, onOpen }: { inputRef: RefObject
   );
 }
 
-/** Every button: shows the buttons whose condition is false for this lead too (Automation → Calling screen). */
+/** Every button: shows the other side's buttons too (appointment results on a lead with no appointment, and back). */
 export function EveryButton({ on, onChange, hotkey }: { on: boolean; onChange: () => void; hotkey: string }) {
   return (
     <label className="mode-switch" title={`The buttons whose show-when condition is false for this lead show too${hotkey ? `. Press ${hotkey}` : ''}`}>
       <input type="checkbox" checked={on} onChange={onChange} /> Every button {hotkey && <kbd>{hotkey}</kbd>}
     </label>
-  );
-}
-
-/** Switch the lead sheet to one you saved (Automation → Calling screen). Shown only once you've saved one. */
-export function SheetSwitch() {
-  const { calling, setCalling, toast } = useApp();
-  const s = calling?.settings;
-  if (!calling || !s?.sheet_layouts.length) return null;
-  const current = s.sheet_layouts.find((l) => JSON.stringify(l.sheet) === JSON.stringify(s.sheet))?.name ?? '';
-  const use = async (name: string) => {
-    const l = s.sheet_layouts.find((x) => x.name === name);
-    if (!l) return;
-    try {
-      setCalling(await api.put<NonNullable<typeof calling>>('/settings/calling', { ...s, sheet: l.sheet }));
-    } catch (e: any) {
-      toast(e.message, 'error');
-    }
-  };
-  return (
-    <select aria-label="Lead sheet" value={current} onChange={(e) => void use(e.target.value)} title="Switch to a lead sheet you saved (Automation → Calling screen)">
-      {!current && <option value="">Lead sheet: as set</option>}
-      {s.sheet_layouts.map((l) => <option key={l.name} value={l.name}>Lead sheet: {l.name}</option>)}
-    </select>
   );
 }
 

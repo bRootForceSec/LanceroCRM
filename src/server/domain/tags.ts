@@ -54,6 +54,28 @@ export function neverDialOf(db: DB, leadIds: string[]): Map<string, NeverDial> {
   return out;
 }
 
+/** The tag "Never dial" on the lead page puts on. */
+export const NEVER_DIAL_TAG = 'Never dial';
+
+/**
+ * Marks one lead never dial, or takes that off: on puts the "Never dial" tag on (made, and made never-dial, if need
+ * be); off takes off every never-dial tag the lead has, so nothing keeps it off the list. Each goes in the lead's log.
+ */
+export function setLeadNeverDial(db: DB, leadId: string, on: boolean, now = nowIso()): NeverDial | null {
+  return db.transaction(() => {
+    if (!db.prepare('SELECT 1 FROM lead WHERE id = ?').get(leadId)) throw new DomainError('that lead is gone', 404);
+    if (on) {
+      const t = ensureTag(db, NEVER_DIAL_TAG, now);
+      if (!(db.prepare('SELECT never_dial FROM tag WHERE id = ?').get(t.id) as { never_dial: number }).never_dial) setNeverDial(db, t.id, true);
+      setTagOnLeads(db, [leadId], t.id, true, now);
+    } else {
+      const ids = db.prepare('SELECT x.tag_id FROM lead_tag x JOIN tag t ON t.id = x.tag_id AND t.never_dial = 1 WHERE x.lead_id = ?').all(leadId) as { tag_id: string }[];
+      for (const { tag_id } of ids) setTagOnLeads(db, [leadId], tag_id, false, now);
+    }
+    return neverDialOf(db, [leadId]).get(leadId) ?? null;
+  })();
+}
+
 /** Notes on the lead that you dialed it past its never-dial tag. False when it has none (nothing to note). */
 export function dialedAnyway(db: DB, leadId: string, now = nowIso()): boolean {
   const n = neverDialOf(db, [leadId]).get(leadId);

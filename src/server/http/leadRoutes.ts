@@ -14,7 +14,7 @@ import { CustomFieldInput } from '../../shared/customFields.js';
 import { checkCondition, previewFormula } from '../domain/formulas.js';
 import { listStatuses, saveStatuses } from '../domain/statuses.js';
 import type { GoogleCalendar } from '../domain/googleCalendar.js';
-import { deleteTag, dialedAnyway, ensureTag, listTags, renameTag, setNeverDial, setTagForMatching, setTagOnLeads, tagLead, leadTags } from '../domain/tags.js';
+import { deleteTag, dialedAnyway, ensureTag, listTags, renameTag, setLeadNeverDial, setNeverDial, setTagForMatching, setTagOnLeads, tagLead, leadTags } from '../domain/tags.js';
 import { batchPdf, turnPdfPages, normTurn } from '../domain/pageTurn.js';
 import type { PageChecker } from '../domain/pageTurnFix.js';
 import {
@@ -71,6 +71,11 @@ export function registerLeadRoutes(
   app.put('/api/tags/:id/never-dial', async (req) => {
     const { id } = z.object({ id: z.string().max(64) }).parse(req.params);
     return setNeverDial(db, id, z.object({ on: z.boolean() }).parse(req.body).on);
+  });
+  // The "Never dial" tick on a lead.
+  app.post('/api/leads/:id/never-dial', async (req) => {
+    const { id } = z.object({ id: z.string().max(64) }).parse(req.params);
+    return { never_dial: setLeadNeverDial(db, id, z.object({ on: z.boolean() }).parse(req.body).on) };
   });
   // You dialed a lead with a never-dial tag after the Calling screen asked: noted on the lead.
   app.post('/api/leads/:id/dialed-anyway', async (req) => {
