@@ -45,7 +45,11 @@ a { color: var(--accent); }
 
 .app { display: flex; flex-direction: column; height: 100vh; }
 .topbar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; padding: 6px 12px; background: var(--panel); border-bottom: 1px solid var(--border); }
-.topbar .brand { font-weight: 600; margin-right: 12px; }
+.topbar .brand { font-weight: 600; margin-right: 12px; display: inline-flex; align-items: center; gap: 7px; }
+.topbar .brand b { font-weight: 600; }
+/* The knight from the Lancero emblem: gold and white, so it sits on a dark tile in the light theme. */
+.brand-mark { height: 22px; width: auto; display: block; }
+:root:not([data-theme='lancero']) .brand-mark { background: #16161a; border-radius: 5px; padding: 2px 4px; height: 24px; }
 .topbar nav button { background: none; border: 0; padding: 6px 10px; border-radius: 6px; cursor: pointer; color: var(--muted); }
 .topbar nav button.active { background: var(--panel-2); color: var(--text); font-weight: 600; }
 .topbar nav { display: flex; flex-wrap: wrap; min-width: 0; }
@@ -522,3 +526,116 @@ th button.sort { background: none; border: 0; padding: 0; font: inherit; font-we
 .twiml pre { margin: 4px 0 0; padding: 6px 8px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 4px; overflow-x: auto; font-size: 12px; }
 .incoming-call { position: fixed; top: 52px; left: 50%; transform: translateX(-50%); z-index: 50; display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
   background: var(--panel); border: 2px solid var(--good); border-radius: 8px; padding: 8px 12px; box-shadow: 0 4px 16px rgba(0,0,0,.2); max-width: calc(100vw - 32px); }
+
+/* Settings → App: the theme picker. */
+.theme-choices { display: flex; gap: 10px; flex-wrap: wrap; }
+.theme-choice { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; min-width: 260px; flex: 1; max-width: 420px; }
+.theme-choice.active { border-color: var(--accent); background: var(--selected); }
+.theme-choice input { margin: 0; }
+.theme-choice .help { display: block; }
+.theme-swatch { width: 44px; height: 30px; border-radius: 6px; border: 1px solid var(--border); flex: none; }
+.theme-swatch.standard { background: linear-gradient(135deg, #f5f6f8 50%, #14161a 50%); }
+.theme-swatch.lancero { background: radial-gradient(circle at 70% 30%, #e2c47f 0 5px, transparent 6px), linear-gradient(160deg, #1a1916, #0a0a0b); border-color: #6b5a33; }
+
+/* ------------------------------------------------------------------------------------------------------------
+   Lancero: black and gold, from the Lancero Financial emblem. Only colors and finish: every size, padding and
+   position is the same as the standard theme, so the screens read and move exactly as before.
+   ------------------------------------------------------------------------------------------------------------ */
+:root[data-theme='lancero'] {
+  color-scheme: dark;
+  --bg: #0a0a0b;
+  --panel: #131315;
+  --panel-2: #19191c;
+  --text: #ece7dd;
+  --muted: #918b80;
+  --border: #27251f;
+  --accent: #c8a35a;
+  --accent-text: #16120a;
+  --good: #74c294;
+  --warn: #dcaa4c;
+  --bad: #e5806f;
+  --focus: #dcbd78;
+  --row-hover: #1b1a17;
+  --selected: #241f14;
+  --gold-soft: rgba(200, 163, 90, .35);
+  --gold-faint: rgba(200, 163, 90, .12);
+  --lift: 0 1px 0 rgba(255, 255, 255, .035) inset, 0 10px 30px rgba(0, 0, 0, .38);
+  background: var(--bg);
+}
+:root[data-theme='lancero'] body { background: radial-gradient(ellipse 120% 60% at 50% -10%, #17150f 0%, var(--bg) 55%) fixed; }
+:root[data-theme='lancero'] ::selection { background: rgba(200, 163, 90, .32); color: #fff; }
+:root[data-theme='lancero'] * { scrollbar-color: #34312a transparent; scrollbar-width: thin; }
+
+/* The top bar: a quiet black band with a gold hairline under it. */
+:root[data-theme='lancero'] .topbar {
+  position: relative; background: linear-gradient(180deg, #151517, #0f0f10); border-bottom-color: transparent;
+}
+:root[data-theme='lancero'] .topbar::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--gold-soft) 18%, rgba(226, 196, 127, .6) 50%, var(--gold-soft) 82%, transparent);
+}
+:root[data-theme='lancero'] .topbar .brand { letter-spacing: .06em; font-weight: 500; color: var(--text); }
+:root[data-theme='lancero'] .topbar .brand b { color: var(--accent); font-weight: 600; }
+:root[data-theme='lancero'] .brand-mark { height: 26px; margin: -2px 0; filter: drop-shadow(0 0 6px rgba(200, 163, 90, .25)); }
+:root[data-theme='lancero'] .topbar nav button { transition: color .15s, box-shadow .15s; }
+:root[data-theme='lancero'] .topbar nav button:hover { color: var(--text); }
+:root[data-theme='lancero'] .topbar nav button.active { background: transparent; color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); border-radius: 6px 6px 0 0; }
+:root[data-theme='lancero'] .topbar .stats b { color: #f3ead6; }
+
+/* Panels, cards and dialogs: a little depth, a warm edge. */
+:root[data-theme='lancero'] .panel,
+:root[data-theme='lancero'] .card,
+:root[data-theme='lancero'] .modal { background: linear-gradient(180deg, #151517, #121214); box-shadow: var(--lift); }
+:root[data-theme='lancero'] .panel > header { background: linear-gradient(180deg, rgba(255, 255, 255, .018), transparent); }
+:root[data-theme='lancero'] .panel h3,
+:root[data-theme='lancero'] table.grid thead th { letter-spacing: .07em; color: #a59e90; }
+:root[data-theme='lancero'] table.grid th { background: #141416; }
+:root[data-theme='lancero'] table.grid thead th { box-shadow: inset 0 -1px 0 var(--border); }
+:root[data-theme='lancero'] table.grid { background: transparent; }
+:root[data-theme='lancero'] .card h2 { font-weight: 500; letter-spacing: .015em; color: #f1ebdf; }
+:root[data-theme='lancero'] .modal > header { background: #151517; }
+:root[data-theme='lancero'] .modal-back { background: rgba(0, 0, 0, .66); }
+:root[data-theme='lancero'] .lead-name { color: #f6efe1; letter-spacing: .01em; }
+
+/* Buttons and fields: dark, with gold only where it means "do this". */
+:root[data-theme='lancero'] .btn { background: #18181b; border-color: #2e2b25; transition: border-color .15s, background .15s, color .15s; }
+:root[data-theme='lancero'] .btn:hover:not(:disabled) { background: #1e1d1a; border-color: var(--gold-soft); }
+:root[data-theme='lancero'] .btn.primary {
+  background: linear-gradient(180deg, #d9b871, #b18b43); border-color: #a9853f; color: var(--accent-text);
+  box-shadow: 0 1px 0 rgba(255, 240, 200, .35) inset, 0 4px 14px rgba(200, 163, 90, .18);
+}
+:root[data-theme='lancero'] .btn.primary:hover:not(:disabled) { background: linear-gradient(180deg, #e2c27c, #bb954b); border-color: #c8a35a; }
+:root[data-theme='lancero'] .btn.danger { border-color: rgba(229, 128, 111, .55); }
+:root[data-theme='lancero'] input,
+:root[data-theme='lancero'] select,
+:root[data-theme='lancero'] textarea { background: #0f0f11; border-color: #2b2924; transition: border-color .15s, box-shadow .15s; }
+:root[data-theme='lancero'] input:focus,
+:root[data-theme='lancero'] select:focus,
+:root[data-theme='lancero'] textarea:focus { border-color: var(--gold-soft); box-shadow: 0 0 0 3px var(--gold-faint); outline: none; }
+:root[data-theme='lancero'] input[type='checkbox'],
+:root[data-theme='lancero'] input[type='radio'] { accent-color: var(--accent); }
+:root[data-theme='lancero'] kbd { background: #1c1b18; border-color: #36332c; color: #cfc6b4; }
+:root[data-theme='lancero'] .tabs button { background: transparent; }
+:root[data-theme='lancero'] .tabs button.active { background: var(--gold-faint); color: #e6cc92; border-color: var(--gold-soft); }
+
+/* The call list and the lead: the open lead is marked with a gold edge. */
+:root[data-theme='lancero'] .queue-list li { transition: background .12s; }
+:root[data-theme='lancero'] .queue-list li.selected { border-color: var(--gold-soft); box-shadow: inset 2px 0 0 var(--accent); }
+:root[data-theme='lancero'] table.grid tr.selected { box-shadow: inset 2px 0 0 var(--accent); }
+
+/* Outcome buttons keep their colors (what they mean), lifted to read on black. */
+:root[data-theme='lancero'] .outcomes button { background: #161618; transition: background .12s, border-color .12s; }
+:root[data-theme='lancero'] .outcomes button:hover { background: #1d1c19; }
+:root[data-theme='lancero'] .outcomes button[class*="c-"]:not(.filled):not(.active) { color: color-mix(in srgb, var(--btn) 45%, white); border-color: color-mix(in srgb, var(--btn) 70%, #d8d2c4); }
+:root[data-theme='lancero'] .outcomes button.active[class*="c-"] { outline-color: var(--accent); }
+:root[data-theme='lancero'] .outcomes label.dnc,
+:root[data-theme='lancero'] .outcomes label.vm { background: #161618; }
+
+/* Messages and the phone. */
+:root[data-theme='lancero'] .toast { background: #1d1b17; color: var(--text); border: 1px solid var(--gold-soft); box-shadow: 0 10px 30px rgba(0, 0, 0, .5); }
+:root[data-theme='lancero'] .toast.error { background: #3a1a16; border-color: rgba(229, 128, 111, .6); color: #ffe3dd; }
+:root[data-theme='lancero'] .phone-bar { background: #111113; border-color: #2b2924; }
+:root[data-theme='lancero'] .phone-bar.live { border-color: rgba(116, 194, 148, .7); box-shadow: 0 0 0 3px rgba(116, 194, 148, .08); }
+:root[data-theme='lancero'] .lookup-results,
+:root[data-theme='lancero'] .incoming-call { box-shadow: 0 12px 32px rgba(0, 0, 0, .55); }
+:root[data-theme='lancero'] .badge { background: #18181a; }

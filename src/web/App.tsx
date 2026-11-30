@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import knight from './assets/lancero-knight.png';
 import { api, ApiError, type AddResult, type Meta, type SkippedLead } from './api';
 import { CALL_LIST_CHANGED, SkippedDialog } from './components/CallListDialogs';
 import { CallingPage, OPENED_KEY } from './pages/CallingPage';
@@ -137,7 +138,7 @@ export function App() {
     <AppCtx.Provider value={{ meta, reloadMeta, toast, reportAdded, go, statsVersion, bumpStats: () => setStatsVersion((v) => v + 1), calling, setCalling, keys, openLead }}>
       <div className="app">
         <div className="topbar">
-          <span className="brand">Calling CRM</span>
+          <span className="brand"><img className="brand-mark" src={knight} alt="" /><span>Lancero<b>CRM</b></span></span>
           <nav>
             {PAGES.map((p) => (
               <button key={p.key} className={page === p.key ? 'active' : ''} onClick={() => go(p.key)}>

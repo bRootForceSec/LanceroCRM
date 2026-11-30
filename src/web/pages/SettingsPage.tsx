@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { ThemeCard } from '../components/ThemeCard';
 import { api, fmtDateTime } from '../api';
 import { useApp } from '../App';
 import { useLeadTypes } from '../leadTypes';
@@ -39,7 +40,7 @@ const SECTIONS: Section[] = [
   { id: 'settings-connected', title: 'Unitrust and Google', help: 'The Unitrust extension, products and comp, and Google Calendar.', cards: () => <><UnitrustCard /><ProductsCard /><GoogleCalendarCard /></> },
   { id: 'settings-imports', title: 'Imports', help: 'The AI that reads scanned lead pages, and how pages are kept.', cards: () => <><AiCard /><LeadPagesCard /></> },
   { id: 'settings-backups', title: 'Backups', help: 'Back up now, check a backup restores, and save or load your setup.', cards: () => <><BackupsCard /><SetupCard /></> },
-  { id: 'settings-app', title: 'App', help: 'Version and updates.', cards: () => <UpdatePanel /> },
+  { id: 'settings-app', title: 'App', help: 'Theme, version and updates.', cards: () => <><ThemeCard /><UpdatePanel /></> },
 ];
 
 export function SettingsPage() {
