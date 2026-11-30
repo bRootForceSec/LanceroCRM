@@ -127,7 +127,12 @@ function follow(call: TwilioCall, on: (e: LineEvent) => void) {
   call.on('disconnect', () => on({ state: 'ended', sid: sid() }));
   call.on('cancel', () => on({ state: 'ended', sid: sid() }));
   call.on('reject', () => on({ state: 'ended', sid: sid() }));
-  call.on('error', (e: { message?: string }) => on({ state: 'failed', sid: sid(), error: e.message ?? 'the call failed' }));
+  call.on('error', (e: { message?: string; code?: number }) => on({
+    state: 'failed',
+    sid: sid(),
+    // 31005: Twilio hung up before dialing, and only its own error log says why.
+    error: `${e.message ?? 'the call failed'}${e.code === 31005 ? '. Settings → Calling → "Check they work" shows why Twilio hung up.' : ''}`,
+  }));
   return { hangup: () => call.disconnect(), mute: (m: boolean) => call.mute(m) };
 }
 
