@@ -132,6 +132,17 @@ export class TwilioApi {
     return this.send<T>('GET', `${API}/Accounts/${this.creds.account_sid}${path}`);
   }
 
+  /**
+   * The numbers Twilio lets you call from: the ones on your account, and the caller IDs you verified with Twilio.
+   */
+  async callerIds(): Promise<Set<string>> {
+    const [own, verified] = await Promise.all([
+      this.get<{ incoming_phone_numbers?: { phone_number: string }[] }>('/IncomingPhoneNumbers.json?PageSize=1000'),
+      this.get<{ outgoing_caller_ids?: { phone_number: string }[] }>('/OutgoingCallerIds.json?PageSize=1000'),
+    ]);
+    return new Set([...(own.incoming_phone_numbers ?? []), ...(verified.outgoing_caller_ids ?? [])].map((n) => n.phone_number));
+  }
+
   /** Local numbers Twilio has free in an area code, that can take calls. */
   async availableNumbers(areaCode: string): Promise<{ e164: string; locality: string | null; region: string | null }[]> {
     if (!/^[2-9]\d{2}$/.test(areaCode)) throw new DomainError('type a 3-digit area code');
