@@ -61,6 +61,8 @@ export interface NextAppointment {
   scheduled_for: string;
   /** Typed on Appt set ('app'), or read from the Unitrust calendar. */
   source: 'app' | 'unitrust';
+  /** Set and run on the same call (Onspot!). */
+  on_the_spot: boolean;
 }
 
 /**
@@ -70,13 +72,13 @@ export interface NextAppointment {
 export function currentAppointment(db: DB, leadId: string): NextAppointment | null {
   const r = db
     .prepare(
-      `SELECT a.scheduled_for, a.recorded_via FROM appointment a
+      `SELECT a.scheduled_for, a.recorded_via, a.on_the_spot FROM appointment a
        LEFT JOIN call c ON c.id = a.set_on_call_id
        WHERE a.lead_id = ? AND ${STANDING_APPOINTMENT}
        ORDER BY a.created_at DESC LIMIT 1`,
     )
-    .get(leadId) as { scheduled_for: string; recorded_via: string } | undefined;
-  return r ? { scheduled_for: r.scheduled_for, source: r.recorded_via === 'unitrust' ? 'unitrust' : 'app' } : null;
+    .get(leadId) as { scheduled_for: string; recorded_via: string; on_the_spot: number } | undefined;
+  return r ? { scheduled_for: r.scheduled_for, source: r.recorded_via === 'unitrust' ? 'unitrust' : 'app', on_the_spot: r.on_the_spot === 1 } : null;
 }
 
 /**

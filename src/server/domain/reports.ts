@@ -26,7 +26,10 @@ import { hasRules, policyStage } from '../../shared/policies.js';
 // - Activity, by hour and by county use the date range. Activity and by hour leave out calls imported from a
 //   spreadsheet's Status column, since their real time isn't known; by county includes them.
 // - Local vs out-of-area caller ID uses the date range.
-// - Best time to call, batches and benchmarks are all-time, for the leads in your county / area-code filter.
+// - Best time to call uses the date range too, in the lead's own time.
+// - Batches and benchmarks are all-time, for the leads in your county / area-code filter.
+// - Analytics (`analytics`) is the page: activity, caller ID, lead types, best time, appointments and the trend, all
+//   for the date range. The Excel and JSON exports still carry every section.
 // - Calls count only first calls. Appointment calls (the Appointment side of the Calling screen) are counted in the
 //   appointments section instead, so dials and pickups keep meaning first calls.
 
@@ -37,6 +40,15 @@ export interface ReportFilter {
   tz: string;
   counties?: string[];
   areaCodes?: string[];
+  /** Only leads of this type ('' for leads with no type); left out, every type. */
+  leadType?: string;
+}
+
+/** The county, area-code and lead-type filter over a lead aliased `l`. */
+function reportWhere(f: ReportFilter): { sql: string; params: Record<string, unknown> } {
+  const g = groupWhere('l.county_key', f);
+  if (f.leadType === undefined) return g;
+  return { sql: `${g.sql} AND coalesce(l.lead_type, '') = @rf_type`, params: { ...g.params, rf_type: f.leadType } };
 }
 
 interface CallRow {
@@ -161,7 +173,7 @@ export function saveTargets(db: DB, input: unknown): ReportTargets {
 // ---------- loading ----------
 
 function loadCalls(db: DB, f: ReportFilter, range: boolean): CallRow[] {
-  const g = groupWhere('l.county_key', f);
+  const g = reportWhere(f);
   return db
     .prepare(
       `SELECT c.id, c.lead_id, c.requested_at, c.started_at, c.ended_at, c.time_known, c.dial_count, c.talk_seconds, c.to_e164, c.from_e164, c.channel, c.left_voicemail,
@@ -180,7 +192,7 @@ function loadCalls(db: DB, f: ReportFilter, range: boolean): CallRow[] {
 }
 
 function loadLeads(db: DB, f: ReportFilter, calls: CallRow[]): LeadRow[] {
-  const g = groupWhere('l.county_key', f);
+  const g = reportWhere(f);
   const rows = db
     .prepare(
       `SELECT l.id lead_id, ${LEAD_NAME} lead_name, l.phone_e164,
@@ -311,13 +323,8 @@ function buildGroups(db: DB, f: ReportFilter) {
   const hours = groupBy(timed, (c) => String(localParts(c.requested_at, f.tz, f.tz).hour));
   const hourGroups: Group[] = [...hours].map(([k, cs]) => ({ key: k, calls: cs, leads: [] })).sort((a, b) => +a.key - +b.key);
 
-  // Best time to call, all time in the lead's own time: each weekday and hour ("3:18"), each weekday over all its
-  // hours ("day:3"), each hour over all days ("hour:18"), and every timed call ("all").
   const allTimed = all.filter((c) => c.time_known !== 0);
-  const best = groupBy(allTimed, (c) => bestKey(c, f.tz));
-  const bestDays = groupBy(allTimed, (c) => `day:${bestKey(c, f.tz).split(':')[0]}`);
-  const bestHours = groupBy(allTimed, (c) => `hour:${bestKey(c, f.tz).split(':')[1]}`);
-  const bestGroups: Group[] = [...best, ...bestDays, ...bestHours, ['all', allTimed] as [string, CallRow[]]].map(([k, cs]) => ({ key: k, calls: cs, leads: [] }));
+  const bestGroups = bestGroupsOf(timed, f.tz);
 
   // All-time, by how old the lead was when you called it.
   const byAge = groupBy(allTimed, (c) => ageBand(leadAgeDays(c.callin_at, c.requested_at)) ?? 'unknown');
@@ -350,20 +357,32 @@ function buildGroups(db: DB, f: ReportFilter) {
   const callerGroups: Group[] = CALLER_MATCH_ORDER.filter((k) => byMatch.has(k) || backByMatch.has(k))
     .map((k) => ({ key: k, calls: byMatch.get(k) ?? [], leads: backByMatch.get(k) ?? [] }));
 
-  return { leads, activity, hourGroups, bestGroups, untimedAll: all.length - allTimed.length, ageGroups, countyGroups, batchGroups, typeGroups, callerGroups, allCalls: all, timedCount: timed.length, untimedInRange: inRange.length - timed.length };
+  return { leads, activity, hourGroups, bestGroups, ageGroups, countyGroups, batchGroups, typeGroups, callerGroups, allCalls: all, timedCount: timed.length, untimedInRange: inRange.length - timed.length };
 }
 
 /**
- * Best time to call: the pickup rate (pickups / calls) over all your calls at each weekday and hour, each weekday,
- * and each hour, in the lead's own time. Every weekday is listed, with 0 calls when you've made none on it.
+ * Timed calls put together by the lead's own time: each weekday and hour ("3:18"), each weekday over all its hours
+ * ("day:3"), each hour over all days ("hour:18"), and every call ("all").
+ */
+function bestGroupsOf(calls: CallRow[], tz: string): Group[] {
+  const best = groupBy(calls, (c) => bestKey(c, tz));
+  const bestDays = groupBy(calls, (c) => `day:${bestKey(c, tz).split(':')[0]}`);
+  const bestHours = groupBy(calls, (c) => `hour:${bestKey(c, tz).split(':')[1]}`);
+  return [...best, ...bestDays, ...bestHours, ['all', calls] as [string, CallRow[]]].map(([k, cs]) => ({ key: k, calls: cs, leads: [] }));
+}
+
+/**
+ * Best time to call: the pickup rate (pickups / calls) and appointments per call over your calls in the dates, at
+ * each weekday and hour, each weekday, and each hour, in the lead's own time. Every weekday is listed, with 0 calls
+ * when you've made none on it.
  */
 function bestTimeReport(groups: Group[], untimed: number, tz: string, minCalls: number) {
   const by = new Map(groups.map((g) => [g.key, g.calls]));
   const line = (key: string, cs: CallRow[] = by.get(key) ?? []) => {
-    const m = callMetrics(cs, ['attempts', 'contacts']);
+    const m = callMetrics(cs, ['attempts', 'contacts', 'appointments']);
     // How many different dates the calls fall on, so "62% over 5 Mondays" can be told from one busy Monday.
     const days = new Set(cs.map((c) => localParts(c.requested_at, c.time_zone, tz).date)).size;
-    return { key, ...m, contact_rate: ratio(m.contacts, m.attempts), days };
+    return { key, ...m, contact_rate: ratio(m.contacts, m.attempts), appt_rate: ratio(m.appointments, m.attempts), days };
   };
   return {
     overall: line('all'),
@@ -373,7 +392,7 @@ function bestTimeReport(groups: Group[], untimed: number, tz: string, minCalls: 
       const [weekday, hour] = g.key.split(':').map(Number);
       return { weekday: weekday!, hour: hour!, ...line(g.key, g.calls) };
     }).sort((a, b) => a.weekday - b.weekday || a.hour - b.hour),
-    /** All-time calls left out because their real time isn't known (recreated from a spreadsheet's Status column). */
+    /** Calls in the dates left out because their real time isn't known (recreated from a spreadsheet's Status column). */
     untimed_calls: untimed,
     /** Below this many calls, a rate says little (and the call list's "Best time first" uses a usual curve instead). */
     min_calls: minCalls,
@@ -415,7 +434,7 @@ export function buildReport(db: DB, f: ReportFilter) {
       untimed_calls: g.untimedInRange,
     },
     by_hour: g.hourGroups.map((h) => ({ hour: +h.key, ...callMetrics(h.calls, HOURLY) })),
-    best_time: bestTimeReport(g.bestGroups, g.untimedAll, f.tz, loadCallingSettings(db).best_time.min_calls),
+    best_time: bestTimeReport(g.bestGroups, g.untimedInRange, f.tz, loadCallingSettings(db).best_time.min_calls),
     by_age: g.ageGroups.map((a) => {
       const m = callMetrics(a.calls, ['attempts', 'contacts', 'appointments']);
       return {
@@ -516,7 +535,7 @@ export function weeklyRatios(db: DB, f: ReportFilter, all: CallRow[], types: Map
   const starts = [0, 1, 2, 3, 4].map((w) => addDay(monday, -7 * w));
   const oldest = starts.at(-1)!;
   const calls = all.filter((c) => c.time_known !== 0).map((c) => ({ c, day: localParts(c.requested_at, f.tz, f.tz).date })).filter((x) => x.day >= oldest);
-  const appts = appointmentsOnDays(db, oldest, addDay(monday, 6), groupWhere('l.county_key', f));
+  const appts = appointmentsOnDays(db, oldest, addDay(monday, 6), reportWhere(f));
   const picks = (cs: CallRow[]) => {
     const pickups = cs.filter(CALL_METRICS.contacts.pred).length;
     const set = cs.filter(CALL_METRICS.appointments.pred).length;
@@ -621,7 +640,7 @@ function unitrustSection(db: DB, f: ReportFilter, types: Map<string, string>) {
   if (!hasAppointments(db)) return null;
   const fromDay = localParts(f.from, f.tz, f.tz).date;
   const toDay = localParts(new Date(Date.parse(f.to) - 1).toISOString(), f.tz, f.tz).date;
-  const rows = appointmentsOnDays(db, fromDay, toDay, groupWhere('l.county_key', f));
+  const rows = appointmentsOnDays(db, fromDay, toDay, reportWhere(f));
   return {
     ...appointmentCounts(rows),
     /** Appointments set and run on the same call ("Run it now"), and the ones booked ahead, counted apart. */
@@ -631,6 +650,130 @@ function unitrustSection(db: DB, f: ReportFilter, types: Map<string, string>) {
       .map(([k, rs]) => ({ key: k, label: k ? types.get(k) ?? k : 'No lead type', ...appointmentCounts(rs) }))
       .sort((x, y) => x.key.localeCompare(y.key)),
     rows: rows.slice(0, 500),
+  };
+}
+
+// ---------- analytics (the page) ----------
+
+/** How far ahead an appointment was booked: on the call itself (Onspot), the same day, the next day... */
+export const LEAD_TIMES = [
+  { key: 'onspot', label: 'Onspot (ran it on the call)', max: -1 },
+  { key: 'same_day', label: 'Same day', max: 0 },
+  { key: 'next_day', label: 'Next day', max: 1 },
+  { key: '2_3', label: '2 to 3 days out', max: 3 },
+  { key: '4_7', label: '4 to 7 days out', max: 7 },
+  { key: '8_plus', label: '8 or more days out', max: Infinity },
+  { key: 'unknown', label: 'Booked before the CRM', max: NaN },
+] as const;
+
+/** Days between two YYYY-MM-DD dates. */
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
+
+/**
+ * The Analytics page for the dates (and counties, area codes and lead type): what you did (activity), local vs
+ * out-of-area caller ID, conversion by lead type, best time to call, how appointments went (show rate by lead type and
+ * by how far ahead they were booked), and each day's numbers for the trend chart. Calls are first calls with a real
+ * time; appointments are the ones on days in the dates.
+ */
+export function analytics(db: DB, f: ReportFilter) {
+  const g = buildGroups(db, f);
+  const calls = g.activity.calls;
+  const targets = loadTargets(db);
+  const types = new Map((db.prepare('SELECT code, label FROM lead_type').all() as { code: string; label: string }[]).map((t) => [t.code, t.label]));
+  const typeLabel = (k: string) => (k ? types.get(k) ?? k : 'No lead type');
+  const fromDay = localParts(f.from, f.tz, f.tz).date;
+  const toDay = localParts(new Date(Date.parse(f.to) - 1).toISOString(), f.tz, f.tz).date;
+  const appts = hasAppointments(db) || calls.length ? appointmentsOnDays(db, fromDay, toDay, reportWhere(f)) : [];
+  const a = callMetrics(calls, ACTIVITY);
+
+  // Conversion by lead type: leads called in the dates, how many you reached and booked, and how their appointments
+  // in the dates went. Never called is every lead of the type you haven't called yet, whatever the dates.
+  const never = new Map((db.prepare(
+    `SELECT coalesce(l.lead_type, '') k, COUNT(*) n FROM lead l JOIN lead_state s ON s.lead_id = l.id
+     WHERE coalesce(s.attempts_total, 0) = 0 AND s.status <> 'dead' AND ${reportWhere(f).sql} GROUP BY k`,
+  ).all(reportWhere(f).params) as { k: string; n: number }[]).map((r) => [r.k, r.n]));
+  const typeRow = (key: string, cs: CallRow[], as: ApptRow[]) => {
+    const m = callMetrics(cs, ['dials', 'attempts', 'leads_called', 'contacts', 'appointments']);
+    const reached = new Set(cs.filter(CALL_METRICS.contacts.pred).map((c) => c.lead_id)).size;
+    const booked = new Set(cs.filter(CALL_METRICS.appointments.pred).map((c) => c.lead_id)).size;
+    const ap = appointmentCounts(as);
+    return {
+      key, ...m, reached, booked,
+      reached_rate: ratio(reached, m.leads_called),
+      booked_per_reached: ratio(booked, reached),
+      booked_rate: ratio(booked, m.leads_called),
+      dials_per_appt: ratio(m.dials, m.appointments),
+      sat: ap.sat, sold: ap.sold, no_show: ap.no_show, appts_on_days: ap.appointments, show_rate: ap.show_rate, close_rate: ap.close_rate,
+    };
+  };
+  const callsByType = groupBy(calls, (c) => c.lead_type ?? '');
+  const apptsByType = groupBy(appts, (x) => x.lead_type ?? '');
+  const typeKeys = [...new Set([...callsByType.keys(), ...apptsByType.keys()])].sort();
+  const byType = typeKeys.map((k) => ({
+    ...typeRow(k, callsByType.get(k) ?? [], apptsByType.get(k) ?? []),
+    label: typeLabel(k), never_called: never.get(k) ?? 0, booked_target: targets.booked_per_contact[k] ?? null,
+  }));
+
+  // Appointments: by how far ahead they were booked (the latest Appt set call on or before the appointment's day).
+  const setDays = groupBy(
+    calls.concat(g.allCalls.filter((c) => c.time_known !== 0 && c.requested_at < f.from)).filter(CALL_METRICS.appointments.pred)
+      .map((c) => ({ lead_id: c.lead_id, day: localParts(c.requested_at, f.tz, f.tz).date })),
+    (x) => x.lead_id,
+  );
+  const leadTime = (x: ApptRow): (typeof LEAD_TIMES)[number]['key'] => {
+    if (x.on_the_spot) return 'onspot';
+    const set = (setDays.get(x.lead_id) ?? []).map((d) => d.day).filter((d) => d <= x.day).sort().at(-1);
+    if (!set) return 'unknown';
+    const n = daysBetween(set, x.day);
+    return LEAD_TIMES.find((t) => n <= t.max)?.key ?? '8_plus';
+  };
+  const byLeadTime = groupBy(appts, leadTime);
+
+  // Each day's numbers, for the trend chart (the page adds them up by week or month).
+  const dayOf = (c: CallRow) => localParts(c.requested_at, f.tz, f.tz).date;
+  const days = new Map<string, { day: string; dials: number; calls: number; pickups: number; appts_set: number; sat: number; no_show: number; prezis: number; sales: number }>();
+  const dayRow = (day: string) => {
+    let d = days.get(day);
+    if (!d) days.set(day, (d = { day, dials: 0, calls: 0, pickups: 0, appts_set: 0, sat: 0, no_show: 0, prezis: 0, sales: 0 }));
+    return d;
+  };
+  for (const c of calls) {
+    const d = dayRow(dayOf(c));
+    d.dials += c.dial_count;
+    d.calls++;
+    if (c.contact === 1) d.pickups++;
+    if (CALL_METRICS.appointments.pred(c)) d.appts_set++;
+  }
+  for (const x of appts) {
+    if (x.outcome === 'pending' || x.outcome === 'rescheduled') continue;
+    const d = dayRow(x.day);
+    const steps = APPT_RESULTS[x.outcome].funnel as readonly string[];
+    if (x.outcome === 'no_show') d.no_show++;
+    if (steps.includes('sat')) d.sat++;
+    if (steps.includes('prezis')) d.prezis++;
+    if (steps.includes('sales')) d.sales++;
+  }
+
+  return {
+    filter: f,
+    activity: { ...a, attempts_per_lead: ratio(a.attempts, a.leads_called), dials_per_contact: ratio(a.dials, a.contacts), untimed_calls: g.untimedInRange },
+    by_caller: g.callerGroups.map((c) => {
+      const m = callMetrics(c.calls, CALLER_MATCH);
+      return {
+        key: c.key, ...m, called_back: c.leads.length, called_back_rate: ratio(c.leads.length, m.leads_called),
+        contact_rate: ratio(m.contacts, m.attempts), appt_rate: ratio(m.appointments, m.attempts), appts_per_contact: ratio(m.appointments, m.contacts),
+      };
+    }),
+    by_type: byType,
+    all_types: { ...typeRow('', calls, appts), label: 'All lead types', never_called: [...never.values()].reduce((n, x) => n + x, 0), booked_target: null },
+    targets,
+    best_time: bestTimeReport(g.bestGroups, g.untimedInRange, f.tz, loadCallingSettings(db).best_time.min_calls),
+    appointments: {
+      ...appointmentCounts(appts),
+      by_type: [...apptsByType].sort(([x], [y]) => x.localeCompare(y)).map(([k, rows]) => ({ key: k, label: typeLabel(k), ...appointmentCounts(rows) })),
+      by_lead_time: LEAD_TIMES.filter((t) => byLeadTime.has(t.key)).map((t) => ({ key: t.key, label: t.label, ...appointmentCounts(byLeadTime.get(t.key)!) })),
+    },
+    days: [...days.values()].sort((x, y) => x.day.localeCompare(y.day)),
   };
 }
 
@@ -913,4 +1056,60 @@ export function todayStats(db: DB, from: string, to: string, day?: string, days?
     : null;
   const steps = loadFunnelSteps(db);
   return { ...row, goals: loadCallingSettings(db).goals, appts, funnel, steps, formula_counts: funnelFormulaCounts(db, from, to, steps, g) };
+}
+
+/** What a number in the top bar counts, for the list of leads behind it. */
+export const TODAY_MEASURES = ['dials', 'leads_called', 'pickups', 'appts_set', 'sat', 'prezis', 'sales', 'no_show'] as const;
+export type TodayMeasure = (typeof TODAY_MEASURES)[number];
+
+export interface TodayLead {
+  lead_id: string;
+  name: string;
+  lead_type: string | null;
+  phone_e164: string | null;
+  /** What happened: the last call's outcome today, or how the appointment went. */
+  what: string | null;
+  /** The last call today, or the appointment's time. */
+  at: string | null;
+  /** Calls to this lead today (first calls), and dials over them. */
+  calls: number;
+  dials: number;
+}
+
+/**
+ * The leads behind one number in the top bar, by the same rules as `todayStats`: first calls from `from` to `to` for
+ * dials, leads called, pickups and appointments set; appointments on `day` for sat, presentations, sales and no-shows.
+ * Latest first.
+ */
+export function todayLeads(db: DB, from: string, to: string, day: string, measure: TodayMeasure): TodayLead[] {
+  if (measure === 'sat' || measure === 'prezis' || measure === 'sales' || measure === 'no_show') {
+    const step = measure === 'sales' ? 'sales' : measure;
+    const rows = appointmentsOnDays(db, day, day).filter((a) =>
+      step === 'no_show' ? a.outcome === 'no_show' : a.outcome !== 'pending' && (APPT_RESULTS[a.outcome].funnel as readonly string[]).includes(step));
+    const phones = new Map((db.prepare('SELECT id, phone_e164 FROM lead WHERE id IN (SELECT value FROM json_each(?))')
+      .all(JSON.stringify(rows.map((r) => r.lead_id))) as { id: string; phone_e164: string | null }[]).map((r) => [r.id, r.phone_e164]));
+    return rows.map((a) => ({
+      lead_id: a.lead_id, name: a.lead_name, lead_type: a.lead_type, phone_e164: phones.get(a.lead_id) ?? null,
+      what: a.outcome === 'pending' ? null : APPT_RESULTS[a.outcome].label, at: a.time ? `${a.day}T${a.time}` : a.day, calls: 0, dials: 0,
+    }));
+  }
+  const want = measure === 'pickups' ? 'h = 1' : measure === 'appts_set' ? `outcome_code IN ${sqlCodes((x) => x.apptSet)}` : '1';
+  return db
+    .prepare(
+      `WITH cur AS (
+         SELECT c.id, c.lead_id, c.requested_at, c.dial_count, o.outcome_code, oc.label, coalesce(oc.counts_as_human_contact, 0) h
+         FROM call c LEFT JOIN call_outcome o ON o.call_id = c.id AND ${CURRENT_OUTCOME}
+         LEFT JOIN outcome_code oc ON oc.code = o.outcome_code
+         WHERE c.requested_at >= @from AND c.requested_at < @to AND c.initiation_result = 'accepted' AND c.voided_at IS NULL
+           AND coalesce(oc.kind, 'first_call') = 'first_call' AND c.time_known <> 0)
+       SELECT l.id lead_id, ${LEAD_NAME} name, l.lead_type, l.phone_e164,
+              (SELECT label FROM cur c2 WHERE c2.lead_id = l.id ORDER BY c2.requested_at DESC LIMIT 1) what,
+              (SELECT max(requested_at) FROM cur c2 WHERE c2.lead_id = l.id) at,
+              (SELECT COUNT(*) FROM cur c2 WHERE c2.lead_id = l.id) calls,
+              (SELECT coalesce(SUM(dial_count), 0) FROM cur c2 WHERE c2.lead_id = l.id) dials
+       FROM lead l
+       WHERE l.id IN (SELECT lead_id FROM cur WHERE ${want})
+       ORDER BY at DESC`,
+    )
+    .all({ from, to }) as TodayLead[];
 }

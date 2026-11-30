@@ -137,7 +137,7 @@ export function LeadViewer({ id, list = [], onClose }: { id: string; list?: View
             ) : (
               <>
                 <LeadSummary d={d} onEdit={() => setEditing(true)} editKey={editKey} calledBackKey={keyLabel(keys.actions.called_back?.[0] ?? '')}
-                  onCalledBack={(at) => setD((x) => (x ? { ...x, called_back_at: at } : x))} />
+                  onCalledBack={(at) => setD((x) => (x ? { ...x, called_back_at: at } : x))} onNeverDial={() => void load()} />
                 <LeadPolicies key={d.lead.id} leadId={d.lead.id} />
                 <section className="calls-notes" aria-label="History">
                   <div>

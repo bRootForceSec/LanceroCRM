@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-// A page in sections with a menu at the top to jump between them: Settings and Automation.
+// A page in sections with a menu at the top to jump between them: Settings.
 
 export interface Section { id: string; title: string; help: string; cards: () => ReactNode }
 

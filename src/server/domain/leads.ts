@@ -3,7 +3,7 @@ import { nowIso, uuidv7 } from '../ids.js';
 import { DomainError } from '../core/errors.js';
 import { audit } from '../core/audit.js';
 import { CURRENT_NOTE } from '../db/sql.js';
-import { leadFilterWhere, onCallList, sortFieldOrder, type LeadFilter } from './callList.js';
+import { leadFilterWhere, leadOrderSql, onCallList, sortFieldOrder, type LeadFilter } from './callList.js';
 import { LEAD_PAGE_SIZES } from '../../shared/leadFilter.js';
 import { batchPdf } from './pageTurn.js';
 import { otherPhones } from './leadPhones.js';
@@ -20,8 +20,8 @@ import { rowFingerprint, type LeadDraft } from './importer.js';
 // Reading leads for the Leads page and the lead view, and resolving "same person?" links.
 
 /**
- * One page of the leads matching the filter (most recently called first, or by the sort field), the total, and which
- * are on the call list. `page` counts from 1; past the last page gives the last page.
+ * One page of the leads matching the filter (in the order picked, most recently called first by default, or by the
+ * sort field), the total, and which are on the call list. `page` counts from 1; past the last page gives the last page.
  */
 export function listLeads(db: DB, f: LeadFilter, paging: { page?: number; per_page?: number } = {}) {
   const w = leadFilterWhere(db, f);
@@ -40,7 +40,7 @@ export function listLeads(db: DB, f: LeadFilter, paging: { page?: number; per_pa
               (SELECT json_group_array(t.name) FROM (SELECT t.name FROM lead_tag x JOIN tag t ON t.id = x.tag_id WHERE x.lead_id = l.id ORDER BY t.name COLLATE NOCASE) t) tags_json
        FROM lead l JOIN lead_state s ON s.lead_id = l.id JOIN import_batch b ON b.id = l.batch_id
        WHERE ${w.sql}
-       ORDER BY ${o.sql}coalesce(s.last_call_at, l.created_at) DESC, l.id LIMIT @lp_limit OFFSET @lp_offset`,
+       ORDER BY ${o.sql}${leadOrderSql(f.order ?? 'recent')} LIMIT @lp_limit OFFSET @lp_offset`,
     )
     .all({ ...w.params, ...o.params, lp_limit: perPage, lp_offset: (page - 1) * perPage }) as any[];
   const listed = onCallList(db, rows.map((r) => r.id));

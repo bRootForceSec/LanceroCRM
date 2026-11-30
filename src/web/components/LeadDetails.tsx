@@ -1,7 +1,6 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
-import { api, fmtDateTime, fmtDob, fmtDuration, fmtMoney, fmtPhone, fullName, localTime, outcomeText, personAge, type LeadDetail, type Call, type TagRef } from '../api';
-import { useTags } from '../tags';
-import { StatusChips } from '../pages/StatusesCard';
+import { api, fmtDateTime, fmtDob, fmtDuration, fmtMoney, fmtPhone, fullName, localTime, outcomeText, personAge, type LeadDetail, type Call } from '../api';
+import { StatusChips } from './StatusChips';
 import { useApp } from '../App';
 import { describeCallback, fromWall, ymd } from '../when';
 import { APPT_RESULT_LABEL, type ApptResult } from '../../shared/appointments';
@@ -72,13 +71,13 @@ export async function toggleCalledBack(d: LeadDetail, toast: (m: string, kind?: 
 
 /** Header + key facts used on the calling screen and the lead modal. */
 export function LeadSummary({
-  d, onDial, dialLabel = 'Copy number', dialKey, altKey, onEdit, editKey, onCalledBack, calledBackKey, tagKey, showTags = true, sheet,
+  d, onDial, dialLabel = 'Copy number', dialKey, altKey, onEdit, editKey, onCalledBack, calledBackKey, tagKey, sheet, onNeverDial,
 }: {
   d: LeadDetail;
   /** Which facts show, in what order (the Calling screen's lead sheet); left out, all of them in the usual order. */
   sheet?: SheetLayout;
-  /** Smart list badges and tags beside the buttons; off when the Calling screen shows them as their own block. */
-  showTags?: boolean;
+  /** After the "Never dial" mark changes, so the page can reload the lead. */
+  onNeverDial?: () => void;
   /** On the Calling screen: dial (or copy, or show a QR code, per Settings) and start the attempt. */
   onDial?: (e164: string) => void;
   dialLabel?: string;
@@ -103,6 +102,21 @@ export function LeadSummary({
     const at = await toggleCalledBack({ ...d, called_back_at: backAt }, toast);
     setBackAt(at);
     onCalledBack?.(at);
+  };
+  // Never dial: shown ticked at once; the app's answer follows.
+  const [never, setNever] = useState(!!d.never_dial);
+  useEffect(() => setNever(!!d.never_dial), [d.lead.id, d.never_dial]);
+  const flipNever = async () => {
+    const on = !never;
+    setNever(on);
+    try {
+      await api.post(`/leads/${l.id}/never-dial`, { on });
+      toast(on ? `${fullName(l)} won't be dialed or put on the call list` : `${fullName(l)} can be dialed again`);
+      onNeverDial?.();
+    } catch (e: any) {
+      setNever(!on);
+      toast(e.message, 'error');
+    }
   };
   const copy = async (e164: string | null = l.phone_e164) => {
     if (!e164) return;
@@ -134,7 +148,7 @@ export function LeadSummary({
       <div className="lead-head">
         <div>
           <h2>
-            <span className="lead-name">{fullName(l)}</span> {!showTags && <StatusChips statuses={d.statuses} />}
+            <span className="lead-name">{fullName(l)}</span> <StatusChips statuses={d.statuses} />
             {onEdit && <button className="btn small" onClick={onEdit} title="Edit this lead's details">Edit {editKey && <kbd>{editKey}</kbd>}</button>}
             <CopyLeadLink leadId={l.id} />
             <button type="button" className="btn small" onClick={() => void copyCalendarTag(l, toast)} title="Copies what you type into your calendar for the appointment">
@@ -144,8 +158,10 @@ export function LeadSummary({
               <input type="checkbox" checked={!!backAt} onChange={() => void flipBack()} />
               Called me back {calledBackKey && <kbd>{calledBackKey}</kbd>}
             </label>
-            {/* With the buttons, so tags take no extra height above the outcome buttons. */}
-            {showTags && <LeadTags leadId={l.id} initial={d.tags} before={<StatusChips statuses={d.statuses} />} />}
+            <label className={`called-back never ${never ? 'on' : ''}`} title="Keeps this lead off the call list, and dialing it asks first">
+              <input type="checkbox" checked={never} onChange={() => void flipNever()} />
+              Never dial
+            </label>
           </h2>
           <div className="where">
             {age != null && <><b>Age {age}</b> · </>}
@@ -219,67 +235,6 @@ export function LeadSummary({
       {d.linked.length > 0 && <LinkedLeads d={d} />}
       {(warnings.length > 0 || importNotes) && <p className="help">Import notes: {[importNotes, ...warnings].filter(Boolean).join(' ')}</p>}
     </>
-  );
-}
-
-/** The lead's tags: take one off with ×, or type a name to add one (a new name makes a new tag). */
-export function LeadTags({ leadId, initial, before }: { leadId: string; initial: TagRef[]; before?: ReactNode }) {
-  const { toast } = useApp();
-  const { tags: all, reload } = useTags();
-  const [tags, setTags] = useState(initial);
-  const [adding, setAdding] = useState<string | null>(null);
-  useEffect(() => setTags(initial), [leadId, initial]);
-  const add = async () => {
-    const name = adding?.trim();
-    if (!name) return setAdding(null);
-    try {
-      setTags(await api.post<TagRef[]>(`/leads/${leadId}/tags`, { name }));
-      setAdding(null);
-      void reload();
-    } catch (e: any) {
-      toast(e.message, 'error');
-    }
-  };
-  const remove = async (t: TagRef) => {
-    try {
-      setTags(await api.del<TagRef[]>(`/leads/${leadId}/tags/${t.id}`));
-    } catch (e: any) {
-      toast(e.message, 'error');
-    }
-  };
-  const listId = `tags-${leadId}`;
-  return (
-    <span className="tag-row" role="group" aria-label="Tags">
-      {before}
-      {tags.map((t) => (
-        <span key={t.id} className="tag-chip">
-          {t.name}
-          <button type="button" aria-label={`Take tag ${t.name} off`} title="Take this tag off" onClick={() => void remove(t)}>×</button>
-        </span>
-      ))}
-      {adding == null ? (
-        <button type="button" className="btn small" onClick={() => setAdding('')} title="Your own labels on leads. Filter by them on Leads and in rules.">+ Tag</button>
-      ) : (
-        <form className="row" style={{ gap: 4, display: 'inline-flex' }} onSubmit={(e) => (e.preventDefault(), void add())}>
-          <input
-            autoFocus
-            list={listId}
-            aria-label="Tag name"
-            placeholder="Tag name"
-            maxLength={40}
-            value={adding}
-            onChange={(e) => setAdding(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setAdding(null); } }}
-            style={{ width: 140 }}
-          />
-          <datalist id={listId}>
-            {all.filter((t) => !tags.some((x) => x.id === t.id)).map((t) => <option key={t.id} value={t.name} />)}
-          </datalist>
-          <button className="btn small primary" type="submit">Add</button>
-          <button className="btn small" type="button" onClick={() => setAdding(null)}>Cancel</button>
-        </form>
-      )}
-    </span>
   );
 }
 

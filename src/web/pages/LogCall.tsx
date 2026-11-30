@@ -11,7 +11,8 @@ import { buttonClass, type ButtonInfo } from '../../shared/buttons';
 import { CustomFieldInput } from '../components/CustomFieldInput';
 
 // The "log the call" form on the Calling screen: number used, outcome, callback time, minutes and note.
-// It shows the buttons whose show-when condition is true for the lead (Automation → Calling screen), or every button.
+// It shows the first-call buttons, or the appointment buttons once the lead has an appointment, or every button.
+// Onspot! sets the appointment for right now and switches straight to the appointment buttons to log how it went.
 
 /** The caller ID you used last: a new call starts on it (New number sets it to the number just bought). */
 export const LAST_NUMBER_KEY = 'mpcrm.lastNumber';
@@ -85,7 +86,7 @@ export function LogCall({
   /** Told the caller ID picked, so a call from the computer goes out from it. */
   onCallerId?: (numberId: string | null) => void;
   d: LeadDetail;
-  /** Show the dial counter and timer (Automation → Calling screen). */
+  /** Show the dial counter and timer. */
   dialCounter?: boolean;
   /** Show which of your numbers you called from; hidden, the call keeps the number it would have picked. */
   callerId?: boolean;
@@ -122,7 +123,7 @@ export function LogCall({
   const [doNotCall, setDoNotCall] = useState(!!restore?.doNotCall);
   const [leftVm, setLeftVm] = useState(!!restore?.leftVoicemail);
   const [objections, setObjections] = useState<string[]>(restore?.objections ?? []);
-  // Your fields the picked button asks for (Automation → Calling screen), as typed.
+  // Fields the picked button asks for, as typed.
   const [asked, setAsked] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [key, setKey] = useState(newKey());
@@ -132,14 +133,17 @@ export function LogCall({
     if (!numberId && defaultNumber.id) setNumberId(defaultNumber.id);
   }, [defaultNumber.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The buttons that show for this lead now (Automation → Calling screen: shown, and its show-when is true), and the one
-  // an undone call is put back with.
+  // The buttons that show for this lead now (its side, or every button), and the one an undone call is put back with.
   const buttons = useMemo(
     () => (meta?.buttons ?? []).filter((b) => !b.hidden && (showAll || b.id === restore?.button || !d.hidden_buttons?.includes(b.id))),
     [meta, showAll, d.hidden_buttons, restore?.button],
   );
   // Only appointment outcomes showing: the box says so, as the Appointment side did.
   const apptOnly = buttons.length > 0 && buttons.every((b) => b.side === 'appointment');
+  // Onspot!: the Appt set button, pressed for right now. Offered beside it on the first-call side.
+  const apptSetButton = apptOnly ? null : buttons.find((b) => outcomeDef(b.outcome)?.apptSet) ?? null;
+  // This lead's appointment was set Onspot: the appointment buttons say so.
+  const onspot = apptOnly && !!d.appointment?.on_the_spot;
   const buttonOf = useCallback((id: string | null) => (id ? (meta?.buttons ?? []).find((b) => b.id === id) ?? null : null), [meta]);
   const picked = buttonOf(button);
   const code = picked?.outcome ?? null;
@@ -238,7 +242,7 @@ export function LogCall({
       setKey(newKey());
       await onSaved({
         callId: r.call_id, leadId: d.lead.id, name: [d.lead.first_name, d.lead.last_name].filter(Boolean).join(' ') || 'this lead',
-        label: `${b.label}${spot ? ', running it now' : ''}${leftVm ? ', voicemail' : ''}${doNotCall ? ', do not call' : ''}`, dials: attempt.dials, at: Date.now(),
+        label: `${spot ? 'Onspot!' : b.label}${leftVm ? ', voicemail' : ''}${doNotCall ? ', do not call' : ''}`, dials: attempt.dials, at: Date.now(),
         tz: d.lead.time_zone ?? null, onTheSpot: spot,
       });
     } catch (e: any) {
@@ -276,6 +280,11 @@ export function LogCall({
         setDoNotCall((v) => !v);
         return;
       }
+      if (apptSetButton && keys.actions.onspot?.includes(normKey(e.key))) {
+        e.preventDefault();
+        void save(apptSetButton.id, true);
+        return;
+      }
       if (keys.actions.voicemail?.includes(normKey(e.key))) {
         e.preventDefault();
         setLeftVm((v) => !v);
@@ -293,7 +302,7 @@ export function LogCall({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [keys, button, buttons, save, choose, active, asksObjections, objectionCodes, toggleObjection]);
+  }, [keys, button, buttons, save, choose, active, asksObjections, objectionCodes, toggleObjection, apptSetButton]);
 
   if (!d.lead.phone_e164 && !d.lead.other_phones.some((p) => p.e164)) return <p className="error">This lead has no valid phone number.</p>;
   if (d.state?.status === 'dead') return <RestoreBox d={d} onSaved={onRefresh} label={d.state.block_reason ? `${d.state.block_reason}.` : askedNotToCall(d) ? 'Asked not to be called again. This lead is in the dead pile.' : 'This lead is in the dead pile.'} />;
@@ -351,7 +360,12 @@ export function LogCall({
         })()}
         {activeNumbers.length === 0 && <span className="help">Add your numbers on the Numbers page to record which one you used.</span>}
       </div>}
-      {apptOnly && <div className="mode-label">How the appointment went</div>}
+      {apptOnly && (
+        <div className="mode-label">
+          How the appointment went
+          {onspot && <span className="onspot-ticket" title="Set and run on this call (Onspot!)">✓ Onspot</span>}
+        </div>
+      )}
       <div className="outcomes" role="group" aria-label={apptOnly ? 'Appointment outcome' : 'Outcome'}>
         {buttons.map((b) => (
           <button key={b.id} className={`${button === b.id ? 'active' : ''} ${outcomeDef(b.outcome)?.marksDead ? 'dead' : ''} ${buttonClass(b)}`} onClick={() => choose(b.id)}
@@ -359,6 +373,12 @@ export function LogCall({
             {keys.outcomeKey[b.id] && <kbd>{keyLabel(keys.outcomeKey[b.id]!)}</kbd>}{b.label}
           </button>
         ))}
+        {apptSetButton && (
+          <button className="onspot" onClick={() => void save(apptSetButton.id, true)} disabled={saving}
+            title="You're presenting right now: saves the appointment as set for now and switches to the appointment buttons, so you log how it went">
+            {k('onspot') && <kbd>{k('onspot')}</kbd>}Onspot!
+          </button>
+        )}
         <label className={`choice-inline vm ${leftVm ? 'active' : ''}`} title="You left a voicemail on this call. Saved with the call and in the Reports export.">
           <input type="checkbox" checked={leftVm} onChange={(e) => setLeftVm(e.target.checked)} />
           {k('voicemail') && <kbd>{k('voicemail')}</kbd>}Left voicemail
@@ -421,8 +441,8 @@ export function LogCall({
           <button className="btn primary" onClick={() => void save()} disabled={saving}>Save <kbd>Enter</kbd></button>
           {apptWhen && (
             <button className="btn" onClick={() => void save(button, true)} disabled={saving}
-              title="On the spot: saves the appointment as set for now, stays on this lead and shows its appointment buttons, so you log how it went when you're done">
-              Run it now <kbd>⇧Enter</kbd>
+              title="Onspot: saves the appointment as set for now, stays on this lead and shows its appointment buttons, so you log how it went when you're done">
+              Onspot! <kbd>⇧Enter</kbd>
             </button>
           )}
           <button className="btn" onClick={() => setButton(null)}>Cancel <kbd>Esc</kbd></button>

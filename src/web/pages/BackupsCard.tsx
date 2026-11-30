@@ -2,12 +2,16 @@ import { useEffect, useState } from 'react';
 import { api, fmtDateTime } from '../api';
 import { useApp } from '../App';
 
-// Settings → Backups: back up now, the weekly restore check, and the backups kept.
+// Settings → Backups and export: back up now, the weekly restore check, the backups kept, and exporting your data.
+
+/** Backups listed before "Show all": the app keeps up to 30 on disk, so the full list stays a click away. */
+const SHOWN_BACKUPS = 5;
 
 export function BackupsCard() {
   const { meta, toast } = useApp();
   const [backups, setBackups] = useState<{ file: string; bytes: number; created_at: string }[]>([]);
   const [busy, setBusy] = useState(false);
+  const [all, setAll] = useState(false);
   const [check, setCheck] = useState<{ at: string; file: string | null; ok: boolean | null; message: string } | null>(null);
   useEffect(() => void api.get<typeof check>('/backups/check').then(setCheck).catch(() => {}), []); // only a status line; the backup buttons still work
   const checkNow = async () => {
@@ -56,10 +60,16 @@ export function BackupsCard() {
       <table className="grid" style={{ marginTop: 10 }}>
         <thead><tr><th>File</th><th>Created</th><th>Size</th></tr></thead>
         <tbody>
-          {backups.map((b) => <tr key={b.file}><td>{b.file}</td><td>{fmtDateTime(b.created_at)}</td><td>{(b.bytes / 1024).toFixed(0)} KB</td></tr>)}
+          {/* Newest first, so the short list is the backups you'd want. */}
+          {[...backups].sort((x, y) => y.created_at.localeCompare(x.created_at)).slice(0, all ? undefined : SHOWN_BACKUPS).map((b) => <tr key={b.file}><td>{b.file}</td><td>{fmtDateTime(b.created_at)}</td><td>{(b.bytes / 1024).toFixed(0)} KB</td></tr>)}
         </tbody>
       </table>
       {backups.length === 0 && <div className="empty">No backups yet.</div>}
+      {backups.length > SHOWN_BACKUPS && (
+        <button className="btn small" style={{ marginTop: 6 }} onClick={() => setAll((v) => !v)}>
+          {all ? `Show the newest ${SHOWN_BACKUPS}` : `Show all ${backups.length}`}
+        </button>
+      )}
     </div>
   );
 }
@@ -104,6 +114,38 @@ export function SetupCard() {
             onChange={(e) => { void load(e.target.files?.[0]); e.target.value = ''; }} />
         </label>
       </div>
+    </div>
+  );
+}
+
+const EXPORT_TABLES = [
+  ['leads', 'Leads'], ['calls', 'Calls'], ['outcomes', 'Outcomes (every change)'], ['events', 'Raw call events'], ['notes', 'Notes'],
+  ['batches', 'Import batches'], ['import_rows', 'Imported rows (incl. rejected)'], ['numbers', 'Caller ID numbers'],
+] as const;
+
+/** Settings → Backups and export: every table as CSV or Excel, and the full dump. */
+export function ExportCard() {
+  const [health, setHealth] = useState(false);
+  const h = health ? '?health=1' : '';
+  return (
+    <div className="card" id="export">
+      <h2>Export</h2>
+      <label className="row">
+        <input type="checkbox" checked={health} onChange={(e) => setHealth(e.target.checked)} />
+        Include health and tobacco fields (leave off unless you need them; exported files are not encrypted)
+      </label>
+      <div className="row" style={{ marginTop: 10 }}>
+        <a className="btn primary" href={`/api/export/all.xlsx${h}`}>Everything (Excel, one sheet per table)</a>
+        <a className="btn" href="/api/export/dump.json" title="Every table, every column, including health fields">Full JSON dump</a>
+      </div>
+      <table className="grid" style={{ marginTop: 10 }}>
+        <tbody>
+          {EXPORT_TABLES.map(([k, label]) => (
+            <tr key={k}><td>{label}</td><td><a href={`/api/export/${k}.csv${h}`}>CSV</a></td><td><a href={`/api/export/${k}.xlsx${h}`}>Excel</a></td></tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="help">The full JSON dump always includes every field. Treat it like the database itself.</p>
     </div>
   );
 }

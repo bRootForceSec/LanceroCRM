@@ -96,13 +96,4 @@ test('import a whole folder of lead files in one go', async ({ page }) => {
   await history.getByRole('button', { name: 'Show files' }).click();
   await expect(history.locator('tr.child-row')).not.toHaveCount(0);
   await page.screenshot({ path: path.join(process.env.SHOT_DIR ?? os.tmpdir(), 'past-imports.png'), fullPage: true });
-
-  // Reports by batch: the bulk import is one line, and columns sort.
-  await page.getByRole('button', { name: 'Reports' }).click();
-  const byBatch = page.locator('.card', { has: page.getByRole('heading', { name: /By batch/ }) });
-  await expect(byBatch.locator('tr.group-row', { hasText: 'Bulk import' })).toBeVisible();
-  await byBatch.getByRole('button', { name: 'Sort by Leads' }).click();
-  await expect(byBatch.getByRole('button', { name: 'Sort by Leads' })).toHaveText('Leads ▾');
-  await byBatch.getByRole('button', { name: 'Show files' }).click();
-  await expect(byBatch.locator('tr.child-row')).not.toHaveCount(0);
 });

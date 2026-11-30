@@ -2,7 +2,7 @@ import type { DB } from '../db/connection.js';
 import { LEAD_NAME, CURRENT_OUTCOME } from '../db/sql.js';
 import { APPT_RESULTS, type ApptResult } from '../../shared/appointments.js';
 import { AGE_BANDS, type AgeBand } from '../../shared/leadAge.js';
-import { isLastCall, lastCallRange, type ApptDays, type ImportedWhen, type LeadQuery } from '../../shared/leadFilter.js';
+import { isLastCall, lastCallRange, type ApptDays, type ImportedWhen, type LeadOrder, type LeadQuery } from '../../shared/leadFilter.js';
 import { nowIso, uuidv7 } from '../ids.js';
 import { groupWhere, parseList, searchWhere } from './groupFilter.js';
 import { DomainError } from '../core/errors.js';
@@ -49,6 +49,8 @@ export interface LeadFilter {
   custom?: { field_id: string; value?: string; min?: number; max?: number };
   /** Highest value in this number, money or formula field first (Leads, and adding to the call list). */
   sort_field?: string;
+  /** The order to list and add leads in (shared/leadFilter.ts LEAD_ORDERS); left out, each use keeps its usual one. */
+  order?: LeadOrder;
   /** Only leads with an appointment this many days ago. */
   appt_days_ago?: number;
   /** Only leads waiting on the call list. */
@@ -82,6 +84,7 @@ export function toLeadFilter(q: LeadQuery, now = new Date()): LeadFilter {
     tag: !q.tag ? undefined : q.tag === 'none' ? '' : q.tag,
     custom: q.field_id ? { field_id: q.field_id, value: q.field_value || undefined, min: q.field_min ?? undefined, max: q.field_max ?? undefined } : undefined,
     sort_field: q.sort_field || undefined,
+    order: q.order,
     appt_days_ago: q.appt_days_ago ?? undefined,
     on_list: q.on_list === true || q.on_list === '1' || q.on_list === 'true',
     where: q.where?.trim() || undefined,
@@ -355,15 +358,35 @@ export function sortFieldOrder(f: LeadFilter): { sql: string; params: Record<str
   return { sql: '(SELECT CAST(sv.value AS REAL) FROM lead_field_value sv WHERE sv.lead_id = l.id AND sv.field_id = @lf_sort) DESC NULLS LAST, ', params: { lf_sort: f.sort_field } };
 }
 
-/** Every lead matching the Leads page filters, in import order (newest batch last, file order), or by its sort field. */
+/** The row a lead came from in its file, for "import order". */
+const ROW_NUMBER = '(SELECT r.row_number FROM import_row r WHERE r.id = l.import_row_id)';
+
+/**
+ * ORDER BY terms for an order picked on Leads (over `lead l`, `lead_state s`, `import_batch b`), ending with `l.id` so
+ * every order is the same each time. Never-called leads count as called longest ago.
+ */
+export function leadOrderSql(order: LeadOrder): string {
+  switch (order) {
+    case 'called_oldest': return 's.last_call_at IS NOT NULL, s.last_call_at, b.imported_at, ' + ROW_NUMBER + ', l.id';
+    case 'called_newest': return 's.last_call_at IS NULL, s.last_call_at DESC, b.imported_at, ' + ROW_NUMBER + ', l.id';
+    case 'fewest_calls': return 's.attempts_total, s.last_call_at IS NOT NULL, s.last_call_at, l.id';
+    case 'imported_oldest': return `b.imported_at, ${ROW_NUMBER}, l.id`;
+    case 'imported_newest': return `b.imported_at DESC, ${ROW_NUMBER}, l.id`;
+    case 'recent': return 'coalesce(s.last_call_at, l.created_at) DESC, l.id';
+  }
+}
+
+/**
+ * Every lead matching the Leads page filters, in the order picked (`order`), else by its sort field, else in import
+ * order (newest batch last, file order).
+ */
 export function matchingLeadIds(db: DB, f: LeadFilter): string[] {
   const w = leadFilterWhere(db, f);
   const o = sortFieldOrder(f);
   return db
     .prepare(
       `SELECT l.id FROM lead l JOIN lead_state s ON s.lead_id = l.id JOIN import_batch b ON b.id = l.batch_id
-       JOIN import_row r ON r.id = l.import_row_id
-       WHERE ${w.sql} ORDER BY ${o.sql}b.imported_at, r.row_number`,
+       WHERE ${w.sql} ORDER BY ${o.sql}${leadOrderSql(f.order ?? 'imported_oldest')}`,
     )
     .all({ ...w.params, ...o.params })
     .map((r: any) => r.id as string);

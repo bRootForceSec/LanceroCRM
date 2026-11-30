@@ -8,12 +8,11 @@ import { PhoneCard, PhoneDiagnostics } from './PhoneCard';
 import { UpdatePanel } from '../components/UpdateBar';
 import { ProductsCard } from './ProductsCard';
 import { GoogleCalendarCard } from './GoogleCalendarCard';
-import { BackupsCard, SetupCard } from './BackupsCard';
+import { BackupsCard, ExportCard, SetupCard } from './BackupsCard';
 import { SectionedPage, type Section } from '../components/Sections';
 
 // Settings: what you set once and leave. In sections with a menu at the top: calling, leads (types and counties),
-// Unitrust and Google, imports, backups and the app's version. Tags, smart lists, rules, buttons, fields and the funnel
-// are on the Automation page.
+// Unitrust and Google, imports, backups and export, and the app's version.
 
 interface AiSettings {
   provider: 'claude_code' | 'anthropic_api' | 'openai_compatible' | 'off';
@@ -39,7 +38,10 @@ const SECTIONS: Section[] = [
   { id: 'settings-leads', title: 'Leads', help: 'Lead types and prices, and counties.', cards: () => <><LeadTypesCard /><CountiesCard /></> },
   { id: 'settings-connected', title: 'Unitrust and Google', help: 'The Unitrust extension, products and comp, and Google Calendar.', cards: () => <><UnitrustCard /><ProductsCard /><GoogleCalendarCard /></> },
   { id: 'settings-imports', title: 'Imports', help: 'The AI that reads scanned lead pages, and how pages are kept.', cards: () => <><AiCard /><LeadPagesCard /></> },
-  { id: 'settings-backups', title: 'Backups', help: 'Back up now, check a backup restores, and save or load your setup.', cards: () => <><BackupsCard /><SetupCard /></> },
+  {
+    id: 'settings-backups', title: 'Backups and export', help: 'Back up now, check a backup restores, export your data, and save or load your setup.',
+    cards: () => <><div className="side-by-side"><BackupsCard /><ExportCard /></div><SetupCard /></>,
+  },
   { id: 'settings-app', title: 'App', help: 'Theme, version and updates.', cards: () => <><ThemeCard /><UpdatePanel /></> },
 ];
 
@@ -348,10 +350,12 @@ function CountiesCard() {
       ) : (
         <>
         <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find a county, state or area code" aria-label="Find a county" style={{ width: 280, marginBottom: 8 }} />
-        <table className="grid" style={{ maxWidth: 860 }}>
+        {/* A fixed-height box: the list grows with every county you buy leads in, the page doesn't. Busiest first. */}
+        <div className="scroll-box" style={{ maxWidth: 860 }}>
+        <table className="grid">
           <thead><tr><th>County</th><th>Leads</th><th>Area codes</th><th>Usual codes</th><th></th></tr></thead>
           <tbody>
-            {list.filter((c) => countyMatches(c, find)).map((c) => {
+            {list.filter((c) => countyMatches(c, find)).sort((x, y) => y.leads - x.leads || x.name.localeCompare(y.name)).map((c) => {
               const text = edit[c.county_key] ?? c.area_codes.join(', ');
               const dirty = edit[c.county_key] !== undefined;
               return (
@@ -374,6 +378,7 @@ function CountiesCard() {
             })}
           </tbody>
         </table>
+        </div>
         {!list.some((c) => countyMatches(c, find)) && <p className="muted">No county matches "{find}".</p>}
         </>
       )}

@@ -33,7 +33,7 @@ test.afterAll(async () => {
   if (dataDir) fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 3 });
 });
 
-test('policies from Unitrust: set a new product\'s comp rules; Reports shows no profit for now', async ({ page }) => {
+test('policies from Unitrust: set a new product\'s comp rules; Analytics shows no profit for now', async ({ page }) => {
   await page.goto(launchUrl);
   const origin = `http://127.0.0.1:${PORT}`;
   const { key } = await (await page.request.post(`${origin}/api/unitrust/key`, { headers: { origin } })).json();
@@ -63,10 +63,10 @@ test('policies from Unitrust: set a new product\'s comp rules; Reports shows no 
   await expect(page.getByText('(1 needs comp rules)')).toBeVisible();
   await page.locator('#products').screenshot({ path: 'test-results/products-and-comp.png' });
 
-  await page.getByRole('button', { name: 'Reports' }).click();
+  await page.getByRole('button', { name: 'Analytics', exact: true }).click();
   await page.getByRole('button', { name: 'This month' }).click();
-  // Profit is off Reports for now (lead cost isn't accurate yet); the commission math stays and is tested on the server.
-  await expect(page.getByRole('heading', { name: /^By lead type/ })).toBeVisible();
+  // Profit is off Analytics for now (lead cost isn't accurate yet); the commission math stays and is tested on the server.
+  await expect(page.getByRole('heading', { name: /^Analytics/ })).toBeVisible();
   await expect(page.getByRole('heading', { name: /^Profit/ })).toHaveCount(0);
   await expect(page.getByRole('columnheader', { name: 'Net' })).toHaveCount(0);
 });
