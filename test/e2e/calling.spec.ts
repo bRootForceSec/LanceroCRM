@@ -75,10 +75,20 @@ test('import a sheet, log calls by keyboard, and start an Appt set', async ({ pa
   await expect(page.locator('.phone-big')).toBeVisible();
   const first = await page.locator('.lead-name').innerText();
   // The window title names the open lead by last name, and goes back to normal off the Calling screen.
-  await expect(page).toHaveTitle(`MPCRM - ${first.trim().split(/\s+/).pop()}`);
+  await expect(page).toHaveTitle(`LanceroCRM - ${first.trim().split(/\s+/).pop()}`);
   await page.locator('.topbar nav').getByRole('button', { name: 'Settings', exact: true }).click();
-  await expect(page).toHaveTitle('Calling CRM');
+  await expect(page).toHaveTitle('LanceroCRM');
   await expect(page.getByRole('heading', { name: 'Version and updates' })).toBeVisible();
+  // Settings → App: the Lancero theme goes on at once, stays after a reload, and Standard brings the usual look back.
+  const html = page.locator('html');
+  await expect(html).toHaveAttribute('data-theme', 'standard');
+  await page.getByRole('radio', { name: /Lancero/ }).check();
+  await expect(html).toHaveAttribute('data-theme', 'lancero');
+  await page.reload();
+  await expect(html).toHaveAttribute('data-theme', 'lancero');
+  await expect(page.locator('.topbar .brand')).toHaveText('LanceroCRM');
+  await page.getByRole('radio', { name: /Standard/ }).check();
+  await expect(html).toHaveAttribute('data-theme', 'standard');
   await page.locator('.topbar nav').getByRole('button', { name: 'Calling', exact: true }).click();
   await expect(page.locator('.lead-name')).toHaveText(first);
   await expect(page.getByLabel('Queue').locator('.queue-list li')).toHaveCount(4);
