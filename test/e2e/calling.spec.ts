@@ -1123,3 +1123,17 @@ test('your funnel: rename a step and add one of your own; the top bar and the fu
   await expect(steps.getByRole('listitem')).toHaveCount(7);
   await expect(page.locator('.topbar .stats')).not.toContainText('Rings');
 });
+
+test('Lancero theme: a picked outcome stays gold with dark text, so it can be read', async ({ page }) => {
+  await page.goto(launchUrl);
+  await page.evaluate(() => localStorage.setItem('mpcrm.theme', 'lancero'));
+  await page.reload();
+  await page.getByRole('button', { name: 'Calling', exact: true }).click();
+  const appt = page.locator('.outcomes button', { hasText: 'Appt set' });
+  await appt.click();
+  await expect(appt).toHaveClass(/active/);
+  await expect(appt).toHaveCSS('background-color', 'rgb(200, 163, 90)');
+  await expect(appt).toHaveCSS('color', 'rgb(22, 18, 10)');
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => localStorage.removeItem('mpcrm.theme'));
+});

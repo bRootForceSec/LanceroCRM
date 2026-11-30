@@ -624,12 +624,14 @@ th button.sort { background: none; border: 0; padding: 0; font: inherit; font-we
 :root[data-theme='lancero'] table.grid tr.selected { box-shadow: inset 2px 0 0 var(--accent); }
 
 /* Outcome buttons keep their colors (what they mean), lifted to read on black. */
-:root[data-theme='lancero'] .outcomes button { background: #161618; transition: background .12s, border-color .12s; }
-:root[data-theme='lancero'] .outcomes button:hover { background: #1d1c19; }
+/* Only the resting buttons get the dark face: a picked (.active) or filled one keeps its own color and text. */
+:root[data-theme='lancero'] .outcomes button { transition: background .12s, border-color .12s; }
+:root[data-theme='lancero'] .outcomes button:not(.active):not(.filled) { background: #161618; }
+:root[data-theme='lancero'] .outcomes button:not(.active):not(.filled):hover { background: #1d1c19; }
 :root[data-theme='lancero'] .outcomes button[class*="c-"]:not(.filled):not(.active) { color: color-mix(in srgb, var(--btn) 45%, white); border-color: color-mix(in srgb, var(--btn) 70%, #d8d2c4); }
 :root[data-theme='lancero'] .outcomes button.active[class*="c-"] { outline-color: var(--accent); }
-:root[data-theme='lancero'] .outcomes label.dnc,
-:root[data-theme='lancero'] .outcomes label.vm { background: #161618; }
+:root[data-theme='lancero'] .outcomes label.dnc:not(.active),
+:root[data-theme='lancero'] .outcomes label.vm:not(.active) { background: #161618; }
 
 /* Messages and the phone. */
 :root[data-theme='lancero'] .toast { background: #1d1b17; color: var(--text); border: 1px solid var(--gold-soft); box-shadow: 0 10px 30px rgba(0, 0, 0, .5); }
