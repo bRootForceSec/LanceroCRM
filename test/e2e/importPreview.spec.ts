@@ -72,3 +72,24 @@ test('a scanned page saved as JPEG 2000 shows in the review window', async ({ pa
     .toBeGreaterThan(0.1);
   expect(warnings.filter((w) => /decode image|wasmUrl/i.test(w))).toEqual([]);
 });
+
+test('screenshots picked together import as one file, one page (lead) each', async ({ page }) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mpcrm-shots-'));
+  await page.goto(launchUrl);
+  const off = await page.evaluate(async () => (await fetch('/api/settings/ai', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ provider: 'off' }) })).status);
+  expect(off).toBe(200);
+  // Two "screenshots": pictures of the app itself are as good as any.
+  const shots = ['IMG_2.png', 'IMG_10.png'].map((n) => path.join(dir, n));
+  for (const s of shots) await page.screenshot({ path: s });
+  await page.getByRole('button', { name: 'Import', exact: true }).first().click();
+  await page.locator('input[type=file]:not([webkitdirectory])').first().setInputFiles(shots);
+  await page.getByRole('button', { name: 'Check them now' }).click({ timeout: 45_000 });
+  await expect(page.locator('canvas[aria-label="Page 1"]')).toBeVisible();
+  const draft = await page.evaluate(async () => {
+    const list = (await (await fetch('/api/drafts')).json()) as { id: string; file_name: string }[];
+    const d = list.find((x) => x.file_name.startsWith('Screenshots '))!;
+    return (await (await fetch(`/api/drafts/${d.id}`)).json()) as { file_name: string; progress: { total: number } };
+  });
+  expect(draft.file_name).toMatch(/^Screenshots \d{4}-\d{2}-\d{2}\.pdf$/);
+  expect(draft.progress.total).toBe(2);
+});
