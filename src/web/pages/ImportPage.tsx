@@ -10,6 +10,7 @@ import {
 import { showImportedLeads } from './LeadsPage';
 import { ImportHistory } from '../components/BatchBrowse';
 import { getStored, setStored } from '../storage';
+import { screenshotsToPdfs } from '../screenshots';
 
 // Import: a lead PDF (read page by page, scans by AI) or a spreadsheet. Every import goes through a draft
 // that is saved as you go: leads that need a look open in the review window, you set lead types,
@@ -93,13 +94,23 @@ function Start({ onDraft, onBulk }: { onDraft: (id: string) => void; onBulk: (id
   const folderInput = useRef<HTMLInputElement>(null);
 
   /** One file goes through the usual screens; several (or a folder) make a bulk import. */
-  const onPicked = (all: PickedFile[], fromFolder: boolean) => {
+  const onPicked = async (picked: PickedFile[], fromFolder: boolean) => {
     if (fileInput.current) fileInput.current.value = '';
     if (folderInput.current) folderInput.current.value = '';
-    if (!all.length) return;
+    if (!picked.length) return;
+    // Screenshots become a lead PDF (one per folder), one lead per image.
+    let all = picked;
+    setBusy(true);
+    try {
+      all = (await screenshotsToPdfs(picked)).files;
+    } catch (e) {
+      return toast((e as Error).message, 'error');
+    } finally {
+      setBusy(false);
+    }
     if (all.length === 1 && !fromFolder) return void onFile(all[0]!.file);
     const r = leadFilesOnly(all);
-    if (!r.files.length) return toast('No PDFs or spreadsheets in what you picked.', 'error');
+    if (!r.files.length) return toast('No PDFs, spreadsheets or screenshots in what you picked.', 'error');
     setPicked(r);
   };
 
@@ -161,7 +172,7 @@ function Start({ onDraft, onBulk }: { onDraft: (id: string) => void; onBulk: (id
           e.preventDefault();
           setDragging(false);
           const all = await pickedFromDrop(e.dataTransfer);
-          onPicked(all, all.some((p) => p.path.includes('/')));
+          await onPicked(all, all.some((p) => p.path.includes('/')));
         }}
       >
         <h2>Import leads</h2>
@@ -175,8 +186,8 @@ function Start({ onDraft, onBulk }: { onDraft: (id: string) => void; onBulk: (id
             </select>
           </label>
           <label className="field">
-            <span>Lead PDFs or spreadsheets (pick one or many)</span>
-            <input ref={fileInput} type="file" multiple accept=".pdf,.xlsx,.xlsm,.csv,.tsv,.txt" onChange={(e) => onPicked(pickedFromInput(e.target.files), false)} disabled={busy} />
+            <span>Lead PDFs, spreadsheets or screenshots (pick one or many)</span>
+            <input ref={fileInput} type="file" multiple accept=".pdf,.xlsx,.xlsm,.csv,.tsv,.txt,image/*" onChange={(e) => void onPicked(pickedFromInput(e.target.files), false)} disabled={busy} />
           </label>
           <button className="btn" onClick={() => folderInput.current?.click()} disabled={busy}>Choose a folder…</button>
           <input
@@ -185,11 +196,12 @@ function Start({ onDraft, onBulk }: { onDraft: (id: string) => void; onBulk: (id
             multiple
             hidden
             {...({ webkitdirectory: '', directory: '' } as Record<string, string>)}
-            onChange={(e) => onPicked(pickedFromInput(e.target.files), true)}
+            onChange={(e) => void onPicked(pickedFromInput(e.target.files), true)}
           />
         </div>
         <p className="help">
           A PDF is read page by page: typed pages are read straight from the page, and scanned cards are read by the AI you chose in Settings.
+          Screenshots (PNG, JPG, WebP) are read by the same AI, one lead per screenshot: pick them all at once and they become one import.
           If an order mixes lead types, you can change the type of any lead before importing. Nothing is added to your leads until you press Import.
         </p>
         <p className="help">

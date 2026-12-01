@@ -4,7 +4,7 @@ import * as z from 'zod/v4';
 // Adapted from Alistair's "AI Prompt Lead Conversion" rules: blank beats a guess, read handwriting digit
 // by digit, labelled fields only. The app does the spreadsheet, duplicate and formatting work itself.
 
-export const PROMPT_VERSION = 'lead-page-v6';
+export const PROMPT_VERSION = 'lead-page-v7';
 
 const val = z.string().nullable();
 
@@ -60,7 +60,7 @@ export const PageAnswer = z.object({
 });
 export type PageAnswer = z.infer<typeof PageAnswer>;
 
-export const PAGE_PROMPT = `You are doing data entry for an insurance agent. The attached PDF is ONE page from a pack of mortgage protection leads. Read it and fill in the fields.
+export const PAGE_PROMPT = `You are doing data entry for an insurance agent. The attached PDF is ONE page from a pack of mortgage protection leads, or one screenshot of a lead. Read it and fill in the fields.
 
 Layouts you may see:
 - "Mortgage Protection Call-in Delivery Notice": typed, two columns. Left column has labelled fields (Mortgage Identification Number, Call-in Date & Time, Last Action, Borrower Name, Co-Borrower, Borrower Age, Date of Birth (some versions), Lender, Mortgage Amount, Borrower Address, City, State, Zip Code, County). Right column has Called in From, Contact Phone Number, Alternate Phone Number. The paragraph text ("Our records indicate...", "THE REFERENCED MORTGAGE...") is boilerplate, never field data.
@@ -69,6 +69,7 @@ Layouts you may see:
 - Forms or letters with several phone boxes (Home, Cell, Work, Other) for the borrower and spouse.
 - "Telemarketing Call Center" info requests (mortgage protection or final expense), with a code word and beneficiary.
 - Call-center printouts: Name, Address, Phone list, Status, Date Added, then call notes.
+- Screenshots (often from a phone) of another agent's CRM, lead app, spreadsheet or text messages about one lead. Read only the lead's details; ignore the phone's status bar, app menus and buttons.
 
 Rules:
 1. Never invent a value. If a field is missing, ambiguous or illegible, return null for it.
