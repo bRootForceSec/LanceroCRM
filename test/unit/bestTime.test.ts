@@ -36,3 +36,16 @@ describe('best time first', () => {
     expect(bestTimeFirst(list, {}, NOW).map((i) => i.id)).toEqual(['ny', 'chi', 'la1', 'la2', 'ny-done']);
   });
 });
+
+describe('outsideCallingHours', () => {
+  it("is true before the start and from the end hour on, in the lead's own time", async () => {
+    const { outsideCallingHours } = await import('../../src/shared/bestTime.js');
+    const r = { min_calls: 10, from_hour: 8, to_hour: 21 };
+    // 01:30 UTC is 8:30 PM in New York (EST) and 7:30 PM in Chicago.
+    const t = new Date('2026-12-03T01:30:00Z');
+    expect(outsideCallingHours('America/New_York', t, r)).toBe(false);
+    expect(outsideCallingHours('America/New_York', new Date('2026-12-03T02:05:00Z'), r)).toBe(true); // 9:05 PM
+    expect(outsideCallingHours('America/Chicago', new Date('2026-12-03T02:05:00Z'), r)).toBe(false); // 8:05 PM
+    expect(outsideCallingHours('America/Chicago', new Date('2026-12-03T13:30:00Z'), r)).toBe(true); // 7:30 AM
+  });
+});

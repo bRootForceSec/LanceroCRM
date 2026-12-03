@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { callbackFields, fromWall } from '../when';
-import { api, fmtDateTime, fmtLeadAge, fmtPhone, fmtRelative, type LeadDetail, type CallListItem, type CallListResponse, type ListRefill } from '../api';
+import { api, fmtDateTime, fmtLeadAge, fmtPhone, fmtRelative, localTime, type LeadDetail, type CallListItem, type CallListResponse, type ListRefill } from '../api';
 import { describeBy } from '../../shared/leadEvents';
 import { useApp } from '../App';
 import { ApptBadge, LeadSummary, CallHistory, Notes, copyCalendarTag, toggleCalledBack } from '../components/LeadDetails';
@@ -14,7 +14,7 @@ import { isAction, isTyping, keyLabel, type KeyMap } from '../shortcuts';
 import { getStored, getStoredJson, setStored, setStoredJson } from '../storage';
 import { LogCall, type Attempt, type FormValues, type Saved } from './LogCall';
 import { CallerLookup, EveryButton, Recent, UNDO_MS, UndoBar, otherNumber } from './CallingPanels';
-import { bestTimeFirst, bestTimeWords } from '../../shared/bestTime';
+import { bestTimeFirst, bestTimeWords, hourWords, outsideCallingHours, STARTER_BEST_TIME } from '../../shared/bestTime';
 import { LIST_ORDERS, type ListOrder } from '../../shared/listOrder';
 import { sheetBlocks, type SheetBlockId } from '../../shared/sheetLayout';
 import { PhoneBar } from '../components/PhoneBar';
@@ -62,6 +62,11 @@ export function CallingPage() {
   };
   const lookupRef = useRef<HTMLInputElement>(null);
   const [detail, setDetail] = useState<LeadDetail | null>(null);
+  // Your calling hours (Settings → Calling), in the lead's own time. Outside them the lead shows a warning, isn't
+  // dialed on its own, and Dial asks once for that lead.
+  const hours = calling?.settings.best_time ?? STARTER_BEST_TIME;
+  const lateFor = useCallback((d: LeadDetail) => !!d.lead.time_zone && outsideCallingHours(d.lead.time_zone, new Date(), hours), [hours]);
+  const lateAsked = useRef<string | null>(null);
   const [attempt, setAttempt] = useState<Attempt>(freshAttempt);
   const [restore, setRestore] = useState<{ leadId: string; values: FormValues; n: number } | null>(null);
   const [saved, setSaved] = useState<Saved | null>(null);
@@ -256,7 +261,8 @@ export function CallingPage() {
     autoSend.current = null;
     const phone = detail.state?.active_phone_e164 ?? detail.lead.phone_e164;
     // A never-dial lead is never sent on its own: you dial it yourself, after the question.
-    if (phone && detail.callable && !detail.never_dial) void dial(phone);
+    // Nor is one outside your calling hours where they are: the warning shows, and Dial asks first.
+    if (phone && detail.callable && !detail.never_dial && !lateFor(detail)) void dial(phone);
   }, [detail]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Shows a lead (looked up for an incoming call, or from Today) without touching your list. */
@@ -360,6 +366,11 @@ export function CallingPage() {
   const dial = useCallback(
     async (e164: string | null | undefined) => {
       if (!e164) return;
+      // Outside your calling hours where the lead is: asks once per lead each time you open it.
+      if (detail && lateFor(detail) && lateAsked.current !== detail.lead.id) {
+        if (!window.confirm(`It's ${localTime(detail.lead.time_zone)} for this lead, outside your calling hours (${hourWords(hours.from_hour)} to ${hourWords(hours.to_hour)} their time). Dial anyway?`)) return;
+        lateAsked.current = detail.lead.id;
+      }
       const never = detail?.never_dial;
       if (never && detail) {
         const who = [detail.lead.first_name, detail.lead.last_name].filter(Boolean).join(' ') || 'This lead';
@@ -403,7 +414,7 @@ export function CallingPage() {
       }
       await copy();
     },
-    [settings, toast, detail],
+    [settings, toast, detail, lateFor, hours],
   );
 
   /** Takes back the last saved call: back to that lead, outcome removed, your entries put back to fix. */
@@ -710,6 +721,11 @@ export function CallingPage() {
                 <div className="never-dial" role="alert">
                   Do not call: marked {detail.never_dial.tag}{detail.never_dial.at ? ` on ${fmtDateTime(detail.never_dial.at)}` : ''}
                   {detail.never_dial.source ? ` ${describeBy(detail.never_dial.source, detail.never_dial.source_name)}` : ''}. Dialing asks first.
+                </div>
+              )}
+              {lateFor(detail) && (
+                <div className="never-dial" role="alert">
+                  It's {localTime(detail.lead.time_zone)} for this lead, outside your calling hours ({hourWords(hours.from_hour)} to {hourWords(hours.to_hour)} their time). Dialing asks first.
                 </div>
               )}
               {(() => {

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { openAllHours, setCallingHours } from './callingHours';
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -22,6 +23,7 @@ test.beforeAll(async () => {
     server.on('exit', (c) => reject(new Error(`server exited ${c}: ${out}`)));
     setTimeout(() => reject(new Error(`server did not start: ${out}`)), 15_000);
   });
+  await openAllHours(launchUrl);
 });
 
 test.afterAll(async () => {
@@ -745,4 +747,24 @@ test('Lancero theme: a picked outcome stays gold with dark text, so it can be re
   await expect(appt).toHaveCSS('color', 'rgb(22, 18, 10)');
   await page.keyboard.press('Escape');
   await page.evaluate(() => localStorage.removeItem('mpcrm.theme'));
+});
+
+test('calling hours: outside them where the lead is, a warning shows and dialing asks first', async ({ page }) => {
+  // An hour 12 hours from now in Eastern time: outside it for every sample lead (Eastern or Central).
+  const now = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(new Date())) % 24;
+  const from = (now + 12) % 24;
+  await setCallingHours(launchUrl, from, from + 1);
+  try {
+    await page.goto(launchUrl);
+    await page.getByRole('button', { name: 'Calling', exact: true }).click();
+    await expect(page.locator('.phone-big')).toBeVisible();
+    await expect(page.getByRole('alert').filter({ hasText: 'outside your calling hours' })).toBeVisible();
+    const asked: string[] = [];
+    page.on('dialog', (d) => { asked.push(d.message()); void d.dismiss(); });
+    await page.locator('.phones').getByRole('button', { name: /^(Copy number|Show QR|Dial on phone|Call)/ }).first().click();
+    await expect.poll(() => asked.length).toBeGreaterThan(0);
+    expect(asked[0]).toContain('outside your calling hours');
+  } finally {
+    await openAllHours(launchUrl);
+  }
 });

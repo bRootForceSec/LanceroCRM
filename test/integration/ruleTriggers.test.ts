@@ -376,3 +376,24 @@ describe('when leads are imported', () => {
   });
 });
 
+
+describe('rules after a request', () => {
+  it('run after a request that changed something, not after one that changed nothing or only placed a call', async () => {
+    const jane = lead('Jane');
+    saveRules(db, [rule({ name: 'Hot follows Booked', trigger: { kind: 'tag_added', tag: 'Booked' }, actions: [{ kind: 'add_tag', tag: 'Hot' }] })]);
+    runEventRules(db);
+    tagLead(db, jane, 'Booked'); // in the background, not through a request
+    // Changes nothing: no rules.
+    const check = await app.inject({ method: 'POST', url: '/api/conditions/check', headers: write, payload: { condition: 'age > 1' } });
+    expect(check.statusCode).toBe(200);
+    expect(tags(jane)).toEqual(['Booked']);
+    // Calling from the computer writes its own rows but never a lead's: no rules either.
+    const token = await app.inject({ method: 'POST', url: '/api/phone/token', headers: write, payload: { fresh: true } });
+    expect(token.statusCode).toBe(200);
+    expect(tags(jane)).toEqual(['Booked']);
+    // A change: the rules run and catch up.
+    const typed = await app.inject({ method: 'POST', url: '/api/leads/typed-in', headers: write, payload: { phone: '(260) 555-0177' } });
+    expect(typed.statusCode).toBe(200);
+    expect(tags(jane)).toEqual(['Booked', 'Hot']);
+  });
+});

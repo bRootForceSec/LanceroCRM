@@ -5,7 +5,7 @@ import { tempDb, sampleCsv } from '../helpers.js';
 import { parseSpreadsheet } from '../../src/server/domain/spreadsheet.js';
 import { suggestMapping } from '../../src/server/domain/mapping.js';
 import { commitImport } from '../../src/server/domain/importer.js';
-import { logManualCall, voidCall } from '../../src/server/domain/calls.js';
+import { changeOutcome, currentOutcome, logManualCall, voidCall } from '../../src/server/domain/calls.js';
 import { seedCountyAreaCodes } from '../../src/server/domain/areaCodes.js';
 import { bestTimes, buildReport, drill, reportCalls, type ReportFilter } from '../../src/server/domain/reports.js';
 import { setCalledBack } from '../../src/server/domain/callList.js';
@@ -404,5 +404,23 @@ describe('best time first on the call list', () => {
     const r = (await app.inject({ url: `/api/call-list?tz=${tz}`, headers: auth })).json();
     expect(r.best_times['4:18']).toEqual({ attempts: before.attempts + 2, pickups: before.pickups + 1 });
     expect(r.items.every((i: any) => 'time_zone' in i)).toBe(true);
+  });
+
+  it('keeps the counts until a call is added, voided or given another outcome', () => {
+    const tz = 'America/Indiana/Indianapolis';
+    const key = '4:18';
+    const first = bestTimes(db, tz);
+    expect(bestTimes(db, tz)).toBe(first); // nothing changed: the same answer, not counted again
+    const base = first[key] ?? { attempts: 0, pickups: 0 };
+    const call = log('Amy', 'no_answer', { occurred_at: '2026-10-22T22:10:00.000Z' }).call_id;
+    expect(bestTimes(db, tz)[key]).toEqual({ attempts: base.attempts + 1, pickups: base.pickups });
+    const cur = currentOutcome(db, call);
+    changeOutcome(db, call, { outcome_code: 'no_appt', expected_current_id: cur?.id ?? null });
+    expect(bestTimes(db, tz)[key]).toEqual({ attempts: base.attempts + 1, pickups: base.pickups + 1 });
+    voidCall(db, call);
+    expect(bestTimes(db, tz)[key] ?? { attempts: 0, pickups: 0 }).toEqual(base);
+    // And at most an hour, for changes the counts can't see (a lead's time zone edited).
+    const kept = bestTimes(db, tz);
+    expect(bestTimes(db, tz, Date.now() + 3601_000)).not.toBe(kept);
   });
 });

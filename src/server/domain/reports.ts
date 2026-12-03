@@ -249,8 +249,29 @@ const bestKey = (c: CallRow, tz: string) => {
   return `${p.weekday}:${p.hour}`;
 };
 
-/** Attempts and pickups by the lead's local weekday and hour, all time, for "Best time first" on the call list. */
-export function bestTimes(db: DB, tz: string): BestTimes {
+/**
+ * Attempts and pickups by the lead's local weekday and hour, all time, for "Best time first" on the call list.
+ * The call list asks for these after every save and skip, and working them out reads every call ever made, so the
+ * answer is kept until a call is added, voided or given a new outcome (or for an hour, which covers a lead's time zone
+ * being edited).
+ */
+export function bestTimes(db: DB, tz: string, now = Date.now()): BestTimes {
+  const sig = JSON.stringify(
+    db.prepare(`SELECT (SELECT count(*) FROM call) calls, (SELECT count(*) FROM call WHERE voided_at IS NOT NULL) voided,
+                       (SELECT max(rowid) FROM call_outcome) outcomes`).get(),
+  );
+  const byTz = bestTimesKept.get(db) ?? new Map<string, { sig: string; at: number; value: BestTimes }>();
+  bestTimesKept.set(db, byTz);
+  const kept = byTz.get(tz);
+  if (kept && kept.sig === sig && now - kept.at < BEST_TIMES_KEEP_MS) return kept.value;
+  const value = countBestTimes(db, tz);
+  byTz.set(tz, { sig, at: now, value });
+  return value;
+}
+const BEST_TIMES_KEEP_MS = 3600_000;
+const bestTimesKept = new WeakMap<DB, Map<string, { sig: string; at: number; value: BestTimes }>>();
+
+function countBestTimes(db: DB, tz: string): BestTimes {
   const out: BestTimes = {};
   for (const c of loadCalls(db, { from: '', to: '', tz }, false)) {
     if (c.time_known === 0) continue;

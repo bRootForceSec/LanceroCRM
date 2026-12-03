@@ -134,10 +134,11 @@ export function registerLeadRoutes(
   const savedName = z.string().trim().max(120);
   app.get('/api/call-list', async (req) => {
     const { tz } = z.object({ tz: z.string().max(64).optional() }).parse(req.query);
+    const calling = loadCallingSettings(db);
     return {
       items: getCallList(db), recent: recentOutcomes(db), ...callListMeta(db), saved_lists: listSavedLists(db),
-      best_times: bestTimes(db, tz || Intl.DateTimeFormat().resolvedOptions().timeZone), list_order: loadCallingSettings(db).list_order,
-      best_time: loadCallingSettings(db).best_time, refill: listRefill(db),
+      best_times: bestTimes(db, tz || Intl.DateTimeFormat().resolvedOptions().timeZone), list_order: calling.list_order,
+      best_time: calling.best_time, refill: listRefill(db),
     };
   });
   // `replace` empties the list first (kept as a saved list named `save_current_as`, if given).
