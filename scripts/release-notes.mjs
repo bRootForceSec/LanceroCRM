@@ -21,6 +21,7 @@ const lines = [
   '',
   'Download the file for your computer below:',
   '',
+  '- **Any computer, no install**: `LanceroCRM-….zip`. Unzip it and double-click the Start file for your computer. It updates itself.',
   '- **Windows**: `…-win-x64.exe`. Windows will say "Windows protected your PC" the first time: click **More info**, then **Run anyway**.',
   '- **Mac**: `…-mac-arm64.dmg` for Apple-chip Macs (M1 and newer), `…-mac-x64.dmg` for older Intel Macs. Open the .dmg and drag the app to Applications. The first time you open it, the Mac blocks it: open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.',
   '- **Linux**: `…-linux-x86_64.AppImage`. Make it executable (`chmod +x`) and run it.',

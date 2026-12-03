@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import electronUpdater from 'electron-updater';
 import type { UpdateProvider, UpdateStatus } from '../server/updates.js';
-import { REPO, RELEASES_PAGE, compareVersions, notesToChanges, parseMacFeed, sha512Base64, macSwapScript } from './updateLogic.js';
+import { REPO, RELEASES_PAGE, compareVersions } from '../shared/version.js';
+import { notesToChanges, parseMacFeed, sha512Base64, macSwapScript } from './updateLogic.js';
 
 // Updates the desktop app from the repository's GitHub Releases page.
 // Windows and Linux (AppImage) use electron-updater. Apple's updater only works for signed apps, so on a Mac

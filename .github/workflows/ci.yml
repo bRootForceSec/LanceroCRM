@@ -112,6 +112,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0 # the update's list of changes comes from the commits since the last release
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
@@ -121,8 +123,11 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: node scripts/stamp-version.mjs "${{ github.run_number }}"
       - run: npm run build
-      # One zip for Windows, Mac and Linux: the app, and Node for each system (the version this job runs on).
-      - name: Build the folder
+      # One zip for Windows, Mac and Linux: the app, and Node for each system (the version this job runs on). Plus the
+      # update folders out there install, signed on main only (the key is a repository secret).
+      - name: Build the folder and its update
+        env:
+          UPDATE_SIGNING_KEY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.UPDATE_SIGNING_KEY || '' }}
         run: node scripts/build-folder.mjs
       - name: Unzip it, start it as an agent would, and check it works
         run: node scripts/folder-smoke.mjs
@@ -131,7 +136,9 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: release-folder
-          path: release/LanceroCRM-*.zip
+          path: |
+            release/LanceroCRM-*.zip
+            release/lancero-*
           if-no-files-found: error
           retention-days: 3
 

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { compareVersions, notesToChanges, parseMacFeed, macSwapScript, sha512Base64 } from '../../src/desktop/updateLogic.js';
+import { compareVersions } from '../../src/shared/version.js';
+import { notesToChanges, parseMacFeed, macSwapScript, sha512Base64 } from '../../src/desktop/updateLogic.js';
 
 describe('desktop updater helpers', () => {
   it('compares versions numerically', () => {

@@ -51,7 +51,7 @@ One zip that runs on Windows, Mac and Linux, with nothing to install: `LanceroCR
 - `Program/` is the CRM and Node for each system. `Data/` is your database, settings and logs (`Data/logs/crm.log`). Copy the whole folder to move it to another computer.
 - Backups run every night at 11:30 PM into **LanceroCRM Backups** in your home folder, outside the CRM folder.
 - Built with `npm run build && node scripts/build-folder.mjs` (on Linux) into `release/`, and checked with `node scripts/folder-smoke.mjs`. CI builds it and attaches it to every release.
-- Updating it from inside the CRM is still to come; for now, replace `Program/` with the one from a newer zip.
+- It updates itself from the Releases page: it checks a couple of minutes after starting and every 6 hours, downloads a newer version into `Program-next/`, and shows **Update ready** with **Restart now** (or installs it between 3 and 4 AM). It installs only an update signed with the release key (the `UPDATE_SIGNING_KEY` secret; its public half is `src/server/core/updateKey.ts`). The Start file swaps the new `Program/` in and keeps the old one as `Program-prev/`; if the new version doesn't start, it goes back to the old one, and the backup taken just before the update is put back. Usually only the app (about 45 MB) is downloaded; Node only when its version changes.
 
 ## Install (Windows, Mac, Linux)
 

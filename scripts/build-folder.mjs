@@ -8,9 +8,15 @@
 //     Program/runtime/   Node for each system, the same version this build runs on, checked against nodejs.org's sums
 //
 // Output: release/LanceroCRM-<version>.zip. Downloads are kept in build/node-cache.
+//
+// And what a folder already out there updates itself from (src/server/folderUpdates.ts), all for the Releases page:
+//   lancero-app-<version>.tar.gz          Program/app
+//   lancero-node-<system>-<node>.tar.gz   Program/runtime/<system>, fetched only when Node changes
+//   lancero-update.json                   the version, its changes, and each file's link, size and sha256
+//   lancero-update.json.sig               its signature, made with UPDATE_SIGNING_KEY (left out when that isn't set)
 import fs from 'node:fs';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
+import { createHash, createPrivateKey, sign } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 
 const NODE_VERSION = process.version; // e.g. v22.23.5
@@ -107,3 +113,40 @@ say('Zipping...');
 // -X leaves out extra file attributes; Unix permissions (the Start files' "can run") are kept.
 run('zip', ['-r', '-q', '-X', '-9', zip, 'LanceroCRM'], { cwd: work });
 say(`Built ${path.relative(root, zip)} (${(fs.statSync(zip).size / 1e6).toFixed(0)} MB) with Node ${NODE_VERSION}`);
+
+// ---------- the update ----------
+const repo = process.env.GITHUB_REPOSITORY || 'bRootForceSec/MortgageProtectionCRM';
+const sha256 = (f) => createHash('sha256').update(fs.readFileSync(f)).digest('hex');
+/** Packs `dir` into release/<name> and describes it for the manifest. */
+function pack(name, dir) {
+  const file = path.join(root, 'release', name);
+  // GNU tar, written the same way every time; npm's command shortcuts (links) aren't needed to run the CRM.
+  run('tar', ['-czf', file, '--owner=0', '--group=0', '--numeric-owner', '--sort=name', '--exclude=node_modules/.bin', '-C', dir, '.']);
+  return { url: `https://github.com/${repo}/releases/download/v${version}/${name}`, sha256: sha256(file), size: fs.statSync(file).size };
+}
+// The release's change list: the "- " lines of its notes.
+let changes = [];
+try {
+  const notes = execFileSync('node', ['scripts/release-notes.mjs'], { encoding: 'utf8' });
+  changes = notes.split('\n## ')[0].split('\n').filter((l) => l.startsWith('- ')).map((l) => l.slice(2).trim());
+} catch {
+  // No git history here: the update just has no list of changes.
+}
+const manifest = {
+  version,
+  node: NODE_VERSION,
+  changes,
+  app: pack(`lancero-app-${version}.tar.gz`, app),
+  runtimes: Object.fromEntries(RUNTIMES.map((r) => [r.dir, pack(`lancero-node-${r.dir}-${NODE_VERSION}.tar.gz`, path.join(out, 'Program', 'runtime', r.dir))])),
+};
+const manifestFile = path.join(root, 'release', 'lancero-update.json');
+fs.writeFileSync(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`);
+fs.rmSync(`${manifestFile}.sig`, { force: true });
+if (process.env.UPDATE_SIGNING_KEY) {
+  const sig = sign(null, fs.readFileSync(manifestFile), createPrivateKey(process.env.UPDATE_SIGNING_KEY));
+  fs.writeFileSync(`${manifestFile}.sig`, `${sig.toString('base64')}\n`);
+  say('Signed the update.');
+} else {
+  say('UPDATE_SIGNING_KEY is not set, so the update is not signed (folders out there will not install it).');
+}
+say(`Update: app ${(manifest.app.size / 1e6).toFixed(0)} MB`);

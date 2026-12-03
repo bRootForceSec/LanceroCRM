@@ -7,7 +7,7 @@ import { createBackup, restoreBackup } from '../server/backup.js';
 import { scheduleBackups, type BackupScheduler } from '../server/backupSchedule.js';
 import { linuxLaunchCommand, linuxLoginItem, type LoginItem } from './autostart.js';
 import { createDesktopUpdater, type DesktopUpdater } from './updater.js';
-import { RELEASES_PAGE } from './updateLogic.js';
+import { RELEASES_PAGE } from '../shared/version.js';
 import type { UpdateStatus } from '../server/updates.js';
 
 interface Pending {
