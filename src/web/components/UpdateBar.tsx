@@ -5,14 +5,14 @@ import { getStored, setStored } from '../storage';
 
 export interface UpdateStatus {
   managed: boolean;
-  runtime?: 'desktop' | 'service' | 'manual';
+  runtime?: 'desktop' | 'service' | 'folder' | 'manual';
   current: { commit: string; version?: string; built_at: string | null };
   staged: { commit: string; from: string | null; changes: string[]; at: string } | null;
   last_check: { ok: boolean; error?: string; latest?: string; at: string } | null;
   last_apply: { ok: boolean; from: string | null; to: string; error?: string; rolled_back?: boolean; changes?: string[]; at: string } | null;
 }
 
-// Desktop releases are numbered (0.2.57); the Linux service uses git commits.
+// Desktop and folder releases are numbered (0.2.57); the Linux service uses git commits.
 const short = (c: string | null | undefined) => (c ? (/^\d+\.\d+/.test(c) ? c : c.slice(0, 7)) : '—');
 const LATER_KEY = 'mpcrm.update.later';
 const SEEN_KEY = 'mpcrm.update.seen';
@@ -142,7 +142,7 @@ export function UpdatePanel() {
     <div className="card">
       <h2>Version and updates</h2>
       <p>
-        Version <b>{status.runtime === 'desktop' && status.current.version ? status.current.version : short(status.current.commit)}</b>
+        Version <b>{(status.runtime === 'desktop' || status.runtime === 'folder') && status.current.version ? status.current.version : short(status.current.commit)}</b>
         {status.current.built_at && <> · built {fmtDateTime(status.current.built_at)}</>}
       </p>
       {!status.managed ? (

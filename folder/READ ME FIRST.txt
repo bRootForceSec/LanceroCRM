@@ -45,6 +45,18 @@ What's in this folder
   Program   The CRM itself. Don't change anything in here. Updates replace it.
   Data      Your leads, calls, settings and logs. Never delete this folder.
 
+Program-next and Program-prev may show up too: a downloaded update waiting to go in,
+and the version before the last update. The CRM handles them; leave them be.
+
+
+Updates
+-------
+
+The CRM updates itself. When a new version is ready, a bar at the top of the CRM
+says "Update ready". Click "Restart now", or leave it and it installs itself
+overnight. A backup is made first, and if the new version doesn't start, the
+version you had before comes back with your data as it was.
+
 Backups are made every night at 11:30 PM in a folder called "LanceroCRM Backups"
 in your home folder, outside this one, so they're safe if this folder is lost.
 To move the CRM to another computer, copy the whole LanceroCRM folder.

@@ -4,14 +4,20 @@ import { fileURLToPath } from 'node:url';
 import { AlreadyRunningError, runningPort, startServer } from './server.js';
 import { loadConfig } from './config.js';
 import { writeLaunchCode } from './core/launchCode.js';
+import { UPDATE_PUBLIC_KEY } from './core/updateKey.js';
 import { consoleLog } from './consoleLog.js';
-import { scheduleBackups } from './backupSchedule.js';
+import { scheduleBackups, type BackupScheduler } from './backupSchedule.js';
+import { createBackup, restoreBackup } from './backup.js';
 import { readBuildInfo } from './updates.js';
+import { FolderUpdater, RESTART_CODE, afterStart, beforeStart, folderRootFrom, type StartNote } from './folderUpdates.js';
 
 // `npm start`, the Linux background service, and the LanceroCRM folder's Start files (MPCRM_FOLDER=1).
 //  - Service and npm start: run the CRM and print the private link.
 //  - Folder: the console window is the CRM's live log, the browser opens on it signed in (a one-time code, not the
-//    token), backups run at night, and a second Start just opens the browser on the copy already running.
+//    token), backups run at night, it updates itself from the Releases page (folderUpdates.ts), and a second Start
+//    just opens the browser on the copy already running.
+
+const here = path.dirname(fileURLToPath(import.meta.url));
 
 /** Opens a link in the computer's own browser. Says so in the console when it can't. */
 function openInBrowser(url: string) {
@@ -36,48 +42,85 @@ function openSignedIn(dataDir: string, port: number) {
 
 async function runFolder() {
   const config = loadConfig();
+  const build = readBuildInfo(path.resolve(here, '../build-info.json'));
+  const say = (m: string) => process.stdout.write(`${m}\n`);
+  // Updates need the folder's layout (Program/app/dist/server) and a release's version number.
+  const root = folderRootFrom(here);
+  const paths = root && build.version ? { root, dataDir: config.dataDir } : null;
+  let started: StartNote = 'none';
+  let s: Awaited<ReturnType<typeof startServer>> | null = null;
+  let backups: BackupScheduler | null = null;
+  const updater = paths
+    ? new FolderUpdater({
+        ...paths,
+        currentVersion: build.version!,
+        publicKey: UPDATE_PUBLIC_KEY,
+        log: (m) => (s ? s.app.log.info(m) : say(m)),
+        backup: async () => {
+          if (!s) throw new Error('the CRM is not running');
+          return (await createBackup(s.db, s.config)).file;
+        },
+        // Quitting with RESTART_CODE has the Start file put the new version in and start it.
+        restart: async () => {
+          backups?.stop();
+          await s?.stop();
+          process.exit(RESTART_CODE);
+        },
+      })
+    : null;
   const log = consoleLog(path.join(config.dataDir, 'logs'));
-  let s: Awaited<ReturnType<typeof startServer>>;
   try {
-    s = await startServer({ portFallback: true, logStream: log });
+    // Only this window's CRM can have just been rolled back; another copy running means this start goes no further.
+    if (paths) {
+      try {
+        started = beforeStart(paths, build.version!, (f) => restoreBackup(config, f), say);
+      } catch (e) {
+        say(`Couldn't finish what the last update left: ${(e as Error).message}`);
+      }
+    }
+    s = await startServer({ portFallback: true, logStream: log, runtime: updater ? 'folder' : undefined, updater: updater ?? undefined });
   } catch (e) {
     if (e instanceof AlreadyRunningError) {
       const port = runningPort(config.dataDir);
       const opened = !!port && config.openBrowser;
       if (opened) openSignedIn(config.dataDir, port);
-      process.stdout.write(`\nLanceroCRM is already running in another window${opened ? ', so your browser was opened on it' : ''}.\nYou can close this window.\n\n`);
+      say(`\nLanceroCRM is already running in another window${opened ? ', so your browser was opened on it' : ''}.\nYou can close this window.\n`);
       return;
     }
     throw e;
   }
-  const backups = scheduleBackups(s.db, s.config, (m) => s.app.log.info(m));
+  const server = s;
+  if (paths) afterStart(paths, build.version!, started);
+  backups = scheduleBackups(server.db, server.config, (m) => server.app.log.info(m));
+  updater?.start();
   const shutdown = async () => {
-    process.stdout.write('\nStopping LanceroCRM...\n');
-    backups.stop();
-    await s.stop();
+    say('\nStopping LanceroCRM...');
+    updater?.stop();
+    backups?.stop();
+    await server.stop();
     process.exit(0);
   };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
   process.on('SIGHUP', shutdown);
-  const build = readBuildInfo(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../build-info.json'));
   const version = build.version ? ` (version ${build.version})` : '';
-  process.stdout.write(
+  say(
     [
       '',
       `  LanceroCRM is running${version}.`,
-      `  Open it:      http://127.0.0.1:${s.config.port}  (this window opens your browser for you)`,
-      `  Your data:    ${s.config.dataDir}`,
-      `  Backups:      ${s.config.backupDir}  (every night at 11:30 PM)`,
+      `  Open it:      http://127.0.0.1:${server.config.port}  (this window opens your browser for you)`,
+      `  Your data:    ${server.config.dataDir}`,
+      `  Backups:      ${server.config.backupDir}  (every night at 11:30 PM)`,
       '',
       '  Keep this window open while you use the CRM. Close it, or press Ctrl+C, to stop the CRM.',
       '  What the CRM does shows below as it happens.',
       '',
-      '',
     ].join('\n'),
   );
-  if (!s.webBuilt) process.stdout.write('Note: the UI is not built yet. Run "npm run build" first.\n');
-  if (s.config.openBrowser) openSignedIn(s.config.dataDir, s.config.port);
+  if (started === 'updated') say(`  Updated to version ${build.version}.\n`);
+  if (!server.webBuilt) say('Note: the UI is not built yet. Run "npm run build" first.');
+  // After an update or going back, the page that asked for it is still open and reloads by itself.
+  if (server.config.openBrowser && started === 'none') openSignedIn(server.config.dataDir, server.config.port);
 }
 
 async function main() {

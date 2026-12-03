@@ -12,8 +12,8 @@ export interface BuildInfo {
   built_at: string | null;
 }
 
-/** How this copy runs: the desktop app, the Linux background service, or started by hand (npm start). */
-export type Runtime = 'desktop' | 'service' | 'manual';
+/** How this copy runs: the desktop app, the Linux background service, the LanceroCRM folder, or started by hand (npm start). */
+export type Runtime = 'desktop' | 'service' | 'folder' | 'manual';
 
 export interface UpdateStatus {
   managed: boolean;
@@ -26,7 +26,7 @@ export interface UpdateStatus {
 
 export type Runner = (unit: string) => Promise<void>;
 
-/** The desktop app's updater (src/desktop/updater.ts). Its versions go in the `commit` fields. */
+/** The desktop app's updater (src/desktop/updater.ts) or the folder's (folderUpdates.ts). Their versions go in the `commit` fields. */
 export interface UpdateProvider {
   status(): Pick<UpdateStatus, 'staged' | 'last_check' | 'last_apply'>;
   check(): Promise<void>;
