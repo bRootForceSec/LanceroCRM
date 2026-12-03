@@ -20,6 +20,9 @@ Closing it stops the CRM.
 
 Double-clicking Start again while it's running just opens your browser on it.
 
+Used the CRM before as a desktop app? Close it first. The first time you start
+this folder it copies your leads, calls and settings over by itself.
+
 
 The first time on a Mac
 -----------------------
