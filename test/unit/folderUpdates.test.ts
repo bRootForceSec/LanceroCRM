@@ -5,6 +5,8 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
+import { createPublicKey } from 'node:crypto';
+import { UPDATE_PUBLIC_KEY } from '../../src/server/core/updateKey.js';
 import { extractTarGz } from '../../src/server/core/tar.js';
 import { FolderUpdater, afterStart, beforeStart, folderRootFrom, readSignedManifest, type UpdateManifest } from '../../src/server/folderUpdates.js';
 
@@ -84,6 +86,10 @@ describe('the signed update information', () => {
     const other = generateKeyPairSync('ed25519').publicKey.export({ type: 'spki', format: 'pem' }).toString();
     expect(() => readSignedManifest(bytes, sig, other)).toThrow(/signed/);
     expect(() => readSignedManifest(bytes, '', PUBLIC)).toThrow(/signed/);
+  });
+
+  it('has the release key built in', () => {
+    expect(createPublicKey(UPDATE_PUBLIC_KEY!).asymmetricKeyType).toBe('ed25519');
   });
 
   it('refuses a download that is not https', () => {
