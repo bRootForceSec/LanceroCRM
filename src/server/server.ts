@@ -63,6 +63,16 @@ function alive(pid: number) {
   }
 }
 
+/** The port the CRM running from this data folder listens on, if it wrote one. */
+export function runningPort(dataDir: string): number | null {
+  try {
+    const port = Number(fs.readFileSync(path.join(dataDir, 'server.port'), 'utf8'));
+    return Number.isInteger(port) && port > 0 ? port : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The pid of another copy of the CRM using this data folder, if one is running. */
 export function otherRunningCopy(dataDir: string): number | null {
   try {
@@ -124,6 +134,9 @@ export async function startServer(opts: StartOptions = {}): Promise<RunningServe
   fs.writeFileSync(pidFile, String(process.pid), { mode: 0o600 });
 
   await app.listen({ host: config.host, port: config.port });
+  // Where it's listening, for a second Start of the folder to open the browser on (the port can differ when 5170 is taken).
+  const portFile = path.join(config.dataDir, 'server.port');
+  fs.writeFileSync(portFile, String(config.port), { mode: 0o600 });
   // Carry on reading any PDF import that was in progress when the app stopped.
   drafts.resumeAll();
   bulk.resume();
@@ -173,6 +186,7 @@ export async function startServer(opts: StartOptions = {}): Promise<RunningServe
       await app.close();
       db.close();
       fs.rmSync(pidFile, { force: true });
+      fs.rmSync(portFile, { force: true });
     },
   };
 }

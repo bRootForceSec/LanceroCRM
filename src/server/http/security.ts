@@ -7,7 +7,8 @@ export const COOKIE = 'mpcrm_session';
 // Local-only protections:
 //  - the server binds to 127.0.0.1 (config.ts);
 //  - Host must be 127.0.0.1/localhost on our port (blocks DNS-rebinding from web pages);
-//  - every /api request needs the access-token cookie, which is set by opening the launch URL once;
+//  - every /api request needs the access-token cookie, which is set by opening the launch URL once (or the Start
+//    file's one-time code, core/launchCode.ts);
 //  - state-changing requests must come from our own Origin.
 // The one exception is EXTENSION_PATHS: the Firefox extension posts there with its own key (made in Settings)
 // instead of the cookie, from its own origin. That key opens nothing else. And Google sends your browser back to
@@ -21,7 +22,10 @@ export const EXTENSION_POLICIES_PATH = '/api/unitrust/policies';
 const EXTENSION_PATHS = new Set([EXTENSION_PATH, EXTENSION_POLICIES_PATH]);
 export const EXTENSION_KEY_HEADER = 'x-mpcrm-extension-key';
 
-export function registerSecurity(app: FastifyInstance, opts: { token: string; port: number; extensionKey?: () => string | null }) {
+export function registerSecurity(
+  app: FastifyInstance,
+  opts: { token: string; port: number; extensionKey?: () => string | null; takeLaunchCode?: (code: string) => boolean },
+) {
   const allowedHosts = new Set([`127.0.0.1:${opts.port}`, `localhost:${opts.port}`]);
   const allowedOrigins = new Set([...allowedHosts].map((h) => `http://${h}`));
 
@@ -38,6 +42,16 @@ export function registerSecurity(app: FastifyInstance, opts: { token: string; po
       if (!safeEqual(t, opts.token)) return reply.code(403).type('text/plain').send('Invalid access link');
       reply.header('set-cookie', `${COOKIE}=${opts.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000`);
       url.searchParams.delete('t');
+      return reply.redirect(url.pathname + (url.search || ''), 303);
+    }
+    // The Start file's one-time code (core/launchCode.ts): works once, for a couple of minutes, then the same cookie.
+    const c = url.searchParams.get('c');
+    if (c !== null && req.method === 'GET') {
+      if (!opts.takeLaunchCode?.(c)) {
+        return reply.code(403).type('text/plain; charset=utf-8').send('This link has already been used or has run out. Open the CRM again with its Start file.');
+      }
+      reply.header('set-cookie', `${COOKIE}=${opts.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000`);
+      url.searchParams.delete('c');
       return reply.redirect(url.pathname + (url.search || ''), 303);
     }
 

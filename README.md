@@ -44,6 +44,15 @@ A small calling CRM that runs on your own computer. It imports your lead spreads
 - **Your setup as one file** (Settings → Backups): **Save my setup** downloads your tags, fields, smart lists, buttons, rules, tag shortcuts, funnel steps, calling settings and report layouts, with no leads, calls or keys. **Load a setup** puts one back, here or on another computer: tags and fields with the same name are matched (new ones are added, nothing is deleted) and the rest is replaced. It's all checked first, so a file with a mistake changes nothing and tells you which part is wrong.
 - **Backups** are verified copies of the database. Restore keeps the current database aside instead of deleting it. Once a week the app restores the newest backup into a scratch copy to check it works, and shows the result on Export & backup.
 
+## The LanceroCRM folder (for agents)
+
+One zip that runs on Windows, Mac and Linux, with nothing to install: `LanceroCRM-<version>.zip` on the [Releases page](https://github.com/bRootForceSec/MortgageProtectionCRM/releases/latest). Unzip it and double-click the Start file for your computer (`Start (Windows).bat`, `Start (Mac).command` or `Start (Linux).sh`). A console window opens with the CRM's live log, and your browser opens on the CRM, already signed in. Keep the window open while you work; closing it stops the CRM. `READ ME FIRST.txt` in the zip covers the first-time warnings on Mac and Windows.
+
+- `Program/` is the CRM and Node for each system. `Data/` is your database, settings and logs (`Data/logs/crm.log`). Copy the whole folder to move it to another computer.
+- Backups run every night at 11:30 PM into **LanceroCRM Backups** in your home folder, outside the CRM folder.
+- Built with `npm run build && node scripts/build-folder.mjs` (on Linux) into `release/`, and checked with `node scripts/folder-smoke.mjs`. CI builds it and attaches it to every release.
+- Updating it from inside the CRM is still to come; for now, replace `Program/` with the one from a newer zip.
+
 ## Install (Windows, Mac, Linux)
 
 Download the app for your computer from the [Releases page](https://github.com/bRootForceSec/MortgageProtectionCRM/releases/latest):

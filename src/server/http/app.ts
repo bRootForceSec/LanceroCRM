@@ -5,6 +5,7 @@ import * as z from 'zod/v4';
 import { changeCount, type DB } from '../db/connection.js';
 import type { Config } from '../config.js';
 import { registerSecurity } from './security.js';
+import { takeLaunchCode } from '../core/launchCode.js';
 import { MAX_UPLOAD_BYTES } from '../domain/spreadsheet.js';
 import { LEAD_FIELDS } from '../domain/mapping.js';
 import { MappingError } from '../domain/importer.js';
@@ -80,7 +81,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
 
   const secrets = deps.secrets ?? Secrets.inDataDir(config.dataDir);
-  registerSecurity(app, { token: deps.token, port: config.port, extensionKey: () => secrets.get('unitrust_extension_key') });
+  registerSecurity(app, {
+    token: deps.token,
+    port: config.port,
+    extensionKey: () => secrets.get('unitrust_extension_key'),
+    takeLaunchCode: (code) => takeLaunchCode(config.dataDir, code),
+  });
 
   app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: MAX_UPLOAD_BYTES }, (_req, body, done) =>
     done(null, body),

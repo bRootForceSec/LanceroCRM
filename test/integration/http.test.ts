@@ -15,9 +15,11 @@ const auth = { host: HOST, cookie: `mpcrm_session=${TOKEN}` };
 const write = { ...auth, origin: ORIGIN };
 
 let app: FastifyInstance;
+let dataDir: string;
 
 beforeEach(async () => {
   const { db, c } = tempDb();
+  dataDir = c.dataDir;
   app = await buildApp({ db, config: c, token: TOKEN });
 });
 
@@ -39,6 +41,19 @@ describe('local access protections', () => {
     expect(String(r.headers['set-cookie'])).toMatch(/HttpOnly; SameSite=Strict/);
     const bad = await app.inject({ url: '/?t=wrong', headers: { host: HOST } });
     expect(bad.statusCode).toBe(403);
+  });
+
+  it("the folder's one-time code signs in once, the same way, and never shows the token", async () => {
+    const { writeLaunchCode } = await import('../../src/server/core/launchCode.js');
+    const code = writeLaunchCode(dataDir);
+    const r = await app.inject({ url: `/?c=${code}`, headers: { host: HOST } });
+    expect(r.statusCode).toBe(303);
+    expect(r.headers.location).toBe('/');
+    expect(String(r.headers['set-cookie'])).toBe(`mpcrm_session=${TOKEN}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000`);
+    const again = await app.inject({ url: `/?c=${code}`, headers: { host: HOST } });
+    expect(again.statusCode).toBe(403);
+    expect(again.headers['set-cookie']).toBeUndefined();
+    expect(again.body).toContain('Start file');
   });
 
   it('blocks cross-origin writes', async () => {
