@@ -67,7 +67,12 @@ class FakeTwilio {
     if (url.endsWith(`/Applications/${AP}.json`)) return ok({ friendly_name: 'CRM calls', voice_url: this.appUrl });
     if (url.startsWith('https://monitor.twilio.com/v1/Alerts')) return ok({ alerts: this.alerts });
     if (url.includes('/AvailablePhoneNumbers/US/Local.json?AreaCode=614')) {
-      return ok({ available_phone_numbers: [{ phone_number: '+16145550301', locality: 'Columbus', region: 'OH' }, { phone_number: '+16145550302', locality: 'Columbus', region: 'OH' }] });
+      return ok({ available_phone_numbers: [
+        { phone_number: '+16145550303', locality: null, region: 'OH', rate_center: 'WORTHINGTN' },
+        { phone_number: '+16145550302', locality: 'Columbus', region: 'OH', rate_center: 'COLUMBUS' },
+        { phone_number: '+16145550301', locality: '', region: 'OH', rate_center: 'COLUMBUS' },
+        { phone_number: '+16145550304', region: 'OH' },
+      ] });
     }
     if (url === 'https://pricing.twilio.com/v1/PhoneNumbers/Countries/US') return ok({ phone_number_prices: [{ number_type: 'local', current_price: '1.15' }] });
     if (url.endsWith('/IncomingPhoneNumbers.json') && init?.method === 'POST') {
@@ -267,7 +272,13 @@ describe('New number', () => {
     setUpTwilio();
     phone.saveSettings({ incoming_url: 'https://handler.twilio.com/twiml/EH0123456789' });
     const found = await phone.availableNumbers('614');
-    expect(found).toEqual({ monthly_price: 1.15, numbers: [{ e164: '+16145550301', locality: 'Columbus', region: 'OH' }, { e164: '+16145550302', locality: 'Columbus', region: 'OH' }] });
+    // Twilio leaves the town out of some: the rate center stands in. Listed by town.
+    expect(found).toEqual({ monthly_price: 1.15, numbers: [
+      { e164: '+16145550301', town: 'Columbus', town_from: 'rate_center', region: 'OH' },
+      { e164: '+16145550302', town: 'Columbus', town_from: 'locality', region: 'OH' },
+      { e164: '+16145550303', town: 'Worthingtn', town_from: 'rate_center', region: 'OH' },
+      { e164: '+16145550304', town: null, town_from: null, region: 'OH' },
+    ] });
 
     // The first bought number replaces the one added by hand: that one is retired, but it isn't Twilio's to release.
     const a = await phone.buyNumber({ e164: '+16145550301', label: 'Columbus 1', replaces_number_id: num });
