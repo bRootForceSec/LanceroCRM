@@ -33,6 +33,9 @@ export function tempConfig(): Config {
     port: 5170,
     backupKeep: 3,
     backupAgeRecipient: null,
+    appDir: null,
+    folder: false,
+    openBrowser: false,
   };
   for (const d of [c.backupDir, c.importsDir]) fs.mkdirSync(d, { recursive: true });
   return c;

@@ -5,7 +5,8 @@ Read this before changing code. New features must fit the existing structure. Do
 ## What this is
 
 - **A single-user desktop CRM.** An Electron shell (`src/desktop/`) starts a Fastify server (`src/server/`) on 127.0.0.1:5170, which serves a React UI (`src/web/`). Data lives in SQLite (better-sqlite3, WAL).
-- **It ships two ways.**
+- **It ships three ways.**
+  - The LanceroCRM folder: one zip for Windows, Mac and Linux that agents unzip and start, no install. Its Start files (`folder/`) run the server with Node from `Program/runtime/` and `MPCRM_FOLDER=1` (`main.ts` `runFolder`): the console is a readable live log (`consoleLog.ts`), the browser opens signed in with a one-time code (`core/launchCode.ts`), data is in `Data/` next to it and backups go outside it. Built by `scripts/build-folder.mjs`, checked by `scripts/folder-smoke.mjs`, attached to every release. It replaces the desktop app, which is retired once agents are on it.
   - The desktop app (Windows, Mac and Linux AppImage) updates itself from GitHub Releases.
   - The Linux systemd service (`scripts/install.sh`, `scripts/mpcrm-update.mjs`) builds from `main`. It is the owner's main Linux setup, so keep it working.
 - **Every push to `main` is a release.** Keep each change small and shippable on its own, with green CI.

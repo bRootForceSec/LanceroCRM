@@ -1,0 +1,2 @@
+folder/*.bat text eol=crlf
+folder/*.txt text eol=crlf

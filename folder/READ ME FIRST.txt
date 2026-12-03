@@ -1,0 +1,50 @@
+LanceroCRM
+==========
+
+Your calling CRM. It runs on this computer and opens in your web browser.
+Nothing you put in it is sent to anyone else.
+
+
+Start it
+--------
+
+Double-click the Start file for your computer:
+
+  Windows   Start (Windows).bat
+  Mac       Start (Mac).command
+  Linux     Start (Linux).sh
+
+A window opens with LanceroCRM's log, and your browser opens on the CRM.
+Keep that window open while you use the CRM (you can minimize it).
+Closing it stops the CRM.
+
+Double-clicking Start again while it's running just opens your browser on it.
+
+
+The first time on a Mac
+-----------------------
+
+If the Mac says the file "can't be opened" or is from an unidentified developer:
+right-click (or Control-click) "Start (Mac).command", choose Open, then Open again.
+
+If it still won't start, open Terminal, type this (with the space at the end),
+drag the LanceroCRM folder onto the Terminal window, and press Return:
+
+  xattr -dr com.apple.quarantine 
+
+
+The first time on Windows
+-------------------------
+
+If Windows shows "Windows protected your PC", click "More info", then "Run anyway".
+
+
+What's in this folder
+---------------------
+
+  Program   The CRM itself. Don't change anything in here. Updates replace it.
+  Data      Your leads, calls, settings and logs. Never delete this folder.
+
+Backups are made every night at 11:30 PM in a folder called "LanceroCRM Backups"
+in your home folder, outside this one, so they're safe if this folder is lost.
+To move the CRM to another computer, copy the whole LanceroCRM folder.

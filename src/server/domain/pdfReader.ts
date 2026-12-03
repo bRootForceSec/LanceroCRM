@@ -1,4 +1,9 @@
-import { getDocument, Util, type PDFPageProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import type { PDFPageProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
+
+// pdf.js is big, and only needed when a PDF is read: it loads then, not when the server starts (the folder's console
+// would otherwise open with its warnings about drawing pages, which the server never does).
+let pdfjsLoaded: Promise<typeof import('pdfjs-dist/legacy/build/pdf.mjs')> | null = null;
+const pdfjs = () => (pdfjsLoaded ??= import('pdfjs-dist/legacy/build/pdf.mjs'));
 import { PDFDocument } from 'pdf-lib';
 import type { FieldValues } from './importer.js';
 import type { LeadFieldKey } from './mapping.js';
@@ -220,7 +225,7 @@ export function readPageItems(page: number, items: Item[]): PageRead {
 
 /** Reads every page's text. Pages that need the AI reader come back with kind no_text or unknown_layout. */
 export async function readPdfText(data: Uint8Array, onPage?: (n: number, total: number) => void): Promise<PageRead[]> {
-  const task = getDocument({ data: new Uint8Array(data), verbosity: 0 });
+  const task = (await pdfjs()).getDocument({ data: new Uint8Array(data), verbosity: 0 });
   const doc = await task.promise;
   try {
     const out: PageRead[] = [];
@@ -241,6 +246,7 @@ export async function readPdfText(data: Uint8Array, onPage?: (n: number, total: 
 async function pageItems(page: PDFPageProxy): Promise<Item[]> {
   const vp = page.getViewport({ scale: 1 });
   const tc = await page.getTextContent();
+  const { Util } = await pdfjs();
   const items: Item[] = [];
   for (const it of tc.items) {
     if (!('str' in it)) continue;
@@ -252,7 +258,7 @@ async function pageItems(page: PDFPageProxy): Promise<Item[]> {
 
 /** For each page: degrees to turn it clockwise so its text reads upright, or null for a page with too little text (a scan). */
 export async function pdfTextTurns(data: Uint8Array): Promise<(0 | 90 | 180 | 270 | null)[]> {
-  const task = getDocument({ data: new Uint8Array(data), verbosity: 0 });
+  const task = (await pdfjs()).getDocument({ data: new Uint8Array(data), verbosity: 0 });
   const doc = await task.promise;
   try {
     const out: (0 | 90 | 180 | 270 | null)[] = [];

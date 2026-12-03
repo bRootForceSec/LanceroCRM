@@ -17,7 +17,17 @@ export interface Config {
   backupAgeRecipient: string | null;
   /** The Linux service's install folder (MPCRM_APP_DIR). Null when started by hand or by the desktop app. */
   appDir: string | null;
+  /**
+   * Started from the LanceroCRM folder (MPCRM_FOLDER=1, set by its Start files): the console shows a readable live log,
+   * the browser opens on the CRM, and backups go outside the folder.
+   */
+  folder: boolean;
+  /** Open the browser on start (folder only). MPCRM_OPEN_BROWSER=0 turns it off, for tests. */
+  openBrowser: boolean;
 }
+
+/** Where the folder's backups go unless MPCRM_BACKUP_DIR says otherwise: outside the folder, so replacing or deleting it can't take them. */
+export const folderBackupDir = (home = os.homedir()) => path.join(home, 'LanceroCRM Backups');
 
 /**
  * Where the data folder is when MPCRM_DATA_DIR isn't set.
@@ -32,11 +42,12 @@ export function defaultDataDir(env: NodeJS.ProcessEnv = process.env, platform: N
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const dataDir = path.resolve(env.MPCRM_DATA_DIR || defaultDataDir(env));
   const port = Number(env.MPCRM_PORT || 5170);
+  const folder = env.MPCRM_FOLDER === '1';
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('MPCRM_PORT must be 1024-65535');
   return {
     dataDir,
     dbFile: path.join(dataDir, 'crm.sqlite'),
-    backupDir: path.resolve(env.MPCRM_BACKUP_DIR || path.join(dataDir, 'backups')),
+    backupDir: path.resolve(env.MPCRM_BACKUP_DIR || (folder ? folderBackupDir() : path.join(dataDir, 'backups'))),
     importsDir: path.join(dataDir, 'imports'),
     // Deliberately loopback only. Exposing the UI to the network needs authentication first (plan §9.9).
     host: '127.0.0.1',
@@ -44,6 +55,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     backupKeep: backupKeepFrom(env.MPCRM_BACKUP_KEEP),
     backupAgeRecipient: env.MPCRM_BACKUP_AGE_RECIPIENT || null,
     appDir: env.MPCRM_APP_DIR ? path.resolve(env.MPCRM_APP_DIR) : null,
+    folder,
+    openBrowser: folder && env.MPCRM_OPEN_BROWSER !== '0',
   };
 }
 
