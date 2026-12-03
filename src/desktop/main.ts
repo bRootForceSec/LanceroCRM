@@ -230,7 +230,7 @@ function showWindow(leadId?: string) {
       height: 900,
       minWidth: 480,
       minHeight: 420,
-      title: 'Mortgage Protection CRM',
+      title: 'LanceroCRM',
       icon: path.join(assets, 'icon.png'),
       autoHideMenuBar: true,
       webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
@@ -251,7 +251,7 @@ function showWindow(leadId?: string) {
 function createTray() {
   const img = nativeImage.createFromPath(path.join(assets, 'tray.png'));
   tray = new Tray(img);
-  tray.setToolTip('Mortgage Protection CRM');
+  tray.setToolTip('LanceroCRM');
   tray.on('click', () => showWindow());
   refreshTrayMenu();
 }
@@ -266,7 +266,7 @@ function refreshTrayMenu() {
   }
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: 'Open Mortgage Protection CRM', click: () => showWindow() },
+      { label: 'Open LanceroCRM', click: () => showWindow() },
       { label: 'Back up now', click: () => void backUpNow() },
       { label: 'Open data folder', click: () => server && void shell.openPath(server.config.dataDir) },
       { label: 'Check for updates', click: () => void updater?.check() },
@@ -317,7 +317,7 @@ app.on('window-all-closed', () => {});
 
 function fatal(e: unknown) {
   const msg = e instanceof Error ? e.message : String(e);
-  dialog.showErrorBox('Mortgage Protection CRM could not start', msg);
+  dialog.showErrorBox('LanceroCRM could not start', msg);
   app.exit(1);
 }
 

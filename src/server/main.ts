@@ -133,7 +133,7 @@ async function main() {
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
   // Printed to the terminal only (not to the log stream), so the token is not written to log files.
-  process.stdout.write(`\nMortgage Protection CRM is running.\nOpen: ${s.url}\nData: ${s.config.dataDir}\n\n`);
+  process.stdout.write(`\nLanceroCRM is running.\nOpen: ${s.url}\nData: ${s.config.dataDir}\n\n`);
   if (!s.webBuilt) process.stdout.write('Note: the UI is not built yet. Run "npm run build" first.\n');
 }
 

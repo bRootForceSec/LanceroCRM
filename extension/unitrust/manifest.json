@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
-  "name": "Mortgage Protection CRM: Unitrust appointments",
-  "version": "1.3.0",
+  "name": "LanceroCRM: Unitrust appointments",
+  "version": "1.3.1",
   "description": "Reads appointment colors off your Unitrust calendar, and your policies off the Business Management Report, and sends them to the CRM on this computer.",
   "browser_specific_settings": { "gecko": { "id": "unitrust-appointments@mpcrm.local", "strict_min_version": "115.0" } },
   "permissions": ["storage", "http://127.0.0.1/*", "http://localhost/*"],

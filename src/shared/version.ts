@@ -1,7 +1,7 @@
 // Releases: the desktop app and the LanceroCRM folder both update from this repository's Releases page, and compare
 // versions (0.3.140) to find a newer one.
 
-export const REPO = { owner: 'bRootForceSec', repo: 'MortgageProtectionCRM' };
+export const REPO = { owner: 'bRootForceSec', repo: 'LanceroCRM' };
 export const RELEASES_PAGE = `https://github.com/${REPO.owner}/${REPO.repo}/releases`;
 
 /** -1, 0 or 1. Plain numeric x.y.z versions, which is what the release builds use. */

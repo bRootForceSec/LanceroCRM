@@ -406,7 +406,7 @@ export class Phone {
     const b = BuyInput.parse(input);
     const api = this.api();
     if (this.db.prepare('SELECT 1 FROM caller_number WHERE e164 = ?').get(b.e164)) throw new DomainError('that number is already listed', 409);
-    const bought = await api.buyNumber(b.e164, loadPhoneSettings(this.db).incoming_url, b.label || 'Mortgage Protection CRM');
+    const bought = await api.buyNumber(b.e164, loadPhoneSettings(this.db).incoming_url, b.label || 'LanceroCRM');
     return addBoughtNumber(this.db, { e164: bought.e164, sid: bought.sid, label: b.label || null }, b.replaces_number_id ?? null);
   }
 

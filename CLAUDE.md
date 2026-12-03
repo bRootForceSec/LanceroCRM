@@ -1,4 +1,4 @@
-# Working on Mortgage Protection CRM
+# Working on LanceroCRM
 
 Read this before changing code. New features must fit the existing structure. Don't add a parallel copy of something that already exists. If what you need is missing or wrong, change the shared piece and mention it in the PR.
 

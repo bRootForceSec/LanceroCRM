@@ -46,7 +46,7 @@ export function registerLeadRoutes(
     deps.openLead(id);
     return reply
       .type('text/html; charset=utf-8')
-      .send('<!doctype html><meta charset="utf-8"><title>Opened in the CRM</title><p style="font:16px system-ui;margin:2em">Opened in Mortgage Protection CRM. You can close this tab.</p>');
+      .send('<!doctype html><meta charset="utf-8"><title>Opened in the CRM</title><p style="font:16px system-ui;margin:2em">Opened in LanceroCRM. You can close this tab.</p>');
   });
 
   // ---------- leads ----------

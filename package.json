@@ -71,7 +71,7 @@
   "build": {
     "appId": "com.brootforcesec.mortgagecrm",
     "productName": "Mortgage Protection CRM",
-    "artifactName": "Mortgage-Protection-CRM-${version}-${os}-${arch}.${ext}",
+    "artifactName": "LanceroCRM-Desktop-${version}-${os}-${arch}.${ext}",
     "directories": {
       "output": "release",
       "buildResources": "assets"
@@ -141,7 +141,7 @@
     "publish": {
       "provider": "github",
       "owner": "bRootForceSec",
-      "repo": "MortgageProtectionCRM",
+      "repo": "LanceroCRM",
       "releaseType": "release"
     }
   }
