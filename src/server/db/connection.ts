@@ -38,6 +38,11 @@ export function openDatabase(file: string): DB {
   return db;
 }
 
+/** How many rows this connection has changed since it opened. Equal before and after something: it wrote nothing. */
+export function changeCount(db: DB): number {
+  return db.prepare('SELECT total_changes() n').pluck().get() as number;
+}
+
 /** Every table in the database, by name (SQLite's own tables left out). */
 export function tableNames(db: DB): string[] {
   return (db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all() as { name: string }[]).map((t) => t.name);

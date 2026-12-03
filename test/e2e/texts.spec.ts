@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { openAllHours } from './callingHours';
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -22,6 +23,7 @@ test.beforeAll(async () => {
     server.on('exit', (c) => reject(new Error(`server exited ${c}: ${out}`)));
     setTimeout(() => reject(new Error(`server did not start: ${out}`)), 15_000);
   });
+  await openAllHours(launchUrl);
 });
 
 test.afterAll(async () => {

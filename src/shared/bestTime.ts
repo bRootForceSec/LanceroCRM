@@ -54,10 +54,16 @@ export function localNow(tz: string | null | undefined, now = new Date()): { wee
   return { weekday: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday ?? 'Sun'), hour: Number(p.hour ?? 0) % 24 };
 }
 
+/** Whether it's outside your calling hours where the lead is now (your own time when the lead's zone isn't known). */
+export function outsideCallingHours(tz: string | null | undefined, now = new Date(), r: BestTimeRules = STARTER_BEST_TIME): boolean {
+  const { hour } = localNow(tz, now);
+  return hour < r.from_hour || hour >= r.to_hour;
+}
+
 /** How good a time it is to call a lead now: its pickup rate, or -1 outside your calling hours where the lead is. */
 export function bestTimeScore(times: BestTimes, tz: string | null | undefined, now = new Date(), r: BestTimeRules = STARTER_BEST_TIME): number {
+  if (outsideCallingHours(tz, now, r)) return -1;
   const { weekday, hour } = localNow(tz, now);
-  if (hour < r.from_hour || hour >= r.to_hour) return -1;
   const t = times[`${weekday}:${hour}`];
   return t && t.attempts >= r.min_calls ? t.pickups / t.attempts : usual(hour);
 }

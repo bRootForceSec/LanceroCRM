@@ -2,7 +2,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import fs from 'node:fs';
 import * as z from 'zod/v4';
-import type { DB } from '../db/connection.js';
+import { changeCount, type DB } from '../db/connection.js';
 import type { Config } from '../config.js';
 import { registerSecurity } from './security.js';
 import { MAX_UPLOAD_BYTES } from '../domain/spreadsheet.js';
@@ -98,8 +98,17 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // Rules on lead changes (a tag put on or taken off, a status entered or left, a condition turning true) run right
   // after anything you change, before the answer goes back, so the screen shows what they did. Changes made in the
   // background (imports) are picked up by RuleRunner's check every minute.
+  // Only after a request that changed something: a request that wrote nothing (a check, a preview) can't set a rule
+  // off. Calling from the computer never changes a lead (its token and dial events), so it doesn't either; it posts
+  // several times a call, and each run looks over every lead for the rules that watch a condition.
+  const changesBefore = new WeakMap<object, number>();
+  const mayRunRules = (method: string, url: string) => method !== 'GET' && method !== 'HEAD' && url.startsWith('/api/') && !url.startsWith('/api/phone/');
+  app.addHook('preHandler', async (req) => {
+    if (mayRunRules(req.method, req.url)) changesBefore.set(req, changeCount(db));
+  });
   app.addHook('onSend', async (req, reply, payload) => {
-    if (req.method !== 'GET' && req.url.startsWith('/api/') && reply.statusCode < 400) {
+    const before = changesBefore.get(req);
+    if (before !== undefined && reply.statusCode < 400 && changeCount(db) !== before) {
       try {
         runEventRules(db);
       } catch (e) {
