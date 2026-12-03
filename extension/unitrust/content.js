@@ -14,7 +14,7 @@
       note = document.createElement('div');
       note.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:2147483647;padding:6px 10px;border-radius:6px;'
         + 'font:12px/1.3 system-ui,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.25);cursor:pointer;max-width:320px';
-      note.title = 'Mortgage Protection CRM. Click to hide.';
+      note.title = 'LanceroCRM. Click to hide.';
       note.addEventListener('click', function () { note.style.display = 'none'; });
       document.body.appendChild(note);
     }

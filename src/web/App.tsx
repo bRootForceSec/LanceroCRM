@@ -126,7 +126,7 @@ export function App() {
       <div className="empty">
         <h2>Open the app from its start link</h2>
         <p>{authError}</p>
-        <p className="help">Open "Mortgage Protection CRM" from your app menu. If you started it with npm start, use the link printed in the terminal (it looks like http://127.0.0.1:5170/?t=…).</p>
+        <p className="help">Open LanceroCRM with its Start file, or from your app menu. If you started it with npm start, use the link printed in the terminal (it looks like http://127.0.0.1:5170/?t=…).</p>
       </div>
     );
   }

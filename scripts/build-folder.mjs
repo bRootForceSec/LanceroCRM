@@ -115,7 +115,7 @@ run('zip', ['-r', '-q', '-X', '-9', zip, 'LanceroCRM'], { cwd: work });
 say(`Built ${path.relative(root, zip)} (${(fs.statSync(zip).size / 1e6).toFixed(0)} MB) with Node ${NODE_VERSION}`);
 
 // ---------- the update ----------
-const repo = process.env.GITHUB_REPOSITORY || 'bRootForceSec/MortgageProtectionCRM';
+const repo = process.env.GITHUB_REPOSITORY || 'bRootForceSec/LanceroCRM';
 const sha256 = (f) => createHash('sha256').update(fs.readFileSync(f)).digest('hex');
 /** Packs `dir` into release/<name> and describes it for the manifest. */
 function pack(name, dir) {

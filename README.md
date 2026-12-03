@@ -1,4 +1,4 @@
-# Mortgage Protection CRM
+# LanceroCRM
 
 A small calling CRM that runs on your own computer. It imports your lead spreadsheets, gives you a call list you work top to bottom, and records every call and outcome without overwriting history.
 
@@ -46,7 +46,7 @@ A small calling CRM that runs on your own computer. It imports your lead spreads
 
 ## The LanceroCRM folder (for agents)
 
-One zip that runs on Windows, Mac and Linux, with nothing to install: `LanceroCRM-<version>.zip` on the [Releases page](https://github.com/bRootForceSec/MortgageProtectionCRM/releases/latest). Unzip it and double-click the Start file for your computer (`Start (Windows).bat`, `Start (Mac).command` or `Start (Linux).sh`). A console window opens with the CRM's live log, and your browser opens on the CRM, already signed in. Keep the window open while you work; closing it stops the CRM. `READ ME FIRST.txt` in the zip covers the first-time warnings on Mac and Windows.
+One zip that runs on Windows, Mac and Linux, with nothing to install: `LanceroCRM-<version>.zip` on the [Releases page](https://github.com/bRootForceSec/LanceroCRM/releases/latest). Unzip it and double-click the Start file for your computer (`Start (Windows).bat`, `Start (Mac).command` or `Start (Linux).sh`). A console window opens with the CRM's live log, and your browser opens on the CRM, already signed in. Keep the window open while you work; closing it stops the CRM. `READ ME FIRST.txt` in the zip covers the first-time warnings on Mac and Windows.
 
 - `Program/` is the CRM and Node for each system. `Data/` is your database, settings and logs (`Data/logs/crm.log`). Copy the whole folder to move it to another computer.
 - Backups run every night at 11:30 PM into **LanceroCRM Backups** in your home folder, outside the CRM folder.
@@ -55,7 +55,7 @@ One zip that runs on Windows, Mac and Linux, with nothing to install: `LanceroCR
 
 ## Install (Windows, Mac, Linux)
 
-Download the app for your computer from the [Releases page](https://github.com/bRootForceSec/MortgageProtectionCRM/releases/latest):
+Download the app for your computer from the [Releases page](https://github.com/bRootForceSec/LanceroCRM/releases/latest):
 
 - **Windows**: the `…-win-x64.exe`. The first time, Windows says "Windows protected your PC": click **More info**, then **Run anyway**.
 - **Mac**: the `…-mac-arm64.dmg` for Apple-chip Macs (M1 and newer), or `…-mac-x64.dmg` for older Intel Macs. Drag the app to Applications. The first time you open it the Mac blocks it: open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
@@ -77,15 +77,15 @@ Install once. After that the app runs in the background and updates itself.
 
 ```bash
 sudo dnf install nodejs npm git gcc-c++ make python3   # Node 22 or newer
-git clone https://github.com/bRootForceSec/MortgageProtectionCRM.git
-cd MortgageProtectionCRM
+git clone https://github.com/bRootForceSec/LanceroCRM.git
+cd LanceroCRM
 bash scripts/install.sh
 ```
 
 The script:
 - builds the app into `~/.local/share/mpcrm-app`;
 - sets it up as a background service that starts when you log in;
-- adds **Mortgage Protection CRM** to your app menu, which opens it in your browser.
+- adds **LanceroCRM** to your app menu, which opens it in your browser.
 
 If you started the app before with `npm start`, stop that copy first (Ctrl+C). Your data carries over. You can delete the cloned folder afterwards.
 

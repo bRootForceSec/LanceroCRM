@@ -31,7 +31,7 @@ write_files() {
 
   cat > "$UNITS/mpcrm.service" <<EOF
 [Unit]
-Description=Mortgage Protection CRM
+Description=LanceroCRM
 
 [Service]
 Type=simple
@@ -96,7 +96,7 @@ EOF
 
   cat > "$UNITS/mpcrm-backup.service" <<EOF
 [Unit]
-Description=Mortgage Protection CRM nightly backup
+Description=LanceroCRM nightly backup
 
 [Service]
 Type=oneshot
@@ -120,7 +120,7 @@ EOF
   cat > "$APPS/mpcrm.desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Name=Mortgage Protection CRM
+Name=LanceroCRM
 Comment=Calling CRM
 Exec=$APP/bin/mpcrm-open
 Icon=x-office-address-book
@@ -192,6 +192,6 @@ curl -fs "http://127.0.0.1:${port:-5170}/healthz" >/dev/null 2>&1 || die "the ap
 
 say ""
 say "Installed. The app now runs in the background whenever you are logged in."
-say "Open it from your app menu: \"Mortgage Protection CRM\" (or run $APP/bin/mpcrm-open)."
+say "Open it from your app menu: \"LanceroCRM\" (or run $APP/bin/mpcrm-open)."
 say "Updates are checked every hour; the app shows a bar when one is ready."
 say "You can delete the folder you ran this from; the app no longer needs it."
