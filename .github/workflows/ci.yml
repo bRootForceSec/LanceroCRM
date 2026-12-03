@@ -47,6 +47,9 @@ jobs:
   desktop:
     name: desktop app (${{ matrix.os }})
     needs: test
+    # GitHub's Mac runners are often short (a Mac job can wait and then be dropped: "not acquired by Runner"). A
+    # dropped job is cancelled, not failed, so it doesn't hold up the release; a test that fails still does.
+    if: ${{ always() && needs.test.result != 'failure' && needs.test.result != 'skipped' }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -109,6 +112,7 @@ jobs:
   folder:
     name: LanceroCRM folder (all systems)
     needs: test
+    if: ${{ always() && needs.test.result != 'failure' && needs.test.result != 'skipped' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -145,7 +149,8 @@ jobs:
   release:
     name: publish release
     needs: [desktop, folder]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Published with whatever desktop builds there are when a Mac runner never came (see desktop); the folder is a must.
+    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.folder.result == 'success' && needs.desktop.result != 'failure' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

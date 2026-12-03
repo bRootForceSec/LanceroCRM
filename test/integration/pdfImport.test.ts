@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { beforeAll, describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tempDb, tempConfig, dueLeads } from '../helpers.js';
@@ -14,6 +14,10 @@ import Database from 'better-sqlite3';
 import { migrate } from '../../src/server/db/connection.js';
 import { uuidv7 } from '../../src/server/ids.js';
 import type { ParsedSheet } from '../../src/server/domain/spreadsheet.js';
+
+// pdf.js loads on first use (pdfReader.ts). Load it before the tests, so a slow first load (Windows CI) doesn't
+// count against the first test's time limit.
+beforeAll(() => import('pdfjs-dist/legacy/build/pdf.mjs'), 120_000);
 
 /** Stands in for Claude: answers for a scanned card, with one digit group it isn't sure of. */
 const fakeReader = (calls: number[] = []): PageReader => ({

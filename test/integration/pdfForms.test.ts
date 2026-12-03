@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { beforeAll, describe, it, expect } from 'vitest';
 import { tempDb } from '../helpers.js';
 import {
   makeTextPdf, TELE_MORTGAGE, TELE_FINAL_EXPENSE, ONLINE_TEMPLATE, LETTER_TEMPLATE, CALL_CENTER, CALL_CENTER_SINGLE,
@@ -7,6 +7,10 @@ import { readPdfText } from '../../src/server/domain/pdfReader.js';
 import { createPdfDraft, DraftWorker, getDraftView, commitDraft } from '../../src/server/domain/drafts.js';
 import { Secrets } from '../../src/server/ai/settings.js';
 import { ageOn } from '../../src/shared/age.js';
+
+// pdf.js loads on first use (pdfReader.ts). Load it before the tests, so a slow first load (Windows CI) doesn't
+// count against the first test's time limit.
+beforeAll(() => import('pdfjs-dist/legacy/build/pdf.mjs'), 120_000);
 
 // The typed layouts that aren't the call-in notice are read from their text, without the AI.
 
