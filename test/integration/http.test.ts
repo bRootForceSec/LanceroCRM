@@ -188,6 +188,18 @@ describe('version and updates', () => {
     expect((await managed.inject({ method: 'POST', url: '/api/update/check', headers: write, payload: {} })).statusCode).toBe(202);
     expect(started).toEqual(['mpcrm-apply.service', 'mpcrm-update.service']);
   });
+
+  it('Stop the CRM stops the folder CRM after answering, and only the folder', async () => {
+    expect((await app.inject({ method: 'POST', url: '/api/app/quit', headers: write, payload: {} })).statusCode).toBe(409);
+    let quit = 0;
+    const { db, c } = tempDb();
+    const folder = await buildApp({ db, config: c, token: TOKEN, quit: () => void quit++ });
+    expect((await folder.inject({ method: 'POST', url: '/api/app/quit', headers: { ...auth, origin: 'http://evil.example' }, payload: {} })).statusCode).toBe(403);
+    expect((await folder.inject({ method: 'POST', url: '/api/app/quit', headers: write, payload: {} })).statusCode).toBe(202);
+    expect(quit).toBe(0);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(quit).toBe(1);
+  });
 });
 
 describe('AI settings and PDF uploads over HTTP', () => {

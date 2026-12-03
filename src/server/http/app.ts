@@ -61,6 +61,8 @@ export interface AppDeps {
   calendar?: GoogleCalendar;
   /** Calling from the computer. Defaults to one made here (not looking up Twilio records on its own; server.ts starts it). */
   phone?: Phone;
+  /** The folder: stops the CRM the way closing its window does (Settings → App, "Stop the CRM"). */
+  quit?: () => void;
 }
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
@@ -149,6 +151,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     } catch (e: any) {
       throw new DomainError(e.message, 409);
     }
+    return reply.code(202).send({ ok: true });
+  });
+  // The folder only: a CRM started with no window (or whose window you can't find) can still be stopped.
+  app.post('/api/app/quit', async (_req, reply) => {
+    if (!deps.quit) throw new DomainError('this copy of the CRM is stopped from its own window or service', 409);
+    const quit = deps.quit;
+    // After the answer is sent, so the page can say it stopped.
+    setTimeout(quit, 200);
     return reply.code(202).send({ ok: true });
   });
   app.post('/api/update/check', async (_req, reply) => {

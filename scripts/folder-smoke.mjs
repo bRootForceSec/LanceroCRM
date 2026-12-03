@@ -28,7 +28,8 @@ for (const f of ['Start (Mac).command', 'Start (Linux).sh', 'Program/runtime/mac
 if (!fs.readFileSync(path.join(folder, 'Start (Windows).bat'), 'utf8').includes('\r\n')) fail('Start (Windows).bat needs Windows line endings');
 
 // HOME is the temp folder, so the backups folder (outside the CRM folder) lands there too.
-const env = { ...process.env, HOME: tmp, MPCRM_PORT: String(PORT), MPCRM_OPEN_BROWSER: '0' };
+// LANCERO_IN_TERMINAL: run in this process even on a desktop, instead of opening a terminal window for it.
+const env = { ...process.env, HOME: tmp, MPCRM_PORT: String(PORT), MPCRM_OPEN_BROWSER: '0', LANCERO_IN_TERMINAL: '1' };
 // Its own process group, so stopping it stops the CRM under the Start file too.
 const start = () => spawn('sh', [path.join(folder, 'Start (Linux).sh')], { env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
 const server = start();
