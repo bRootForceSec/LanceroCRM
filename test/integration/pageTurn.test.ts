@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { beforeAll, describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PDFDocument, degrees } from 'pdf-lib';
@@ -10,6 +10,10 @@ import { fixImportedPageTurns } from '../../src/server/domain/pageTurnFix.js';
 import { createPdfDraft, DraftWorker, getDraftView, reviewRow, commitDraft } from '../../src/server/domain/drafts.js';
 import { Secrets } from '../../src/server/ai/settings.js';
 import { AiError, type PageReader } from '../../src/server/ai/readers.js';
+
+// pdf.js loads on first use (pdfReader.ts). Load it before the tests, so a slow first load (Windows CI) doesn't
+// count against the first test's time limit.
+beforeAll(() => import('pdfjs-dist/legacy/build/pdf.mjs'), 120_000);
 
 /** A reader that says how far each scan has to be turned (in the order it is asked). */
 const turningReader = (turns: ('0' | '90' | '180' | '270')[], calls: number[] = []): PageReader => ({
