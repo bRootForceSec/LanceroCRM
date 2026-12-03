@@ -9,6 +9,7 @@ import { consoleLog } from './consoleLog.js';
 import { scheduleBackups, type BackupScheduler } from './backupSchedule.js';
 import { createBackup, restoreBackup } from './backup.js';
 import { readBuildInfo } from './updates.js';
+import { bringOverOldData } from './folderImport.js';
 import { FolderUpdater, RESTART_CODE, afterStart, beforeStart, folderRootFrom, type StartNote } from './folderUpdates.js';
 
 // `npm start`, the Linux background service, and the LanceroCRM folder's Start files (MPCRM_FOLDER=1).
@@ -68,6 +69,25 @@ async function runFolder() {
         },
       })
     : null;
+  // Moving from the desktop app or the Linux service: their data comes over on the folder's first start.
+  try {
+    const moved = await bringOverOldData(config.dataDir);
+    if (moved.kind === 'old_running') {
+      say(
+        [
+          '',
+          `Your CRM data is in ${moved.from}, and the old CRM is still running from it.`,
+          'Close the old CRM first (Linux service: systemctl --user disable --now mpcrm), then start this again.',
+          'Your data comes over to this folder then.',
+          '',
+        ].join('\n'),
+      );
+      return;
+    }
+    if (moved.kind === 'copied') say(`Brought your data over from ${moved.from} (${moved.leads} leads). That folder was left as it was.`);
+  } catch (e) {
+    say(`Couldn't bring your data over from the old CRM: ${(e as Error).message}`);
+  }
   const log = consoleLog(path.join(config.dataDir, 'logs'));
   try {
     // Only this window's CRM can have just been rolled back; another copy running means this start goes no further.
