@@ -1,8 +1,31 @@
 #!/bin/sh
-# Starts LanceroCRM from this folder and opens it in your browser. Keep this terminal open while you use it.
-# From a terminal: sh "Start (Linux).sh". In a file manager, allow it to run as a program, then double-click it.
+# Starts LanceroCRM from this folder and opens it in your browser. Keep its terminal window open while you use it.
+# Double-click it in a file manager (it opens a terminal by itself), or from a terminal: sh "Start (Linux).sh".
 cd "$(dirname "$0")" || exit 1
 here="$(pwd)"
+# Double-clicked in a file manager (KDE's Dolphin, Files), this runs with no window, so the CRM would run hidden:
+# open a terminal and run this again in it. Its log shows there, and closing it stops the CRM.
+if [ ! -t 1 ] && [ -z "$LANCERO_IN_TERMINAL" ] && { [ -n "$DISPLAY" ] || [ -n "$WAYLAND_DISPLAY" ]; }; then
+  export LANCERO_IN_TERMINAL=1
+  self="$here/Start (Linux).sh"
+  for t in konsole gnome-terminal ptyxis kgx xfce4-terminal mate-terminal x-terminal-emulator xterm; do
+    command -v "$t" >/dev/null 2>&1 || continue
+    case "$t" in
+      gnome-terminal|ptyxis|kgx) "$t" -- sh "$self" ;;
+      xfce4-terminal|mate-terminal) "$t" -x sh "$self" ;;
+      *) "$t" -e sh "$self" ;;
+    esac
+    exit 0
+  done
+  msg="LanceroCRM needs a terminal window to run in. Open a terminal in this folder and run: sh \"Start (Linux).sh\""
+  if command -v kdialog >/dev/null 2>&1; then kdialog --title LanceroCRM --error "$msg"
+  elif command -v zenity >/dev/null 2>&1; then zenity --error --title=LanceroCRM --text="$msg"
+  elif command -v notify-send >/dev/null 2>&1; then notify-send LanceroCRM "$msg"
+  fi
+  exit 1
+fi
+# The window's title.
+[ -t 1 ] && printf '\033]0;LanceroCRM\007'
 case "$(uname -m)" in
   x86_64|amd64) runtime=linux-x64 ;;
   *) echo "LanceroCRM's folder only has the Linux program for 64-bit Intel and AMD computers ($(uname -m) here)."; exit 1 ;;
@@ -39,3 +62,8 @@ while :; do
 done
 echo
 echo "LanceroCRM has stopped."
+# In a window: keep it open so you can read why (a closed window ends this before it gets here).
+if [ -t 0 ] && [ -t 1 ]; then
+  printf 'Press Enter to close this window.'
+  read -r _
+fi

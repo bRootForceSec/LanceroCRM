@@ -169,6 +169,37 @@ export function UpdatePanel() {
           <button className="btn" onClick={check}>Check now</button>
         </>
       )}
+      {status.runtime === 'folder' && <StopCrm />}
     </div>
+  );
+}
+
+/** The folder: stops the CRM as closing its window does, for when that window can't be found. */
+function StopCrm() {
+  const { toast } = useApp();
+  const [step, setStep] = useState<'idle' | 'sure' | 'stopped'>('idle');
+  const stop = async () => {
+    try {
+      await api.post('/app/quit', {});
+      setStep('stopped');
+    } catch (e) {
+      toast((e as Error).message, 'error');
+      setStep('idle');
+    }
+  };
+  if (step === 'stopped') return <p className="warn">LanceroCRM has stopped. Start it again with the Start file in its folder.</p>;
+  return (
+    <p className="row">
+      {step === 'idle' ? (
+        <button className="btn" onClick={() => setStep('sure')}>Stop the CRM</button>
+      ) : (
+        <>
+          <span>Stop it? This page stops working until you start it again.</span>
+          <button className="btn danger" onClick={() => void stop()}>Yes, stop it</button>
+          <button className="btn" onClick={() => setStep('idle')}>Cancel</button>
+        </>
+      )}
+      <span className="help">The same as closing its window.</span>
+    </p>
   );
 }

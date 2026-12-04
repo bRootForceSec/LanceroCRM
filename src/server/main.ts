@@ -51,6 +51,8 @@ async function runFolder() {
   let started: StartNote = 'none';
   let s: Awaited<ReturnType<typeof startServer>> | null = null;
   let backups: BackupScheduler | null = null;
+  /** Settings → App, "Stop the CRM": set once the CRM is up. */
+  let quit: (() => void) | null = null;
   const updater = paths
     ? new FolderUpdater({
         ...paths,
@@ -98,13 +100,20 @@ async function runFolder() {
         say(`Couldn't finish what the last update left: ${(e as Error).message}`);
       }
     }
-    s = await startServer({ portFallback: true, logStream: log, runtime: updater ? 'folder' : undefined, updater: updater ?? undefined });
+    s = await startServer({ portFallback: true, logStream: log, runtime: updater ? 'folder' : undefined, updater: updater ?? undefined, quit: () => quit?.() });
   } catch (e) {
     if (e instanceof AlreadyRunningError) {
       const port = runningPort(config.dataDir);
       const opened = !!port && config.openBrowser;
       if (opened) openSignedIn(config.dataDir, port);
-      say(`\nLanceroCRM is already running in another window${opened ? ', so your browser was opened on it' : ''}.\nYou can close this window.\n`);
+      say(
+        [
+          '',
+          `LanceroCRM is already running in another window${opened ? ', so your browser was opened on it' : ''}.`,
+          "Can't find that window? Settings → App → Stop the CRM stops it; then start it again from here.",
+          '',
+        ].join('\n'),
+      );
       return;
     }
     throw e;
@@ -113,13 +122,18 @@ async function runFolder() {
   if (paths) afterStart(paths, build.version!, started);
   backups = scheduleBackups(server.db, server.config, (m) => server.app.log.info(m));
   updater?.start();
+  let stoppingNow = false;
   const shutdown = async () => {
+    // Closing the window and Stop in Settings can come together.
+    if (stoppingNow) return;
+    stoppingNow = true;
     say('\nStopping LanceroCRM...');
     updater?.stop();
     backups?.stop();
     await server.stop();
     process.exit(0);
   };
+  quit = () => void shutdown();
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
   process.on('SIGHUP', shutdown);

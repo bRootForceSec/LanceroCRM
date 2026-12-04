@@ -35,6 +35,8 @@ export interface StartOptions {
   updater?: UpdateProvider;
   /** The desktop app: brings its window up on this lead, for lead links clicked in a browser. */
   openLead?: (leadId: string) => void;
+  /** The folder: stops the CRM as closing its window does ("Stop the CRM" in Settings). */
+  quit?: () => void;
 }
 
 export interface RunningServer {
@@ -128,7 +130,7 @@ export async function startServer(opts: StartOptions = {}): Promise<RunningServe
   const pageChecker = new PageChecker(db, config.importsDir, () => makeReader(loadAiSettings(db), secrets), (m) => app.log.warn(m));
   const calendar = new GoogleCalendar(db, secrets, `http://127.0.0.1:${config.port}`, undefined, (m) => app.log.warn(m));
   const phone = new Phone(db, secrets, undefined, (m) => app.log.warn(m));
-  const app = await buildApp({ db, config, token, webDir, logger: true, logStream: opts.logStream, updates, drafts, bulk, secrets, pageChecker, openLead: opts.openLead, calendar, phone });
+  const app = await buildApp({ db, config, token, webDir, logger: true, logStream: opts.logStream, updates, drafts, bulk, secrets, pageChecker, openLead: opts.openLead, calendar, phone, quit: opts.quit });
 
   const pidFile = path.join(config.dataDir, 'server.pid');
   fs.writeFileSync(pidFile, String(process.pid), { mode: 0o600 });

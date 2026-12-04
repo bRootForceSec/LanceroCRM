@@ -17,6 +17,7 @@ Double-click the Start file for your computer:
 A window opens with LanceroCRM's log, and your browser opens on the CRM.
 Keep that window open while you use the CRM (you can minimize it).
 Closing it stops the CRM.
+Can't find that window? Settings, App, "Stop the CRM" does the same.
 
 Double-clicking Start again while it's running just opens your browser on it.
 
@@ -40,6 +41,13 @@ The first time on Windows
 -------------------------
 
 If Windows shows "Windows protected your PC", click "More info", then "Run anyway".
+
+
+The first time on Linux
+-----------------------
+
+If your file manager asks what to do with "Start (Linux).sh", choose Run or
+Execute. It opens a terminal window for the CRM by itself.
 
 
 What's in this folder

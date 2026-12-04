@@ -79,7 +79,8 @@ export function NewNumberDialog({ replaces, onDone, onClose }: {
           <div className="choices">
             {found.numbers.map((n) => (
               <button key={n.e164} type="button" className="btn" disabled={busy} onClick={() => void buy(n)}>
-                <b>{fmtPhone(n.e164)}</b>{n.locality ? ` · ${n.locality}${n.region ? `, ${n.region}` : ''}` : ''}
+                <b>{fmtPhone(n.e164)}</b>{n.town ? ` · ${n.town}${n.region ? `, ${n.region}` : ''}` : ''}
+                {n.town_from === 'rate_center' && <span className="muted" title="Twilio didn't name the town, so this is the rate center the number belongs to"> ≈</span>}
               </button>
             ))}
           </div>

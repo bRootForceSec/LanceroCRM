@@ -139,6 +139,9 @@ function follow(call: TwilioCall, on: (e: LineEvent) => void) {
 async function twilioBackend(token: Extract<PhoneToken, { provider: 'twilio' }>, onError: (m: string) => void, incoming: (r: Ring) => void): Promise<Backend> {
   const { Device } = await import('@twilio/voice-sdk');
   const device = new Device(token.token, { codecPreferences: ['opus', 'pcmu'] as never, tokenRefreshMs: 60_000 });
+  // Twilio chimes when an outgoing call is accepted, which with answerOnBridge is the moment the lead picks up: it
+  // plays over their "Hello?". The ringtone for callbacks and the hang-up sound stay on.
+  device.audio?.outgoing(false);
   device.on('tokenWillExpire', () => {
     api.post<PhoneToken>('/phone/token', { fresh: false })
       .then((t) => { if (t.provider === 'twilio') device.updateToken(t.token); })

@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { DomainError } from '../core/errors.js';
 import type { Fetch } from './googleCalendar.js';
-import type { PhoneCheck, TwilioAlert } from '../../shared/phone.js';
+import { townFromRateCenter, type AvailableNumber, type PhoneCheck, type TwilioAlert } from '../../shared/phone.js';
 
 // Twilio, for calling from the computer (domain/phone.ts). Two things only, both with Node's own crypto and fetch:
 // the short-lived token the browser's calling library signs in with, and reading Twilio's record of a call after it
@@ -144,13 +144,25 @@ export class TwilioApi {
     return new Set([...(own.incoming_phone_numbers ?? []), ...(verified.outgoing_caller_ids ?? [])].map((n) => n.phone_number));
   }
 
-  /** Local numbers Twilio has free in an area code, that can take calls. */
-  async availableNumbers(areaCode: string): Promise<{ e164: string; locality: string | null; region: string | null }[]> {
+  /** Local numbers Twilio has free in an area code, that can take calls, by town. */
+  async availableNumbers(areaCode: string): Promise<AvailableNumber[]> {
     if (!/^[2-9]\d{2}$/.test(areaCode)) throw new DomainError('type a 3-digit area code');
-    const r = await this.get<{ available_phone_numbers?: { phone_number: string; locality?: string | null; region?: string | null }[] }>(
+    const r = await this.get<{ available_phone_numbers?: { phone_number: string; locality?: string | null; region?: string | null; rate_center?: string | null }[] }>(
       `/AvailablePhoneNumbers/US/Local.json?AreaCode=${areaCode}&VoiceEnabled=true&PageSize=8`,
     );
-    return (r.available_phone_numbers ?? []).map((n) => ({ e164: n.phone_number, locality: n.locality ?? null, region: n.region ?? null }));
+    return (r.available_phone_numbers ?? [])
+      .map((n): AvailableNumber => {
+        // Twilio often leaves the locality out; the rate center is still the town the number belongs to.
+        const locality = n.locality?.trim() || null;
+        const fromRate = locality ? null : townFromRateCenter(n.rate_center);
+        return {
+          e164: n.phone_number,
+          town: locality ?? fromRate,
+          town_from: locality ? 'locality' : fromRate ? 'rate_center' : null,
+          region: n.region ?? null,
+        };
+      })
+      .sort((a, b) => (a.town ?? '\uffff').localeCompare(b.town ?? '\uffff') || a.e164.localeCompare(b.e164));
   }
 
   /** What a US local number costs a month, in dollars, or null when Twilio doesn't say. */

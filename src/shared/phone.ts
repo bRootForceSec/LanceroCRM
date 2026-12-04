@@ -25,8 +25,32 @@ export const RELEASE_AFTER_DAYS = 14;
 /** A number Twilio has free, for New number. */
 export interface AvailableNumber {
   e164: string;
-  locality: string | null;
+  /** The number's town: Twilio's locality, or its rate center made readable when Twilio leaves the locality out. */
+  town: string | null;
+  /** Where `town` came from: the rate center is the town the number is billed from, so it's close but not exact. */
+  town_from: 'locality' | 'rate_center' | null;
   region: string | null;
+}
+
+/** The short forms used in rate center names (LERG keeps them to 10 capital letters). */
+const RATE_CENTER_WORDS: Record<string, string> = {
+  FT: 'Fort', MT: 'Mount', MTN: 'Mountain', PT: 'Point', ST: 'St', STA: 'Station', SPG: 'Spring', SPGS: 'Springs',
+  HTS: 'Heights', CY: 'City', JCT: 'Junction', LK: 'Lake', VLY: 'Valley', CTR: 'Center', BCH: 'Beach', PK: 'Park',
+  HBR: 'Harbor', GRV: 'Grove', N: 'North', S: 'South', E: 'East', W: 'West', NO: 'North', SO: 'South',
+};
+
+/** A rate center as Twilio sends it ("FT WAYNE", "MISHAWAKA") as a town name ("Fort Wayne", "Mishawaka"). */
+export function townFromRateCenter(rateCenter: string | null | undefined): string | null {
+  const words = (rateCenter ?? '').trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return null;
+  return words
+    .map((w) => {
+      const up = w.toUpperCase();
+      if (RATE_CENTER_WORDS[up]) return RATE_CENTER_WORDS[up];
+      const word = up.charAt(0) + up.slice(1).toLowerCase();
+      return /^Mc[a-z]/.test(word) ? `Mc${word.charAt(2).toUpperCase()}${word.slice(3)}` : word;
+    })
+    .join(' ');
 }
 
 /** The secrets your Twilio setup needs (the Account SID too, to keep it in one place). */
