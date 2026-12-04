@@ -19,6 +19,9 @@ export const PhoneSettings = z.object({
 export type PhoneSettings = z.infer<typeof PhoneSettings>;
 export const DEFAULT_PHONE: PhoneSettings = { twiml_app_sid: null, identity: 'crm', incoming_url: null };
 
+/** How long a callback rings the CRM before Twilio gives up: the "incoming" TwiML Bin's timeout, and the call bar's countdown. */
+export const INCOMING_RING_SECONDS = 25;
+
 /** A number New number replaced keeps ringing the CRM this many days (callbacks), then goes back to Twilio. */
 export const RELEASE_AFTER_DAYS = 14;
 
@@ -103,7 +106,7 @@ export function twimlBins(identity: string): { outgoing: string; incoming: strin
     outgoing:
       '<?xml version="1.0" encoding="UTF-8"?>\n<Response>\n  <Dial callerId="{{CallerId}}" answerOnBridge="true" timeout="30">\n    <Number>{{To}}</Number>\n  </Dial>\n</Response>',
     incoming:
-      `<?xml version="1.0" encoding="UTF-8"?>\n<Response>\n  <Dial answerOnBridge="true" timeout="25">\n    <Client>${identity}</Client>\n  </Dial>\n</Response>`,
+      `<?xml version="1.0" encoding="UTF-8"?>\n<Response>\n  <Dial answerOnBridge="true" timeout="${INCOMING_RING_SECONDS}">\n    <Client>${identity}</Client>\n  </Dial>\n</Response>`,
   };
 }
 

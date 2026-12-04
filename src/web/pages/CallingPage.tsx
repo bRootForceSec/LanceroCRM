@@ -17,7 +17,6 @@ import { CallerLookup, EveryButton, Recent, UNDO_MS, UndoBar, otherNumber } from
 import { bestTimeFirst, bestTimeWords, hourWords, outsideCallingHours, STARTER_BEST_TIME } from '../../shared/bestTime';
 import { LIST_ORDERS, type ListOrder } from '../../shared/listOrder';
 import { sheetBlocks, type SheetBlockId } from '../../shared/sheetLayout';
-import { PhoneBar } from '../components/PhoneBar';
 import { NewNumberDialog } from '../components/NewNumber';
 import { phone } from '../phone';
 
@@ -385,7 +384,8 @@ export function CallingPage() {
         if (!detail) return;
         const leadId = detail.lead.id;
         try {
-          const dialId = await phone.dial(leadId, e164, callerIdRef.current);
+          const name = [detail.lead.first_name, detail.lead.last_name].filter(Boolean).join(' ') || null;
+          const dialId = await phone.dial(leadId, e164, callerIdRef.current, name);
           setAttempt((a) => ({ ...a, to: e164, dialedAt: a.dialedAt ?? Date.now(), dials: a.dialIds.length ? a.dials + 1 : a.dials, dialIds: [...a.dialIds, dialId] }));
         } catch (e: any) {
           toast(`Couldn't call: ${e.message}`, 'error');
@@ -468,6 +468,14 @@ export function CallingPage() {
   const ready = !!detail && detail.lead.id === selected;
   const phoneNow = detail ? detail.state?.active_phone_e164 ?? detail.lead.phone_e164 : null;
   const otherPhone = detail ? otherNumber(detail) : null;
+  // The call bar's Call button (on every page) calls the lead on screen here.
+  const computer = settings?.dial_method === 'computer';
+  const targetId = ready && computer ? detail.lead.id : null;
+  const targetName = detail ? [detail.lead.first_name, detail.lead.last_name].filter(Boolean).join(' ') || null : null;
+  useEffect(() => {
+    phone.setTarget(targetId && phoneNow ? { leadId: targetId, name: targetName, number: phoneNow, call: () => void dial(phoneNow), newNumber: () => setNewNumber(true) } : null);
+  }, [targetId, targetName, phoneNow, dial]);
+  useEffect(() => () => phone.setTarget(null), []);
   /** The "called me back" mark changed: shown at once on the lead and its list row. */
   const calledBack = useCallback((leadId: string, at: string | null) => {
     setDetail((d) => (d && d.lead.id === leadId ? { ...d, called_back_at: at } : d));
@@ -705,7 +713,6 @@ export function CallingPage() {
               <button className="btn small" onClick={backToList}>Back to list</button>
             </div>
           )}
-          {settings?.dial_method === 'computer' && <PhoneBar hangupKey={k('hangup')} muteKey={k('mute')} practiceFrom={phoneNow} onNewNumber={() => setNewNumber(true)} />}
           {newNumber && (
             <NewNumberDialog
               replaces={meta?.numbers.find((n) => n.id === callerIdRef.current) ?? null}

@@ -529,14 +529,30 @@ th button.sort { background: none; border: 0; padding: 0; font: inherit; font-we
 .status-chip.c-red { background: #b3261e; }
 .status-chip.c-purple { background: #5b3fc4; }
 
-/* Calling from the computer: the phone on the Calling screen, and the TwiML to paste in Settings. */
-.phone-bar { border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; margin: 6px 0; background: var(--panel-2); font-variant-numeric: tabular-nums; }
-.phone-bar.live { border-color: var(--good); }
-.phone-bar .row { gap: 8px; align-items: center; flex-wrap: wrap; }
+/* Calling from the computer: the TwiML to paste in Settings. */
 .twiml { display: block; margin-top: 6px; }
 .twiml pre { margin: 4px 0 0; padding: 6px 8px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 4px; overflow-x: auto; font-size: 12px; }
-.incoming-call { position: fixed; top: 52px; left: 50%; transform: translateX(-50%); z-index: 50; display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
-  background: var(--panel); border: 2px solid var(--good); border-radius: 8px; padding: 8px 12px; box-shadow: 0 4px 16px rgba(0,0,0,.2); max-width: calc(100vw - 32px); }
+
+/* The call bar under the tabs: dark when idle, green on a call, red for a moment when one ends. One height in every
+   state, so the page never moves; its panels (keypad, mic and speaker) open over the page below it. */
+.call-bar { position: relative; z-index: 40; flex: none; background: var(--panel); border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; transition: background-color .25s; }
+.call-bar-row { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px; white-space: nowrap; overflow: hidden; }
+.call-bar-row > * { flex: none; }
+.call-bar .grow { flex: 1; }
+.call-bar .what { font-weight: 600; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
+.call-bar .num { color: var(--muted); }
+.call-bar.live, .call-bar.ringing-in { background: color-mix(in srgb, var(--good) 28%, var(--panel)); border-bottom-color: var(--good); }
+.call-bar.ringing-in { animation: call-ring 1.2s ease-in-out infinite; }
+.call-bar.ended, .call-bar.error { background: color-mix(in srgb, var(--bad) 28%, var(--panel)); border-bottom-color: var(--bad); }
+.call-bar.live .num, .call-bar.ringing-in .num, .call-bar.ended .muted, .call-bar.error .muted { color: var(--text); }
+.call-bar .countdown { font-weight: 600; }
+.call-bar .countdown.late { color: var(--bad); }
+.call-bar .call-btn { display: inline-flex; align-items: center; gap: 5px; }
+.call-bar-panel { position: absolute; top: 100%; right: 12px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.25); gap: 10px; align-items: flex-end; }
+.call-bar-panel.keypad { display: grid; grid-template-columns: repeat(3, 44px); gap: 6px; }
+.call-bar-panel.keypad .btn { height: 38px; font-size: 16px; }
+@keyframes call-ring { 50% { background: color-mix(in srgb, var(--good) 45%, var(--panel)); } }
+@media (prefers-reduced-motion: reduce) { .call-bar.ringing-in { animation: none; } }
 
 /* Settings → App: the theme picker. */
 .theme-choices { display: flex; gap: 10px; flex-wrap: wrap; }
@@ -682,8 +698,5 @@ table.grid tr.total-row td { font-weight: 600; border-top: 2px solid var(--borde
 /* Messages and the phone. */
 :root[data-theme='lancero'] .toast { background: #1d1b17; color: var(--text); border: 1px solid var(--gold-soft); box-shadow: 0 10px 30px rgba(0, 0, 0, .5); }
 :root[data-theme='lancero'] .toast.error { background: #3a1a16; border-color: rgba(229, 128, 111, .6); color: #ffe3dd; }
-:root[data-theme='lancero'] .phone-bar { background: #111113; border-color: #2b2924; }
-:root[data-theme='lancero'] .phone-bar.live { border-color: rgba(116, 194, 148, .7); box-shadow: 0 0 0 3px rgba(116, 194, 148, .08); }
 :root[data-theme='lancero'] .lookup-results,
-:root[data-theme='lancero'] .incoming-call { box-shadow: 0 12px 32px rgba(0, 0, 0, .55); }
 :root[data-theme='lancero'] .badge { background: #18181a; }

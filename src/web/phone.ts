@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { api, newKey } from './api';
 import { getStored, setStored } from './storage';
-import type { DialStarted, DialState, PhoneProviderName, PhoneToken } from '../shared/phone';
+import { INCOMING_RING_SECONDS, type DialStarted, type DialState, type PhoneProviderName, type PhoneToken } from '../shared/phone';
 
 // The phone on the Calling screen when you call from the computer (Settings → Calling, dial method "computer"). One
 // for the whole app, so a call carries on while you move to the next lead. Twilio's calling library does the call; until
@@ -18,6 +18,8 @@ export interface LiveCall {
   /** The dial on the server; none for a call that came in. */
   dialId: string | null;
   leadId: string | null;
+  /** The lead's name, when one has the number. */
+  name: string | null;
   direction: 'out' | 'in';
   /** The other end: the lead's number you called, or the number that called you. */
   to: string;
@@ -28,6 +30,18 @@ export interface LiveCall {
   endedAt: number | null;
   muted: boolean;
   error: string | null;
+  /** You pressed Hang up (otherwise the other end did, or it never connected). */
+  byYou: boolean;
+}
+
+/** What the call bar's Call button calls: the lead on the Calling screen, which sets it. */
+export interface CallTarget {
+  leadId: string;
+  name: string | null;
+  number: string;
+  call(): void;
+  /** Your caller ID is burned: buy another (Twilio only). */
+  newNumber?(): void;
 }
 
 export interface AudioDevice {
@@ -42,7 +56,9 @@ export interface PhoneSnapshot {
   /** The call on now, or the last one (until the next dial). */
   call: LiveCall | null;
   /** Someone calling you, not answered yet: their number, and the lead it's from if one has it. */
-  incoming: { from: string; leadId: string | null; name: string | null } | null;
+  incoming: { from: string; leadId: string | null; name: string | null; since: number } | null;
+  /** The lead the Call button calls, while the Calling screen shows one. */
+  target: CallTarget | null;
   inputs: AudioDevice[];
   outputs: AudioDevice[];
   input: string;
@@ -55,6 +71,8 @@ export interface PhoneSnapshot {
 interface Line {
   hangup(): void;
   mute(on: boolean): void;
+  /** Keypad tones, for getting through a phone menu. */
+  digits(d: string): void;
 }
 type LineEvent = { state: Exclude<DialState, 'requested'>; sid?: string | null; error?: string | null };
 
@@ -83,14 +101,14 @@ function fakeBackend(incoming: (r: Ring) => void): Backend {
     provider: 'fake',
     practiceRing(from) {
       let gone: (() => void) | null = null;
-      const t = setTimeout(() => gone?.(), 30_000);
+      const t = setTimeout(() => gone?.(), INCOMING_RING_SECONDS * 1000);
       incoming({
         from,
         accept(on) {
           clearTimeout(t);
           let done = false;
           setTimeout(() => on({ state: 'answered' }), 0);
-          return { hangup: () => { if (!done) { done = true; on({ state: 'ended' }); } }, mute() {} };
+          return { hangup: () => { if (!done) { done = true; on({ state: 'ended' }); } }, mute() {}, digits() {} };
         },
         reject: () => clearTimeout(t),
         onGone: (f) => { gone = f; },
@@ -109,6 +127,7 @@ function fakeBackend(incoming: (r: Ring) => void): Backend {
           on({ state: 'ended' });
         },
         mute() {},
+        digits() {},
       };
     },
     async setInput() {},
@@ -133,7 +152,7 @@ function follow(call: TwilioCall, on: (e: LineEvent) => void) {
     // 31005: Twilio hung up before dialing, and only its own error log says why.
     error: `${e.message ?? 'the call failed'}${e.code === 31005 ? '. Settings → Calling → "Check they work" shows why Twilio hung up.' : ''}`,
   }));
-  return { hangup: () => call.disconnect(), mute: (m: boolean) => call.mute(m) };
+  return { hangup: () => call.disconnect(), mute: (m: boolean) => call.mute(m), digits: (d: string) => call.sendDigits(d) };
 }
 
 async function twilioBackend(token: Extract<PhoneToken, { provider: 'twilio' }>, onError: (m: string) => void, incoming: (r: Ring) => void): Promise<Backend> {
@@ -189,6 +208,7 @@ let snap: PhoneSnapshot = {
   error: null,
   call: null,
   incoming: null,
+  target: null,
   inputs: [],
   outputs: [],
   input: getStored(INPUT_KEY) ?? '',
@@ -213,7 +233,8 @@ let ringing: Ring | null = null;
 function onRing(r: Ring) {
   if (phone.live() || ringing) return r.reject();
   ringing = r;
-  set({ incoming: { from: r.from, leadId: null, name: null } });
+  const since = Date.now();
+  set({ incoming: { from: r.from, leadId: null, name: null, since } });
   r.onGone(() => {
     if (ringing !== r) return;
     ringing = null;
@@ -224,7 +245,7 @@ function onRing(r: Ring) {
   api.get<{ rows: { id: string; first_name: string | null; last_name: string | null }[] }>('/leads', { search: digits })
     .then(({ rows }) => {
       const l = rows[0];
-      if (l && ringing === r) set({ incoming: { from: r.from, leadId: l.id, name: [l.first_name, l.last_name].filter(Boolean).join(' ') || null } });
+      if (l && ringing === r) set({ incoming: { from: r.from, leadId: l.id, name: [l.first_name, l.last_name].filter(Boolean).join(' ') || null, since } });
     })
     .catch((e: Error) => set({ error: `Couldn't look up who's calling: ${e.message}` }));
 }
@@ -255,10 +276,19 @@ async function ready(want?: PhoneProviderName): Promise<Backend> {
   }
 }
 
-/** What the server is told for each change on the call. A failure shows on the phone bar; the call carries on. */
+/** A request that never reached the CRM's server says so, rather than the browser's "Failed to fetch". */
+const unreachable = (e: Error) => (e instanceof TypeError ? "Can't reach the CRM server. Is its window still open?" : e.message);
+
+/** What the server is told for each change on the call. A failure shows on the call bar; the call carries on. */
 function report(dialId: string, e: LineEvent) {
   api.post(`/phone/dials/${dialId}/events`, { state: e.state, at: new Date().toISOString(), provider_call_id: e.sid ?? null, error: e.error ?? null })
-    .catch((err: Error) => set({ error: `Couldn't note the call's ${e.state} time: ${err.message}` }));
+    .catch((err: Error) => set({ error: `Couldn't note the call's ${e.state} time: ${unreachable(err)}` }));
+}
+
+const OFFLINE = 'No internet connection: calls can\'t go through until it\'s back.';
+if (typeof window !== 'undefined') {
+  window.addEventListener('offline', () => set({ error: OFFLINE }));
+  window.addEventListener('online', () => { if (snap.error === OFFLINE) set({ error: null }); });
 }
 
 export const phone = {
@@ -275,12 +305,13 @@ export const phone = {
    * Calls a lead's number. A call still on is hung up first, so Call always calls (redial as often as you like).
    * Returns the dial's id, for the call you save after.
    */
-  async dial(leadId: string, to: string, fromNumberId: string | null): Promise<string> {
+  async dial(leadId: string, to: string, fromNumberId: string | null, name: string | null = null): Promise<string> {
     if (phone.live()) phone.hangup();
-    const started = await api.post<DialStarted>('/phone/dials', { lead_id: leadId, to_e164: to, from_number_id: fromNumberId, idempotency_key: newKey() });
+    const started = await api.post<DialStarted>('/phone/dials', { lead_id: leadId, to_e164: to, from_number_id: fromNumberId, idempotency_key: newKey() })
+      .catch((e: Error) => { throw new Error(unreachable(e)); });
     const b = await ready(started.provider);
     const id = started.dial_id;
-    set({ error: null, call: { dialId: id, leadId, direction: 'out', to, from: started.from_e164, state: 'connecting', startedAt: Date.now(), answeredAt: null, endedAt: null, muted: false, error: null } });
+    set({ error: null, call: { dialId: id, leadId, name, direction: 'out', to, from: started.from_e164, state: 'connecting', startedAt: Date.now(), answeredAt: null, endedAt: null, muted: false, error: null, byYou: false } });
     const on = (e: LineEvent) => {
       if (snap.call?.dialId !== id) return report(id, e);
       if (e.state === 'ringing') setCall({ state: 'ringing' });
@@ -298,8 +329,24 @@ export const phone = {
   },
 
   hangup() {
+    if (phone.live()) setCall({ byYou: true });
     line?.hangup();
     line = null;
+  },
+
+  /** Keypad tones on the call that's on. */
+  digits(d: string) {
+    if (snap.call?.state === 'answered') line?.digits(d);
+  },
+
+  /** The Calling screen says which lead the call bar's Call button calls (null when it shows none). */
+  setTarget(target: CallTarget | null) {
+    set({ target });
+  },
+
+  /** Closes the message on the call bar. */
+  clearError() {
+    set({ error: null });
   },
 
   /** Answers the call ringing in. Returns its lead, if one has the number, to open it. */
@@ -310,7 +357,7 @@ export const phone = {
     ringing = null;
     if (phone.live()) phone.hangup();
     const at = Date.now();
-    set({ incoming: null, error: null, call: { dialId: null, leadId: who.leadId, direction: 'in', to: who.from, from: null, state: 'answered', startedAt: at, answeredAt: at, endedAt: null, muted: false, error: null } });
+    set({ incoming: null, error: null, call: { dialId: null, leadId: who.leadId, name: who.name, direction: 'in', to: who.from, from: null, state: 'answered', startedAt: at, answeredAt: at, endedAt: null, muted: false, error: null, byYou: false } });
     line = r.accept((e) => {
       if (snap.call?.direction !== 'in' || snap.call.startedAt !== at) return;
       if ((e.state === 'ended' || e.state === 'failed') && snap.call?.state === 'answered') setCall({ state: e.state, endedAt: Date.now(), error: e.error ?? null });

@@ -11,7 +11,7 @@ import { SettingsPage } from './pages/SettingsPage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
 import { UpdateBar } from './components/UpdateBar';
 import { CallbackAlerts } from './components/CallbackAlerts';
-import { IncomingCall } from './components/PhoneBar';
+import { CallBar } from './components/CallBar';
 import { buildKeyMap, type CallingSettingsResponse, type KeyMap } from './shortcuts';
 import { getStored, getStoredJson, setStored, setStoredJson } from './storage';
 import { todayRange, ymd } from './when';
@@ -145,6 +145,7 @@ export function App() {
           </nav>
           <TodayStats />
         </div>
+        <CallBar />
         <UpdateBar />
         {!!meta?.products_need_rules && page !== 'settings' && (
           <div className="update-bar" role="note">
@@ -164,7 +165,6 @@ export function App() {
           {page === 'settings' && <SettingsPage />}
         </div>
         <CallbackAlerts />
-        <IncomingCall />
         {toastMsg && (
           <div className={`toast ${toastMsg.kind === 'error' ? 'error' : ''}`} role="status">
             {toastMsg.msg}

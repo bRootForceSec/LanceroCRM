@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 // Calling from the computer, before Twilio is set up: the practice phone rings, "answers", hangs up on H, and the
-// call saved after it carries its ring and talk time.
+// call saved after it carries its ring and talk time. The call bar under the tabs shows all of it.
 
 const PORT = 5197;
 let server: ChildProcess;
@@ -68,20 +68,32 @@ test('call from the computer with the practice phone, redial, hang up, save', as
   await page.locator('.topbar nav').getByRole('button', { name: 'Calling', exact: true }).click();
   const bar = page.getByRole('region', { name: 'Phone' });
   await expect(bar).toContainText('Practice phone');
+  await expect(bar).toHaveClass(/idle/);
   await expect(page.locator('.phone-big')).toBeVisible();
+  const first = (await page.locator('.lead-name').innerText()).trim();
+  await expect(bar.getByRole('button', { name: `Call ${first}` })).toBeVisible();
+  await page.screenshot({ path: 'test-results/call-bar-idle.png' });
 
-  // First dial: rings, and you hang up before anyone answers.
+  // First dial: rings, and you hang up before anyone answers. The bar goes red with why, then dark again.
   await page.keyboard.press('c');
-  await expect(bar).toContainText('Ringing');
+  await expect(bar).toContainText('ringing');
+  await expect(bar).toHaveClass(/live/);
+  await expect(bar).toContainText(first);
   await page.keyboard.press('h');
-  await expect(bar).toContainText('no answer');
-  // Redial right away: it answers, you talk, hang up.
-  await page.keyboard.press('c');
-  await expect(bar).toContainText('Talking with', { timeout: 10_000 });
+  await expect(bar).toContainText('Hung up · rang');
+  await expect(bar).toHaveClass(/ended/);
+  await expect(bar).toHaveClass(/idle/, { timeout: 5000 });
+  // Redial (the bar's Call button): it answers, you talk, hang up.
+  await bar.getByRole('button', { name: `Call ${first}` }).click();
+  await expect(bar).toContainText('On a call:', { timeout: 10_000 });
   await expect(page.locator('.dial-counter')).toContainText('2 dials');
-  await page.screenshot({ path: 'test-results/phone-calling.png', fullPage: true });
+  await bar.getByRole('button', { name: 'Keypad' }).click();
+  await expect(page.getByLabel('Keypad').getByRole('button', { name: '5' })).toBeVisible();
+  await page.screenshot({ path: 'test-results/call-bar-on-call.png' });
   await page.keyboard.press('h');
-  await expect(bar).toContainText('talked');
+  await expect(bar).toContainText('You hung up · talked');
+  await expect(page.getByLabel('Keypad')).toHaveCount(0);
+  await page.screenshot({ path: 'test-results/call-bar-ended.png' });
 
   // No answer saves at once, with both dials.
   await page.keyboard.press('1');
@@ -95,16 +107,21 @@ test('call from the computer with the practice phone, redial, hang up, save', as
 
   // A callback: the practice phone rings as if the lead on screen called. Answer opens their lead.
   const caller = (await page.locator('.lead-name').innerText()).trim();
+  await expect(bar).toHaveClass(/idle/, { timeout: 5000 });
   await bar.getByRole('button', { name: 'Practice a callback' }).click();
-  const ring = page.getByRole('alertdialog', { name: 'Incoming call' });
-  await expect(ring).toContainText(`${caller} is calling`);
-  await page.screenshot({ path: 'test-results/phone-incoming.png', fullPage: true });
-  await ring.getByRole('button', { name: 'Answer' }).click();
-  await expect(ring).toHaveCount(0);
-  await expect(bar).toContainText('(they called)');
+  await expect(bar).toHaveClass(/ringing-in/);
+  await expect(bar).toContainText('Calling you:');
+  await expect(bar).toContainText(caller);
+  await expect(bar.getByRole('timer')).toHaveText(/Answer within (2[0-5]|1\d)s/);
+  await page.screenshot({ path: 'test-results/call-bar-incoming.png' });
+  // It covers nothing: what's under it can still be used while it rings.
+  await page.getByPlaceholder(/Incoming call\? Type their number/).click();
+  await page.keyboard.press('Escape');
+  await bar.getByRole('button', { name: 'Answer' }).click();
+  await expect(bar).toContainText('They called:');
   await expect(page.locator('.lead-name')).toHaveText(caller);
   await page.keyboard.press('h');
-  await expect(bar).toContainText('Ended · they called');
+  await expect(bar).toContainText('You hung up · talked');
 
   // Someone calls from a number no lead has: look it up, Enter starts a blank lead, and you call it from there.
   await page.keyboard.press('l');
@@ -116,7 +133,7 @@ test('call from the computer with the practice phone, redial, hang up, save', as
   await page.keyboard.press('c');
   await expect(bar).toContainText('(317) 555-0177');
   await page.keyboard.press('h');
-  await expect(bar).toContainText('Ended');
+  await expect(bar).toContainText('ung up');
   await page.keyboard.press('1');
   await expect(page.locator('.undo-bar')).toContainText('Saved for this lead: No answer');
   const blank = (await (await page.request.get(`http://127.0.0.1:${PORT}/api/calls`)).json()).find((c: { phone_e164?: string; to_e164?: string }) => (c.to_e164 ?? c.phone_e164) === '+13175550177');
