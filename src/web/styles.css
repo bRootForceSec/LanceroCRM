@@ -551,6 +551,11 @@ th button.sort { background: none; border: 0; padding: 0; font: inherit; font-we
 .call-bar-panel { position: absolute; top: 100%; right: 12px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.25); gap: 10px; align-items: flex-end; }
 .call-bar-panel.keypad { display: grid; grid-template-columns: repeat(3, 44px); gap: 6px; }
 .call-bar-panel.keypad .btn { height: 38px; font-size: 16px; }
+.call-bar-panel.three-way { width: min(420px, calc(100vw - 24px)); display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.call-bar-panel.three-way ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.call-bar-panel.three-way li { display: flex; align-items: center; gap: 8px; }
+.call-bar-panel.three-way li .muted { flex: 1; }
+.call-bar .warn { overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 0; }
 @keyframes call-ring { 50% { background: color-mix(in srgb, var(--good) 45%, var(--panel)); } }
 @media (prefers-reduced-motion: reduce) { .call-bar.ringing-in { animation: none; } }
 

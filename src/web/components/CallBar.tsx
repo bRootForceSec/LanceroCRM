@@ -3,11 +3,12 @@ import { fmtPhone } from '../api';
 import { useApp } from '../App';
 import { keyLabel } from '../shortcuts';
 import { phone, usePhone, type LiveCall, type PhoneSnapshot } from '../phone';
-import { INCOMING_RING_SECONDS } from '../../shared/phone';
+import { INCOMING_RING_SECONDS, legDone, type LegStatus, type RoomStatus } from '../../shared/phone';
 
 // The call bar: one thin bar under the tabs, on every page, with everything about calling from the computer. Dark
 // while nothing is happening (the Call button for the lead on the Calling screen, mic and speaker), green while a call
-// rings out, rings in or is on (who, their number, the time, Mute, Keypad, Hang up; Answer and Decline with a countdown
+// rings out, rings in or is on (who, their number, the time, Mute, Keypad, Hang up, and with 3-way calls on, Hold and
+// Add a caller; Answer and Decline with a countdown
 // for a callback), and red for a moment when a call ends, saying why. It's always the same height, so the page under
 // it never moves when a call comes in.
 
@@ -25,8 +26,16 @@ export function endedWords(c: LiveCall): string {
   const end = c.endedAt ?? Date.now();
   if (c.state === 'failed') return `Didn't go through: ${c.error ?? 'the call failed'}`;
   if (c.answeredAt) return `${c.byYou ? 'You hung up' : c.direction === 'in' ? 'Call ended' : 'They hung up'} · talked ${clock(end - c.answeredAt)}`;
-  return `${c.byYou ? 'Hung up' : 'No answer'} · rang ${clock(end - c.startedAt)}`;
+  const rang = clock(end - c.startedAt);
+  if (c.byYou) return `Hung up · rang ${rang}`;
+  if (c.cause === 'busy') return `Busy · rang ${rang}`;
+  if (c.cause === 'failed') return "Didn't go through: Twilio couldn't reach that number";
+  return `No answer · rang ${rang}`;
 }
+
+/** Someone in a 3-way call, in words. */
+const legWords = (s: LegStatus, hold: boolean) =>
+  hold && s === 'in-progress' ? 'on hold' : s === 'in-progress' ? 'on the call' : s === 'ringing' ? 'ringing' : s === 'queued' || s === 'initiated' ? 'calling' : s === 'busy' ? 'busy' : s === 'no-answer' ? 'no answer' : s === 'failed' ? "didn't go through" : 'hung up';
 
 type Look = 'idle' | 'live' | 'ringing-in' | 'ended' | 'error';
 
@@ -49,10 +58,10 @@ function Who({ name, number, leadId }: { name: string | null; number: string; le
 }
 
 export function CallBar() {
-  const { calling, openLead, keys } = useApp();
+  const { calling, openLead, keys, toast } = useApp();
   const p = usePhone();
   const [now, setNow] = useState(Date.now());
-  const [panel, setPanel] = useState<'none' | 'audio' | 'keypad'>('none');
+  const [panel, setPanel] = useState<'none' | 'audio' | 'keypad' | 'three'>('none');
   const computer = calling?.settings.dial_method === 'computer';
   const look = lookOf(p, now);
   const ticking = look !== 'idle' && look !== 'error';
@@ -63,8 +72,8 @@ export function CallBar() {
     const t = setInterval(() => setNow(Date.now()), 250);
     return () => clearInterval(t);
   }, [ticking, p.call?.endedAt]);
-  // The keypad goes with the call.
-  useEffect(() => { if (look !== 'live' && panel === 'keypad') setPanel('none'); }, [look, panel]);
+  // The keypad and 3-way panel go with the call.
+  useEffect(() => { if (look !== 'live' && (panel === 'keypad' || panel === 'three')) setPanel('none'); }, [look, panel]);
   if (!computer) return null;
 
   const k = (a: 'hangup' | 'mute') => keyLabel(keys.actions[a]?.[0] ?? '');
@@ -74,6 +83,7 @@ export function CallBar() {
     if (leadId) openLead(leadId);
   };
   const t = p.target;
+  const act = (f: () => Promise<void>) => f().catch((e: Error) => toast(e.message, 'error'));
 
   let body: React.ReactNode;
   if (look === 'ringing-in' && p.incoming) {
@@ -91,13 +101,25 @@ export function CallBar() {
     );
   } else if (look === 'live' && c) {
     const timer = c.state === 'answered' ? clock(now - (c.answeredAt ?? now)) : `${c.state === 'connecting' ? 'calling' : 'ringing'} ${clock(now - c.startedAt)}`;
+    const lead = c.room?.lead;
+    const more = c.room?.others.filter((o) => !legDone(o.status)).length ?? 0;
+    const threeWay = c.state === 'answered' && phone.threeWay();
     body = (
       <>
         <span className="what">{c.direction === 'in' ? 'They called:' : c.state === 'answered' ? 'On a call:' : 'Calling:'}</span>
         <Who name={c.name} number={c.to} leadId={c.leadId} />
         <span className="num">{timer}</span>
         {c.muted && <span className="badge">Muted</span>}
+        {lead?.hold && <span className="badge">Lead on hold</span>}
+        {more > 0 && <span className="badge">3-way · {more} more</span>}
+        {p.error && <span className="warn" title={p.error}>⚠ {p.error}</span>}
         <span className="grow" />
+        {threeWay && lead && (
+          <button className="btn small" onClick={() => void act(() => phone.hold(lead.sid, !lead.hold))} aria-pressed={lead.hold}>{lead.hold ? 'Take the lead off hold' : 'Hold the lead'}</button>
+        )}
+        {threeWay && (
+          <button className="btn small" onClick={() => setPanel(panel === 'three' ? 'none' : 'three')} aria-expanded={panel === 'three'}>Add a caller</button>
+        )}
         {c.state === 'answered' && (
           <>
             <button className="btn small" onClick={() => phone.toggleMute()} aria-pressed={c.muted}>{c.muted ? 'Unmute' : 'Mute'} <kbd>{k('mute')}</kbd></button>
@@ -152,10 +174,41 @@ export function CallBar() {
         )}
       </div>
       {panel === 'audio' && <AudioPanel p={p} />}
+      {panel === 'three' && c?.room && <ThreeWayPanel room={c.room} act={act} />}
       {panel === 'keypad' && (
         <div className="call-bar-panel keypad" aria-label="Keypad">
           {KEYPAD.map((d) => <button key={d} className="btn" onClick={() => phone.digits(d)}>{d}</button>)}
         </div>
+      )}
+    </div>
+  );
+}
+
+/** 3-way: call someone in, and who's on: hold or take off hold, hang up on them. */
+function ThreeWayPanel({ room, act }: { room: RoomStatus; act: (f: () => Promise<void>) => void }) {
+  const [number, setNumber] = useState('');
+  const add = () => act(async () => { await phone.addCaller(number); setNumber(''); });
+  return (
+    <div className="call-bar-panel three-way" aria-label="3-way call">
+      <form className="row" onSubmit={(e) => { e.preventDefault(); add(); }}>
+        <input aria-label="Number to add" placeholder="(317) 555-0100" value={number} autoFocus onChange={(e) => setNumber(e.target.value)} />
+        <button className="btn primary small" type="submit" disabled={!number.trim()}>Call them in</button>
+      </form>
+      <span className="help">They're called from the same caller ID and join you and the lead. Hold the lead first to talk to them alone.</span>
+      {room.others.length > 0 && (
+        <ul>
+          {room.others.map((o) => (
+            <li key={o.sid}>
+              <span className="num">{fmtPhone(o.to) || o.to}</span> <span className="muted">{legWords(o.status, o.hold)}</span>
+              {!legDone(o.status) && (
+                <>
+                  {o.status === 'in-progress' && <button className="btn small" onClick={() => act(() => phone.hold(o.sid, !o.hold))}>{o.hold ? 'Take off hold' : 'Hold'}</button>}
+                  <button className="btn danger small" onClick={() => act(() => phone.drop(o.sid))}>Hang up on them</button>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );

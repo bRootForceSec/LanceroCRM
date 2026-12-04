@@ -15,15 +15,31 @@ export const PhoneSettings = z.object({
   identity: z.string().trim().regex(/^[\w-]{1,60}$/, 'use letters, digits, - and _ only').default('crm'),
   /** The "incoming" TwiML Bin's URL: a number bought with New number sends its calls there, so callbacks ring here. */
   incoming_url: z.string().trim().regex(/^https:\/\/[^\s]{8,300}$/, 'paste the TwiML Bin URL (it starts with https://)').nullable().default(null),
+  /**
+   * 3-way calls: each outgoing call is a private Twilio conference room you join, and the CRM calls the lead (and anyone
+   * you add) into it. Needs the "outgoing (3-way)" Bin as your TwiML App's Request URL.
+   */
+  three_way: z.boolean().default(false),
 });
 export type PhoneSettings = z.infer<typeof PhoneSettings>;
-export const DEFAULT_PHONE: PhoneSettings = { twiml_app_sid: null, identity: 'crm', incoming_url: null };
+export const DEFAULT_PHONE: PhoneSettings = { twiml_app_sid: null, identity: 'crm', incoming_url: null, three_way: false };
 
 /** How long a callback rings the CRM before Twilio gives up: the "incoming" TwiML Bin's timeout, and the call bar's countdown. */
 export const INCOMING_RING_SECONDS = 25;
 
 /** A number New number replaced keeps ringing the CRM this many days (callbacks), then goes back to Twilio. */
 export const RELEASE_AFTER_DAYS = 14;
+
+/** A call in a 3-way room, as Twilio says it stands (its call status). */
+export type LegStatus = 'queued' | 'initiated' | 'ringing' | 'in-progress' | 'completed' | 'busy' | 'no-answer' | 'failed' | 'canceled';
+/** Twilio is done with the call. */
+export const legDone = (s: LegStatus) => ['completed', 'busy', 'no-answer', 'failed', 'canceled'].includes(s);
+
+/** A 3-way room: the lead's call, and the people you added. */
+export interface RoomStatus {
+  lead: { sid: string; status: LegStatus; hold: boolean } | null;
+  others: { sid: string; to: string; status: LegStatus; hold: boolean }[];
+}
 
 /** A number Twilio has free, for New number. */
 export interface AvailableNumber {
@@ -75,13 +91,13 @@ export interface PhoneStatus {
   /** What's still missing before calls go through Twilio, in words. Empty when ready. */
   missing: string[];
   /** The TwiML for the two TwiML Bins you make in Twilio, ready to paste. */
-  twiml: { outgoing: string; incoming: string };
+  twiml: TwimlBins;
 }
 
 /** The sign-in for the browser's phone. A Twilio token lasts an hour; the fake phone needs none. */
 export type PhoneToken =
-  | { provider: 'twilio'; token: string; identity: string; expires_at: string }
-  | { provider: 'fake'; identity: string };
+  | { provider: 'twilio'; token: string; identity: string; expires_at: string; three_way: boolean }
+  | { provider: 'fake'; identity: string; three_way: boolean };
 
 /** How a dial stands, as the browser tells it and Twilio's record confirms it. */
 export const DIAL_STATES = ['requested', 'ringing', 'answered', 'ended', 'failed'] as const;
@@ -95,14 +111,27 @@ export interface DialStarted {
   from_e164: string | null;
   /** The same key sent twice gives back the dial already made. */
   duplicate: boolean;
+  /** 3-way calls are on: the call is a room the lead is called into (PhoneSettings.three_way). */
+  three_way?: boolean;
+}
+
+export interface TwimlBins {
+  outgoing: string;
+  /** With 3-way calls on, this one in place of `outgoing`. */
+  outgoing_3way: string;
+  incoming: string;
 }
 
 /**
  * The TwiML Bins to paste in Twilio. The outgoing one dials the lead from your caller ID, waiting to connect your
- * headset until they answer (answerOnBridge), so ring time is ring time. The incoming one rings the CRM.
+ * headset until they answer (answerOnBridge), so ring time is ring time. With 3-way calls on, the outgoing one instead
+ * puts you in a private conference room named for the dial (quiet while you wait, gone when you leave), and the CRM
+ * calls the lead into it. The incoming one rings the CRM.
  */
-export function twimlBins(identity: string): { outgoing: string; incoming: string } {
+export function twimlBins(identity: string): TwimlBins {
   return {
+    outgoing_3way:
+      '<?xml version="1.0" encoding="UTF-8"?>\n<Response>\n  <Dial>\n    <Conference beep="false" waitUrl="" startConferenceOnEnter="true" endConferenceOnExit="true">{{DialId}}</Conference>\n  </Dial>\n</Response>',
     outgoing:
       '<?xml version="1.0" encoding="UTF-8"?>\n<Response>\n  <Dial callerId="{{CallerId}}" answerOnBridge="true" timeout="30">\n    <Number>{{To}}</Number>\n  </Dial>\n</Response>',
     incoming:

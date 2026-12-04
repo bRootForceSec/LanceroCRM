@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { DomainError } from '../core/errors.js';
 import type { Fetch } from './googleCalendar.js';
-import { townFromRateCenter, type AvailableNumber, type PhoneCheck, type TwilioAlert } from '../../shared/phone.js';
+import { townFromRateCenter, type AvailableNumber, type LegStatus, type PhoneCheck, type TwilioAlert } from '../../shared/phone.js';
 
 // Twilio, for calling from the computer (domain/phone.ts). Two things only, both with Node's own crypto and fetch:
 // the short-lived token the browser's calling library signs in with, and reading Twilio's record of a call after it
@@ -57,6 +57,8 @@ export interface CallRecord {
 interface TwilioCall {
   sid: string;
   status: string;
+  /** outbound-api: a call the CRM asked Twilio to make (the lead's call into a 3-way room). */
+  direction?: string;
   start_time: string | null;
   end_time: string | null;
   duration: string | null;
@@ -249,7 +251,49 @@ export class TwilioApi {
       if (e instanceof DomainError && e.status === 404) return null;
       throw e;
     }
+    // The lead's call into a 3-way room has no parent: it is its own leg to the lead.
+    if (parent.direction === 'outbound-api') return readCallRecord(parent, [parent]);
     const kids = await this.get<{ calls: TwilioCall[] }>(`/Calls.json?ParentCallSid=${callSid}&PageSize=20`);
     return readCallRecord(parent, kids.calls ?? []);
+  }
+
+  // ---------- 3-way calls: a conference room per dial, named for the dial ----------
+
+  /** Calls a number into the room (made if it isn't there yet), from your caller ID, letting you hear it ring. */
+  async addParticipant(room: string, from: string, to: string, label: string): Promise<string> {
+    const r = await this.send<{ call_sid: string }>('POST', `${API}/Accounts/${this.creds.account_sid}/Conferences/${encodeURIComponent(room)}/Participants.json`, {
+      From: from, To: to, Label: label, EarlyMedia: 'true', Beep: 'false', StartConferenceOnEnter: 'true', EndConferenceOnExit: 'false', Timeout: '30',
+    });
+    return r.call_sid;
+  }
+
+  /** Where a call stands. */
+  async callStatus(callSid: string): Promise<LegStatus> {
+    return (await this.get<{ status: LegStatus }>(`/Calls/${callSid}.json`)).status;
+  }
+
+  /** Whether a call has dialed anyone itself: the browser's call did, so the TwiML App still has the 1-to-1 Bin. */
+  async hasChildCalls(callSid: string): Promise<boolean> {
+    return !!(await this.get<{ calls?: unknown[] }>(`/Calls.json?ParentCallSid=${callSid}&PageSize=1`)).calls?.length;
+  }
+
+  /** The room's id (CF…) while it's going, or null. */
+  async roomSid(room: string): Promise<string | null> {
+    const r = await this.get<{ conferences?: { sid: string }[] }>(`/Conferences.json?FriendlyName=${encodeURIComponent(room)}&Status=in-progress&PageSize=1`);
+    return r.conferences?.[0]?.sid ?? null;
+  }
+
+  /** Puts someone in the room on hold (they hear music) or back. */
+  async hold(roomSid: string, callSid: string, on: boolean): Promise<void> {
+    await this.send('POST', `${API}/Accounts/${this.creds.account_sid}/Conferences/${roomSid}/Participants/${callSid}.json`, { Hold: on ? 'true' : 'false' });
+  }
+
+  /** Hangs up a call: one still ringing is cancelled, one that's on is ended. Already over counts as done. */
+  async endCall(callSid: string, ringing: boolean): Promise<void> {
+    try {
+      await this.send('POST', `${API}/Accounts/${this.creds.account_sid}/Calls/${callSid}.json`, { Status: ringing ? 'canceled' : 'completed' });
+    } catch (e) {
+      if (!(e instanceof DomainError && (e.status === 404 || /not in-progress|not queued|cannot redirect/i.test(e.message)))) throw e;
+    }
   }
 }

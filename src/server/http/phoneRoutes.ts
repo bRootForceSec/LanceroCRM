@@ -27,6 +27,14 @@ export function registerPhoneRoutes(app: FastifyInstance, deps: { db: DB; phone:
   app.post('/api/phone/dials', async (req) => phone.startDial(req.body));
   app.post('/api/phone/dials/:id/events', async (req) => phone.dialEvent(idParam.parse(req.params).id, req.body));
 
+  // 3-way calls: the room for a dial (calling the lead into it, who's in it, adding someone, hold, dropping, hanging up).
+  app.post('/api/phone/dials/:id/lead', async (req) => phone.callLead(idParam.parse(req.params).id, req.body));
+  app.get('/api/phone/dials/:id/room', async (req) => phone.room(idParam.parse(req.params).id));
+  app.post('/api/phone/dials/:id/room/add', async (req) => phone.addCaller(idParam.parse(req.params).id, req.body));
+  app.post('/api/phone/dials/:id/room/hold', async (req) => phone.hold(idParam.parse(req.params).id, req.body));
+  app.post('/api/phone/dials/:id/room/drop', async (req) => phone.drop(idParam.parse(req.params).id, req.body));
+  app.post('/api/phone/dials/:id/room/end', async (req) => phone.endRoom(idParam.parse(req.params).id));
+
   // New number: what Twilio has in an area code, and buying the one you picked.
   app.get('/api/phone/numbers/available', async (req) => {
     const q = z.object({ area_code: z.string().regex(/^\d{3}$/, 'type a 3-digit area code') }).parse(req.query);
