@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { tempDb, sampleCsv } from '../helpers.js';
 import { parseSpreadsheet } from '../../src/server/domain/spreadsheet.js';
@@ -50,6 +50,13 @@ beforeEach(async () => {
 });
 
 describe('analytics', () => {
+  // The calls are minutes apart and all on one day: at 2 PM, so a run just after midnight doesn't split them across two.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(new Date().setHours(14, 0, 0, 0)));
+  });
+  afterEach(() => vi.useRealTimers());
+
   it('converts by lead type for the dates, with show and close rate and how far ahead appointments were booked', () => {
     log('Amy', 'no_answer', { dial_count: 3, occurred_at: ago(90) });
     // Amy: Onspot, sold on the call.
