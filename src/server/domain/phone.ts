@@ -10,7 +10,8 @@ import { TwilioApi, voiceToken, type CallRecord, type TwilioCreds } from './twil
 import { addBoughtNumber, markReleased, numbersToRelease } from './numbers.js';
 import {
   DEFAULT_PHONE, PhoneSettings, TWILIO_SECRETS, TwilioKeys, twimlBins,
-  type AvailableNumber, type DialStarted, type DialState, type PhoneProviderName, type PhoneStatus, type PhoneToken,
+  legDone, type AvailableNumber, type DialStarted, type DialState, type LegStatus, type PhoneProviderName, type PhoneStatus, type PhoneToken,
+  type RoomStatus,
 } from '../../shared/phone.js';
 
 // Calling from the computer (shared/phone.ts). The browser places the call; this keeps a row per dial (phone_dial),
@@ -237,6 +238,13 @@ export function phoneDiagnostics(db: DB, now = nowIso()) {
   }));
 }
 
+/** A 3-way room going now: its id once looked up, the lead's call, and who you added. */
+interface Room {
+  sid: string | null;
+  lead: { sid: string; hold: boolean } | null;
+  others: { sid: string; to: string; hold: boolean }[];
+}
+
 /**
  * The phone, one per server: which provider places calls, your keys and settings, the browser's token, and looking
  * up Twilio's record of calls after they end (soon after each one, and every few minutes for any still missing).
@@ -247,6 +255,8 @@ export class Phone {
   private busy = false;
   /** The numbers Twilio lets you call from, as last read (looked up again after a few minutes, or on a miss). */
   private callerIdsRead: { at: number; ids: Set<string> } | null = null;
+  /** 3-way rooms going now, by dial: the lead's call and who you added. Only while the call is on. */
+  private rooms = new Map<string, Room>();
 
   constructor(
     private db: DB,
@@ -313,8 +323,8 @@ export class Phone {
     }
     const s = loadPhoneSettings(this.db);
     const c = this.creds();
-    if (!c || !s.twiml_app_sid) return { provider: 'fake', identity: s.identity };
-    return { provider: 'twilio', identity: s.identity, ...voiceToken(c, s.twiml_app_sid, s.identity, Date.parse(now)) };
+    if (!c || !s.twiml_app_sid) return { provider: 'fake', identity: s.identity, three_way: s.three_way };
+    return { provider: 'twilio', identity: s.identity, three_way: s.three_way, ...voiceToken(c, s.twiml_app_sid, s.identity, Date.parse(now)) };
   }
 
   /**
@@ -334,7 +344,107 @@ export class Phone {
         );
       }
     }
-    return startDial(this.db, provider, d);
+    return { ...startDial(this.db, provider, d), three_way: loadPhoneSettings(this.db).three_way };
+  }
+
+  // ---------- 3-way calls ----------
+  // With `three_way` on, the outgoing Bin puts the browser in a conference room named for the dial. Once it's in, the
+  // browser asks for the lead to be called into the room (`callLead`), then checks on the room every second (`room`).
+  // Everything is the CRM calling Twilio's REST API; nothing comes in.
+
+  private dialFor(dialId: string): DialRow {
+    const d = getDial(this.db, dialId);
+    if (!d) throw new DomainError('dial not found', 404);
+    if (d.provider !== 'twilio') throw new DomainError('3-way calls need Twilio set up (Settings → Calling)');
+    if (!d.from_e164) throw new DomainError('this dial has no caller ID to call from');
+    return d;
+  }
+
+  private roomFor(dialId: string): Room {
+    const r = this.rooms.get(dialId);
+    if (!r) throw new DomainError('that call has ended', 409);
+    return r;
+  }
+
+  /**
+   * The browser is in the room: call the lead into it. If the browser's own call already dialed the lead, the TwiML
+   * App still has the 1-to-1 Bin: then this calls nobody (no second call to the lead) and says so.
+   */
+  async callLead(dialId: string, input: unknown): Promise<{ lead_sid: string | null; problem: string | null }> {
+    const { browser_sid } = z.object({ browser_sid: z.string().regex(/^CA[0-9a-f]{32}$/i) }).parse(input);
+    const d = this.dialFor(dialId);
+    const existing = this.rooms.get(dialId);
+    if (existing?.lead) return { lead_sid: existing.lead.sid, problem: null };
+    const api = this.api();
+    if (await api.hasChildCalls(browser_sid)) {
+      return { lead_sid: null, problem: '3-way calls are on, but your TwiML App still has the 1-to-1 outgoing Bin, so Add a caller and Hold won\'t work on this call. Paste the "Outgoing (3-way)" Bin in Twilio (Settings → Calling).' };
+    }
+    const sid = await api.addParticipant(dialId, d.from_e164!, d.to_e164, 'lead');
+    this.rooms.set(dialId, { sid: null, lead: { sid, hold: false }, others: [] });
+    this.db.prepare('UPDATE phone_dial SET provider_call_id = ? WHERE id = ?').run(sid, dialId);
+    return { lead_sid: sid, problem: null };
+  }
+
+  /** Where everyone in the room stands, from Twilio. */
+  async room(dialId: string): Promise<RoomStatus> {
+    const r = this.roomFor(dialId);
+    const api = this.api();
+    const status = (sid: string) => api.callStatus(sid).catch((): LegStatus => 'failed');
+    const [lead, ...others] = await Promise.all([r.lead ? status(r.lead.sid) : null, ...r.others.map((o) => status(o.sid))]);
+    return {
+      lead: r.lead ? { sid: r.lead.sid, status: lead!, hold: r.lead.hold } : null,
+      others: r.others.map((o, i) => ({ sid: o.sid, to: o.to, status: others[i]!, hold: o.hold })),
+    };
+  }
+
+  /** Calls someone else into the room, from the same caller ID. */
+  async addCaller(dialId: string, input: unknown): Promise<RoomStatus> {
+    const { to } = z.object({ to: z.string().regex(/^\+\d{8,15}$/, 'type the number to add') }).parse(input);
+    const d = this.dialFor(dialId);
+    const r = this.roomFor(dialId);
+    if (r.others.length >= 5) throw new DomainError('5 people is the most you can add to one call');
+    const sid = await this.api().addParticipant(dialId, d.from_e164!, to, `added ${r.others.length + 1}`);
+    r.others.push({ sid, to, hold: false });
+    return this.room(dialId);
+  }
+
+  /** Puts the lead (or someone you added) on hold, or back. */
+  async hold(dialId: string, input: unknown): Promise<RoomStatus> {
+    const { sid, hold } = z.object({ sid: z.string().regex(/^CA[0-9a-f]{32}$/i), hold: z.boolean() }).parse(input);
+    const r = this.roomFor(dialId);
+    const who = r.lead?.sid === sid ? r.lead : r.others.find((o) => o.sid === sid);
+    if (!who) throw new DomainError("that call isn't in this room");
+    const api = this.api();
+    r.sid ??= await api.roomSid(dialId);
+    if (!r.sid) throw new DomainError('that call has ended', 409);
+    await api.hold(r.sid, sid, hold);
+    who.hold = hold;
+    return this.room(dialId);
+  }
+
+  /** Hangs up on someone you added (the lead stays). */
+  async drop(dialId: string, input: unknown): Promise<RoomStatus> {
+    const { sid } = z.object({ sid: z.string().regex(/^CA[0-9a-f]{32}$/i) }).parse(input);
+    const r = this.roomFor(dialId);
+    if (!r.others.some((o) => o.sid === sid)) throw new DomainError("that call isn't one you added");
+    const api = this.api();
+    const st = await api.callStatus(sid).catch((): LegStatus => 'completed');
+    if (!legDone(st)) await api.endCall(sid, st !== 'in-progress');
+    return this.room(dialId);
+  }
+
+  /** You hung up: everyone still in the room, or still being called into it, is hung up too. */
+  async endRoom(dialId: string): Promise<{ ok: true }> {
+    const r = this.rooms.get(dialId);
+    this.rooms.delete(dialId);
+    if (!r) return { ok: true };
+    const api = this.api();
+    const sids = [...(r.lead ? [r.lead.sid] : []), ...r.others.map((o) => o.sid)];
+    await Promise.all(sids.map(async (sid) => {
+      const st = await api.callStatus(sid).catch((): LegStatus => 'completed');
+      if (!legDone(st)) await api.endCall(sid, st !== 'in-progress').catch((e: Error) => this.warn(`twilio hang up ${sid}: ${e.message}`));
+    }));
+    return { ok: true };
   }
 
   private async canCallFrom(c: TwilioCreds, e164: string, now: number): Promise<boolean> {

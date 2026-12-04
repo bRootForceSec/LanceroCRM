@@ -49,6 +49,10 @@ export function PhoneCard() {
     const r = await run(() => api.put<PhoneStatus>('/phone/settings', { incoming_url: incoming.trim() || null }), 'Incoming Bin URL saved');
     if (r) setV(r);
   };
+  const saveThreeWay = async (on: boolean) => {
+    const r = await run(() => api.put<PhoneStatus>('/phone/settings', { three_way: on }), on ? '3-way calls on. Paste the "Outgoing (3-way)" Bin in Twilio now.' : '3-way calls off. Paste the "Outgoing" Bin back in Twilio.');
+    if (r) setV(r);
+  };
   const check = async () => {
     setChecked(null);
     const r = await run(() => api.post<PhoneCheck>('/phone/check', {}));
@@ -111,15 +115,28 @@ export function PhoneCard() {
           <span className="help">The "incoming" Bin's URL. Numbers you buy with New number send their calls there, so callbacks ring here.</span>
         </span>
 
+        <label>3-way calls</label>
+        <span>
+          <label className="choice-inline">
+            <input type="checkbox" checked={v.settings.three_way} disabled={busy} onChange={(e) => void saveThreeWay(e.target.checked)} /> Add a caller and Hold on calls
+          </label>
+          <span className="help">
+            Each call becomes a private Twilio conference room: you join it, and the CRM calls the lead in, then anyone you add.
+            Twilio charges about $0.0018 a minute for each person in the room on top of the call (about 22¢ an hour for a 2-person call).
+            Needs the "Outgoing (3-way)" Bin below as your TwiML App's Request URL, in place of "Outgoing". Turned off, calls work as before.
+          </span>
+        </span>
+
         <label>TwiML Bins</label>
         <span>
           <span className="help">
-            In Twilio, make two TwiML Bins (Develop → TwiML Bins) with this text. "Outgoing" calls the lead from your caller ID; use its URL on the TwiML App.
+            In Twilio, make TwiML Bins (Develop → TwiML Bins) with this text. "Outgoing" calls the lead from your caller ID; use its URL on the TwiML App
+            {v.settings.three_way ? ' (with 3-way calls on, use "Outgoing (3-way)" instead)' : ''}.
             "Incoming" rings this CRM when someone calls one of your numbers back; put its URL on each number (Phone Numbers → your number → A call comes in).
           </span>
-          {(['outgoing', 'incoming'] as const).map((w) => (
+          {(v.settings.three_way ? (['outgoing_3way', 'incoming'] as const) : (['outgoing', 'incoming'] as const)).map((w) => (
             <span key={w} className="twiml">
-              <b>{w === 'outgoing' ? 'Outgoing' : 'Incoming'}</b> <button className="btn small" onClick={() => void copy(v.twiml[w], w)}>Copy</button>
+              <b>{w === 'outgoing' ? 'Outgoing' : w === 'outgoing_3way' ? 'Outgoing (3-way)' : 'Incoming'}</b> <button className="btn small" onClick={() => void copy(v.twiml[w], w)}>Copy</button>
               <pre>{v.twiml[w]}</pre>
             </span>
           ))}

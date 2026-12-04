@@ -47,6 +47,9 @@ class FakeTwilio {
   appUrl: string | null = 'https://handler.twilio.com/twiml/EHout';
   alerts: Record<string, string>[] = [];
   bought = 0;
+  /** 3-way rooms by name: who was called in, and who's on hold. */
+  rooms = new Map<string, { sids: string[]; hold: Set<string> }>();
+  legs = 0;
   fetch: Fetch = async (url, init) => {
     this.seen.push({ url, auth: init?.headers?.authorization, method: init?.method ?? 'GET', body: init?.body });
     const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) });
@@ -54,6 +57,33 @@ class FakeTwilio {
     if (url.startsWith('https://api.twilio.com/') && init?.headers?.authorization !== `Basic ${Buffer.from(`${SK}:${SECRET}`).toString('base64')}`) {
       const body = { code: 20003, message: 'Authenticate', status: 401 };
       return { ok: false, status: 401, json: async () => body, text: async () => JSON.stringify(body) };
+    }
+    const join = /\/Conferences\/([^/]+)\/Participants\.json$/.exec(url);
+    if (join && init?.method === 'POST') {
+      const name = decodeURIComponent(join[1]!);
+      const room = this.rooms.get(name) ?? { sids: [], hold: new Set<string>() };
+      this.rooms.set(name, room);
+      const leg = sid(900 + ++this.legs);
+      room.sids.push(leg);
+      this.calls.set(leg, { parent: { sid: leg, status: 'ringing', direction: 'outbound-api', start_time: t(0), end_time: null, duration: null }, children: [] });
+      return ok({ call_sid: leg });
+    }
+    const conf = /\/Conferences\.json\?FriendlyName=([^&]+)&Status=in-progress/.exec(url);
+    if (conf) return ok({ conferences: this.rooms.has(decodeURIComponent(conf[1]!)) ? [{ sid: `CF${'d'.repeat(32)}` }] : [] });
+    const hold = /\/Conferences\/(CF\w+)\/Participants\/(CA\w+)\.json$/.exec(url);
+    if (hold && init?.method === 'POST') {
+      const room = [...this.rooms.values()].find((r) => r.sids.includes(hold[2]!));
+      if (!room) return none;
+      if (new URLSearchParams(init.body ?? '').get('Hold') === 'true') room.hold.add(hold[2]!);
+      else room.hold.delete(hold[2]!);
+      return ok({});
+    }
+    const end = /\/Calls\/(CA\w+)\.json$/.exec(url);
+    if (end && init?.method === 'POST') {
+      const c = this.calls.get(end[1]!);
+      if (!c) return none;
+      c.parent.status = new URLSearchParams(init.body ?? '').get('Status');
+      return ok(c.parent);
     }
     const m = /\/Calls\/(CA\w+)\.json$/.exec(url);
     if (m) return this.calls.has(m[1]!) ? ok(this.calls.get(m[1]!)!.parent) : none;
@@ -117,7 +147,7 @@ const setUpTwilio = () => {
 describe('calling from the computer', () => {
   it('uses the fake phone until the Twilio keys and TwiML App are saved, and says what is missing', () => {
     expect(phone.status()).toMatchObject({ provider: 'fake', missing: ['your Twilio Account SID and API key', 'the SID of your TwiML App'] });
-    expect(phone.token(false)).toEqual({ provider: 'fake', identity: 'crm' });
+    expect(phone.token(false)).toEqual({ provider: 'fake', identity: 'crm', three_way: false });
     phone.saveKeys({ account_sid: AC, api_key_sid: SK, api_key_secret: SECRET });
     expect(phone.status()).toMatchObject({ provider: 'fake', missing: ['the SID of your TwiML App'] });
     phone.saveSettings({ twiml_app_sid: AP });
@@ -264,6 +294,74 @@ describe('calling from the computer', () => {
     phone.dialEvent(d.dial_id, { state: 'answered' });
     phone.token(true);
     expect(db.prepare('SELECT state, error FROM phone_dial WHERE id = ?').get(d.dial_id)).toMatchObject({ state: 'ended', error: expect.stringMatching(/closed or reloaded/) });
+  });
+});
+
+describe('3-way calls', () => {
+  const status = (leg: string, s: string) => { twilio.calls.get(leg)!.parent.status = s; };
+  const browser = (n: number, dialedLead = false) => {
+    twilio.calls.set(sid(n), { parent: { sid: sid(n), status: 'in-progress' }, children: dialedLead ? [{ sid: sid(n + 1), status: 'ringing' }] : [] });
+    return sid(n);
+  };
+
+  it('calls the lead into a room, adds someone, holds, drops them, and hangs everyone up', async () => {
+    setUpTwilio();
+    phone.saveSettings({ three_way: true });
+    expect(phone.token(false)).toMatchObject({ provider: 'twilio', three_way: true });
+    const d = await phone.startDial({ lead_id: jane, to_e164: janePhone, from_number_id: num, idempotency_key: key() });
+    expect(d.three_way).toBe(true);
+
+    // The browser is in the room: the lead is called into it from your caller ID, and the dial follows the lead's call.
+    const r = await phone.callLead(d.dial_id, { browser_sid: browser(500) });
+    expect(r.problem).toBeNull();
+    const join = twilio.seen.find((s) => s.method === 'POST' && s.url.includes(`/Conferences/${d.dial_id}/Participants.json`))!;
+    expect(Object.fromEntries(new URLSearchParams(join.body))).toMatchObject({ From: '+16145550199', To: janePhone, EarlyMedia: 'true', Beep: 'false', EndConferenceOnExit: 'false' });
+    expect((db.prepare('SELECT provider_call_id FROM phone_dial WHERE id = ?').get(d.dial_id) as { provider_call_id: string }).provider_call_id).toBe(r.lead_sid);
+    // Asked again (a second accept), it calls nobody new.
+    expect((await phone.callLead(d.dial_id, { browser_sid: sid(500) })).lead_sid).toBe(r.lead_sid);
+    expect(twilio.legs).toBe(1);
+
+    expect(await phone.room(d.dial_id)).toEqual({ lead: { sid: r.lead_sid, status: 'ringing', hold: false }, others: [] });
+    status(r.lead_sid!, 'in-progress');
+
+    // Add someone, then talk to them alone: the lead on hold.
+    let room = await phone.addCaller(d.dial_id, { to: '+13175550100' });
+    const other = room.others[0]!;
+    expect(other).toMatchObject({ to: '+13175550100', status: 'ringing', hold: false });
+    room = await phone.hold(d.dial_id, { sid: r.lead_sid, hold: true });
+    expect(room.lead).toMatchObject({ status: 'in-progress', hold: true });
+    expect(twilio.rooms.get(d.dial_id)!.hold.has(r.lead_sid!)).toBe(true);
+    await expect(phone.hold(d.dial_id, { sid: sid(12345), hold: true })).rejects.toThrow(/isn't in this room/);
+
+    // Hang up on them while it still rings: cancelled. The lead stays.
+    room = await phone.drop(d.dial_id, { sid: other.sid });
+    expect(room.others[0]!.status).toBe('canceled');
+    await expect(phone.drop(d.dial_id, { sid: r.lead_sid })).rejects.toThrow(/isn't one you added/);
+
+    // You hang up: the lead's call is ended too, and the room is gone.
+    await phone.endRoom(d.dial_id);
+    expect(twilio.calls.get(r.lead_sid!)!.parent.status).toBe('completed');
+    await expect(phone.room(d.dial_id)).rejects.toThrow(/ended/);
+  });
+
+  it("calls nobody when the TwiML App still has the 1-to-1 Bin (the lead was already dialed)", async () => {
+    setUpTwilio();
+    phone.saveSettings({ three_way: true });
+    const d = await phone.startDial({ lead_id: jane, to_e164: janePhone, from_number_id: num, idempotency_key: key() });
+    const r = await phone.callLead(d.dial_id, { browser_sid: browser(600, true) });
+    expect(r).toMatchObject({ lead_sid: null, problem: expect.stringMatching(/Outgoing \(3-way\)/) });
+    expect(twilio.legs).toBe(0);
+  });
+
+  it('needs Twilio, and is off until turned on', async () => {
+    const d = await phone.startDial({ lead_id: jane, to_e164: janePhone, idempotency_key: key() });
+    expect(d).toMatchObject({ provider: 'fake', three_way: false });
+    await expect(phone.callLead(d.dial_id, { browser_sid: sid(700) })).rejects.toThrow(/need Twilio/);
+  });
+
+  it("reads the lead's own call in a room for ring and talk time", () => {
+    const leg = { sid: sid(1), status: 'completed', direction: 'outbound-api', start_time: t(0), end_time: t(75), duration: '60' };
+    expect(readCallRecord(leg, [leg])).toMatchObject({ final: true, answered: true, ring_seconds: 15, talk_seconds: 60, hangup_cause: 'completed' });
   });
 });
 
