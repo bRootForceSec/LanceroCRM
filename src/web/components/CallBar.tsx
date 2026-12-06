@@ -3,6 +3,7 @@ import { fmtPhone } from '../api';
 import { useApp } from '../App';
 import { keyLabel } from '../shortcuts';
 import { phone, usePhone, type LiveCall, type PhoneSnapshot } from '../phone';
+import { MissedPanel, useMissedCalls } from './CallsIn';
 import { INCOMING_RING_SECONDS, legDone, type LegStatus, type RoomStatus } from '../../shared/phone';
 
 // The call bar: one thin bar under the tabs, on every page, with everything about calling from the computer. Dark
@@ -10,7 +11,8 @@ import { INCOMING_RING_SECONDS, legDone, type LegStatus, type RoomStatus } from 
 // rings out, rings in or is on (who, their number, the time, Mute, Keypad, Hang up, and with 3-way calls on, Hold and
 // Add a caller; Answer and Decline with a countdown
 // for a callback), and red for a moment when a call ends, saying why. It's always the same height, so the page under
-// it never moves when a call comes in.
+// it never moves when a call comes in. Missed calls and voicemails wait behind its "missed" button until you open or
+// dismiss each one (CallsIn.tsx).
 
 /** How long the bar stays red after a call ends. */
 const ENDED_MS = 2500;
@@ -61,8 +63,9 @@ export function CallBar() {
   const { calling, openLead, keys, toast } = useApp();
   const p = usePhone();
   const [now, setNow] = useState(Date.now());
-  const [panel, setPanel] = useState<'none' | 'audio' | 'keypad' | 'three'>('none');
+  const [panel, setPanel] = useState<'none' | 'audio' | 'keypad' | 'three' | 'missed'>('none');
   const computer = calling?.settings.dial_method === 'computer';
+  const { missed, dismiss } = useMissedCalls(computer);
   const look = lookOf(p, now);
   const ticking = look !== 'idle' && look !== 'error';
   // Ready to ring from the moment the app opens, whatever page you're on.
@@ -167,6 +170,11 @@ export function CallBar() {
     <div className={`call-bar ${look}`} role="region" aria-label="Phone">
       <div className="call-bar-row">
         {body}
+        {look !== 'ringing-in' && missed.length > 0 && (
+          <button className="btn small missed-btn" onClick={() => setPanel(panel === 'missed' ? 'none' : 'missed')} aria-expanded={panel === 'missed'} title="Missed calls and voicemails">
+            {missed.length} missed{missed.some((m) => m.result === 'voicemail') ? ` · ${missed.filter((m) => m.result === 'voicemail').length} voicemail` : ''}
+          </button>
+        )}
         {look !== 'ringing-in' && (
           <button className="btn small" onClick={() => { setPanel(panel === 'audio' ? 'none' : 'audio'); if (panel !== 'audio') void phone.loadDevices(); }} aria-expanded={panel === 'audio'}>
             Mic and speaker
@@ -174,6 +182,7 @@ export function CallBar() {
         )}
       </div>
       {panel === 'audio' && <AudioPanel p={p} />}
+      {panel === 'missed' && <MissedPanel missed={missed} dismiss={dismiss} close={() => setPanel('none')} />}
       {panel === 'three' && c?.room && <ThreeWayPanel room={c.room} act={act} />}
       {panel === 'keypad' && (
         <div className="call-bar-panel keypad" aria-label="Keypad">

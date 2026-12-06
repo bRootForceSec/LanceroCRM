@@ -1,3 +1,4 @@
+import { callsInForLead } from './callsIn.js';
 import type { DB } from '../db/connection.js';
 import { nowIso, uuidv7 } from '../ids.js';
 import { DomainError } from '../core/errors.js';
@@ -146,6 +147,7 @@ export function getLeadDetail(db: DB, importsDir: string, id: string) {
     hidden_buttons: buttonsHiddenFor(db, id),
     custom: leadCustomValues(db, id),
     calls,
+    calls_in: callsInForLead(db, id),
     // Notes saved with a call you undid are left out (the undo puts the note back in the form), and so are deleted
     // notes and the old text of edited ones.
     notes: db

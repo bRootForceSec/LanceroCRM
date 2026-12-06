@@ -1,3 +1,4 @@
+import type { CallIn } from '../shared/phone';
 import type { StatusBadge } from '../shared/statuses';
 import type { CustomFieldType } from '../shared/customFields';
 import { ageOn } from '../shared/age';
@@ -328,6 +329,8 @@ export interface LeadDetail {
     shown: boolean; required: boolean;
   }[];
   calls: Call[];
+  /** Calls to your numbers from any of this lead's numbers: answered, missed, voicemails. */
+  calls_in: CallIn[];
   notes: { id: string; body: string; created_at: string; call_id: string | null; edited_at: string | null }[];
   actions: { id: string; action: string; reason: string | null; created_at: string }[];
   linked: { link_id: string; link_status: string; reason: string; id: string; first_name: string | null; last_name: string | null; batch_name: string; status: string }[];

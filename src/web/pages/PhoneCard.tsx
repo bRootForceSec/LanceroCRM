@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, fmtDateTime, fmtPhone } from '../api';
 import { useApp } from '../App';
-import type { PhoneCheck, PhoneStatus } from '../../shared/phone';
+import { INCOMING_RING_SECONDS, type PhoneCheck, type PhoneStatus } from '../../shared/phone';
 
 // Settings → Calling, when the Dial button calls from this computer: your Twilio keys (kept in the secrets file, never
 // shown again), the TwiML App, the two TwiML Bins to paste in Twilio, and a check that it all works. Until it's set up,
@@ -13,9 +13,10 @@ export function PhoneCard() {
   const [keys, setKeys] = useState({ account_sid: '', api_key_sid: '', api_key_secret: '' });
   const [app, setApp] = useState('');
   const [incoming, setIncoming] = useState('');
+  const [greeting, setGreeting] = useState('');
   const [busy, setBusy] = useState(false);
   const [checked, setChecked] = useState<PhoneCheck | null>(null);
-  const load = useCallback(() => api.get<PhoneStatus>('/phone').then((s) => { setV(s); setApp(s.settings.twiml_app_sid ?? ''); setIncoming(s.settings.incoming_url ?? ''); }).catch((e: Error) => toast(e.message, 'error')), [toast]);
+  const load = useCallback(() => api.get<PhoneStatus>('/phone').then((s) => { setV(s); setApp(s.settings.twiml_app_sid ?? ''); setIncoming(s.settings.incoming_url ?? ''); setGreeting(s.settings.voicemail_greeting); }).catch((e: Error) => toast(e.message, 'error')), [toast]);
   useEffect(() => void load(), [load]);
   if (!v) return null;
 
@@ -47,6 +48,10 @@ export function PhoneCard() {
   };
   const saveIncoming = async () => {
     const r = await run(() => api.put<PhoneStatus>('/phone/settings', { incoming_url: incoming.trim() || null }), 'Incoming Bin URL saved');
+    if (r) setV(r);
+  };
+  const saveGreeting = async () => {
+    const r = await run(() => api.put<PhoneStatus>('/phone/settings', { voicemail_greeting: greeting }), 'Greeting saved. Copy the "Incoming" Bin below into Twilio again.');
     if (r) setV(r);
   };
   const saveThreeWay = async (on: boolean) => {
@@ -115,6 +120,19 @@ export function PhoneCard() {
           <span className="help">The "incoming" Bin's URL. Numbers you buy with New number send their calls there, so callbacks ring here.</span>
         </span>
 
+        <label>Voicemail greeting</label>
+        <span>
+          <span className="row" style={{ gap: 6 }}>
+            <textarea aria-label="Voicemail greeting" rows={2} maxLength={400} value={greeting} onChange={(e) => setGreeting(e.target.value)} />
+            <button className="btn small" disabled={busy || greeting.trim() === v.settings.voicemail_greeting} onClick={saveGreeting}>Save</button>
+          </span>
+          <span className="help">
+            What callers hear when you don't answer in {INCOMING_RING_SECONDS} seconds, the CRM is closed, or you decline. Twilio reads it out,
+            then records their message (up to 2 minutes). It's part of the "Incoming" Bin, so paste that Bin again after changing it.
+            Voicemails show in the call bar, on the lead's calls and on Call history. Twilio charges about 0.25¢ a minute to record.
+          </span>
+        </span>
+
         <label>3-way calls</label>
         <span>
           <label className="choice-inline">
@@ -132,7 +150,7 @@ export function PhoneCard() {
           <span className="help">
             In Twilio, make TwiML Bins (Develop → TwiML Bins) with this text. "Outgoing" calls the lead from your caller ID; use its URL on the TwiML App
             {v.settings.three_way ? ' (with 3-way calls on, use "Outgoing (3-way)" instead)' : ''}.
-            "Incoming" rings this CRM when someone calls one of your numbers back; put its URL on each number (Phone Numbers → your number → A call comes in).
+            "Incoming" rings this CRM when someone calls one of your numbers back, and takes a voicemail when you don't answer; put its URL on each number (Phone Numbers → your number → A call comes in).
           </span>
           {(v.settings.three_way ? (['outgoing_3way', 'incoming'] as const) : (['outgoing', 'incoming'] as const)).map((w) => (
             <span key={w} className="twiml">

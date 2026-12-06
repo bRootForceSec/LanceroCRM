@@ -287,7 +287,16 @@ async function twilioBackend(token: Extract<PhoneToken, { provider: 'twilio' }>,
       accept(on) {
         const line = follow(call, on);
         call.accept();
-        return line;
+        const sid = call.parameters?.CallSid;
+        return {
+          ...line,
+          // Ends the caller's side first: hanging up only this end, Twilio would read them your voicemail greeting.
+          // If the CRM can't reach Twilio, this end still hangs up.
+          hangup() {
+            if (!sid) return line.hangup();
+            api.post('/phone/incoming/end', { call_sid: sid }).then(() => line.hangup(), () => line.hangup());
+          },
+        };
       },
       reject: () => call.reject(),
       onGone(f) {

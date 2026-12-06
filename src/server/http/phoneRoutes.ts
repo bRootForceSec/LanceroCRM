@@ -3,6 +3,7 @@ import * as z from 'zod/v4';
 import type { DB } from '../db/connection.js';
 import { phoneDiagnostics, type Phone } from '../domain/phone.js';
 import { keepNumber } from '../domain/numbers.js';
+import { callsInBetween, markCallInSeen, setTranscript, unseenCallsIn } from '../domain/callsIn.js';
 
 // Calling from the computer (domain/phone.ts): your Twilio keys and TwiML App, the browser phone's token, each dial
 // placed and what happened on it, and Diagnostics. Nothing here is reachable from outside: Twilio is only ever
@@ -44,6 +45,28 @@ export function registerPhoneRoutes(app: FastifyInstance, deps: { db: DB; phone:
   app.post('/api/phone/numbers/:id/keep', async (req) => {
     keepNumber(db, idParam.parse(req.params).id);
     return { ok: true };
+  });
+
+  // Calls to your numbers: answered, missed, voicemails (read from Twilio every minute), and hanging up on one.
+  app.post('/api/phone/incoming/end', async (req) => phone.endIncoming(req.body));
+  app.get('/api/phone/calls-in', async (req) => {
+    const q = z.object({ from: z.string().max(40), to: z.string().max(40) }).parse(req.query);
+    return callsInBetween(db, q.from, q.to);
+  });
+  app.get('/api/phone/calls-in/unseen', async () => unseenCallsIn(db));
+  app.post('/api/phone/calls-in/check', async () => ({ found: await phone.checkCallsIn() }));
+  app.post('/api/phone/calls-in/:id/seen', async (req) => {
+    markCallInSeen(db, idParam.parse(req.params).id);
+    return { ok: true };
+  });
+  app.put('/api/phone/calls-in/:id/transcript', async (req) => {
+    const b = z.object({ text: z.string().max(5000) }).parse(req.body);
+    setTranscript(db, idParam.parse(req.params).id, b.text);
+    return { ok: true };
+  });
+  app.get('/api/phone/calls-in/:id/audio', async (req, reply) => {
+    const audio = await phone.voicemailAudio(idParam.parse(req.params).id);
+    return reply.type('audio/mpeg').header('cache-control', 'private, max-age=86400').send(audio);
   });
 
   app.get('/api/phone/diagnostics', async () => ({ dials: phoneDiagnostics(db) }));

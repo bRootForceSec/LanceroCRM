@@ -1,6 +1,8 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { api, fmtDateTime, fmtDob, fmtDuration, fmtMoney, fmtPhone, fullName, localTime, outcomeText, personAge, type LeadDetail, type Call } from '../api';
 import { StatusChips } from './StatusChips';
+import { CallInLine } from './CallsIn';
+import type { CallIn } from '../../shared/phone';
 import { useApp } from '../App';
 import { describeCallback, fromWall, ymd } from '../when';
 import { APPT_RESULT_LABEL, type ApptResult } from '../../shared/appointments';
@@ -303,7 +305,12 @@ const fmtDay = (iso: string) => new Date(iso).toLocaleDateString(undefined, { we
 
 /** Every call is its own entry; changed outcomes show the earlier ones struck through. */
 /** A lead's calls, newest first; `limit` shows only that many (the Calling screen's lead sheet), with how many more there are. */
-export function CallHistory({ calls: all, onChange, limit = 0 }: { calls: Call[]; onChange: () => void; limit?: number }) {
+export function CallHistory({ calls: callsOut, callsIn = [], onChange, limit = 0 }: { calls: Call[]; callsIn?: CallIn[]; onChange: () => void; limit?: number }) {
+  // Calls you made and calls to your numbers from this lead (answered, missed, voicemails), newest first.
+  const all: ({ in: false; c: Call; at: string } | { in: true; c: CallIn; at: string })[] = [
+    ...callsOut.map((c) => ({ in: false as const, c, at: c.requested_at })),
+    ...callsIn.map((c) => ({ in: true as const, c, at: c.started_at })),
+  ].sort((a, b) => b.at.localeCompare(a.at));
   const calls = limit > 0 ? all.slice(0, limit) : all;
   const { meta, toast, bumpStats } = useApp();
   const [editing, setEditing] = useState<string | null>(null);
@@ -340,7 +347,18 @@ export function CallHistory({ calls: all, onChange, limit = 0 }: { calls: Call[]
   return (
     <>
     <ul className="history">
-      {calls.map((c) => (
+      {calls.map((e) => e.in ? (
+        <li key={e.c.id} className="call-in"><CallInLine c={e.c} /></li>
+      ) : (
+        renderCall(e.c)
+      ))}
+    </ul>
+    {all.length > calls.length && <p className="muted">{all.length - calls.length} older call{all.length - calls.length === 1 ? '' : 's'} on the lead page.</p>}
+    </>
+  );
+
+  function renderCall(c: Call) {
+    return (
         <li key={c.id} className={c.voided_at ? 'voided' : ''}>
           <div className="when">
             {c.time_known === 0 ? <>On or before {new Date(c.requested_at).toLocaleDateString()}</> : fmtDateTime(c.requested_at)}{' '}
@@ -385,11 +403,8 @@ export function CallHistory({ calls: all, onChange, limit = 0 }: { calls: Call[]
             </div>
           )}
         </li>
-      ))}
-    </ul>
-    {all.length > calls.length && <p className="muted">{all.length - calls.length} older call{all.length - calls.length === 1 ? '' : 's'} on the lead page.</p>}
-    </>
-  );
+    );
+  }
 }
 
 /** Your notes on a lead, and a box to add one, `rows` lines tall. */

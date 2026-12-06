@@ -4,6 +4,8 @@ import { useApp } from '../App';
 import { LeadViewer } from '../components/LeadViewer';
 import { GroupPicker, useGroups } from '../components/GroupPicker';
 import { dayRange, ymd } from '../when';
+import { CallInLine } from '../components/CallsIn';
+import type { CallIn } from '../../shared/phone';
 
 export function CallsPage() {
   const { meta, toast, bumpStats } = useApp();
@@ -20,6 +22,12 @@ export function CallsPage() {
   const [last, setLast] = useState<number | null>(null);
   const [newNumber, setNewNumber] = useState('');
   const [saving, setSaving] = useState(false);
+  // Calls to your numbers that day: answered, missed, voicemails.
+  const [callsIn, setCallsIn] = useState<CallIn[]>([]);
+  useEffect(() => {
+    api.get<CallIn[]>('/phone/calls-in', dayRange(new Date(`${day}T00:00:00`))).then(setCallsIn)
+      .catch((e: Error) => toast(`Couldn't load calls to you: ${e.message}`, 'error'));
+  }, [day, toast]);
   const label = (c: string | null) => meta?.outcome_codes.find((o) => o.code === c)?.label ?? c ?? 'no outcome';
 
   useEffect(() => {
@@ -162,6 +170,14 @@ export function CallsPage() {
         </tbody>
       </table>
       {rows.length === 0 && <div className="empty">No calls on this day match.</div>}
+      {callsIn.length > 0 && (
+        <>
+          <h3>Calls to you ({callsIn.length})</h3>
+          <ul className="history">
+            {callsIn.map((c) => <li key={c.id} className="call-in"><CallInLine c={c} showWho /></li>)}
+          </ul>
+        </>
+      )}
       {open && (
         <LeadViewer
           id={open}
