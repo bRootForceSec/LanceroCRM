@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, fmtDateTime, fmtPhone } from '../api';
 import { useApp } from '../App';
-import type { PhoneCheck, PhoneStatus } from '../../shared/phone';
+import { INCOMING_RING_SECONDS, type PhoneCheck, type PhoneStatus } from '../../shared/phone';
 
 // Settings → Calling, when the Dial button calls from this computer: your Twilio keys (kept in the secrets file, never
 // shown again), the TwiML App, the three TwiML Bins to paste in Twilio (the 3-way switch picks which outgoing one the
@@ -23,9 +23,10 @@ export function PhoneCard() {
   const [keys, setKeys] = useState({ account_sid: '', api_key_sid: '', api_key_secret: '' });
   const [app, setApp] = useState('');
   const [urls, setUrls] = useState<Record<BinUrlKey, string>>({ outgoing_url: '', outgoing_3way_url: '', incoming_url: '' });
+  const [greeting, setGreeting] = useState('');
   const [busy, setBusy] = useState(false);
   const [checked, setChecked] = useState<PhoneCheck | null>(null);
-  const load = useCallback(() => api.get<PhoneStatus>('/phone').then((s) => { setV(s); setApp(s.settings.twiml_app_sid ?? ''); setUrls(binUrls(s)); }).catch((e: Error) => toast(e.message, 'error')), [toast]);
+  const load = useCallback(() => api.get<PhoneStatus>('/phone').then((s) => { setV(s); setApp(s.settings.twiml_app_sid ?? ''); setUrls(binUrls(s)); setGreeting(s.settings.voicemail_greeting); }).catch((e: Error) => toast(e.message, 'error')), [toast]);
   useEffect(() => void load(), [load]);
   if (!v) return null;
 
@@ -57,6 +58,10 @@ export function PhoneCard() {
   };
   const saveUrl = async (k: BinUrlKey) => {
     const r = await run(() => api.put<PhoneStatus>('/phone/settings', { [k]: urls[k].trim() || null }), `${BIN_NAMES[k]} Bin URL saved`);
+    if (r) setV(r);
+  };
+  const saveGreeting = async () => {
+    const r = await run(() => api.put<PhoneStatus>('/phone/settings', { voicemail_greeting: greeting }), 'Greeting saved. Copy the "Incoming" Bin below into Twilio again.');
     if (r) setV(r);
   };
   const saveThreeWay = async (on: boolean) => {
@@ -120,6 +125,19 @@ export function PhoneCard() {
           <span className="help">Voice → TwiML Apps → create one. Once the outgoing Bins' URLs are saved below, the CRM sets its Request URL for you.</span>
         </span>
 
+        <label>Voicemail greeting</label>
+        <span>
+          <span className="row" style={{ gap: 6 }}>
+            <textarea aria-label="Voicemail greeting" rows={2} maxLength={400} value={greeting} onChange={(e) => setGreeting(e.target.value)} />
+            <button className="btn small" disabled={busy || greeting.trim() === v.settings.voicemail_greeting} onClick={saveGreeting}>Save</button>
+          </span>
+          <span className="help">
+            What callers hear when you don't answer in {INCOMING_RING_SECONDS} seconds, the CRM is closed, or you decline. Twilio reads it out,
+            then records their message (up to 2 minutes). It's part of the "Incoming" Bin, so paste that Bin again after changing it.
+            Voicemails show in the call bar, on the lead's calls and on Call history. Twilio charges about 0.25¢ a minute to record.
+          </span>
+        </span>
+
         <label>3-way calls</label>
         <span>
           <label className="choice-inline">
@@ -137,8 +155,9 @@ export function PhoneCard() {
           <span className="help">
             In Twilio, make three TwiML Bins (Develop → TwiML Bins) with this text, and paste each Bin's URL here. "Outgoing" calls the lead from your caller ID,
             "Outgoing (3-way)" puts you in a room the CRM calls the lead into, and the 3-way switch picks which one your TwiML App uses
-            (now: {v.settings.three_way ? '"Outgoing (3-way)"' : '"Outgoing"'}). "Incoming" rings this CRM when someone calls one of your numbers back;
-            numbers you buy with New number get it, and put it on your other numbers yourself (Phone Numbers → your number → A call comes in).
+            (now: {v.settings.three_way ? '"Outgoing (3-way)"' : '"Outgoing"'}). "Incoming" rings this CRM when someone calls one of your numbers back,
+            and takes a voicemail when you don't answer; numbers you buy with New number get it, and put it on your other numbers yourself
+            (Phone Numbers → your number → A call comes in).
           </span>
           {BINS.map(([w, k]) => (
             <span key={w} className="twiml">

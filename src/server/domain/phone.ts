@@ -8,6 +8,7 @@ import { nowIso, uuidv7 } from '../ids.js';
 import type { Fetch } from './googleCalendar.js';
 import { TwilioApi, voiceToken, type CallRecord, type TwilioCreds } from './twilio.js';
 import { addBoughtNumber, markReleased, numbersToRelease } from './numbers.js';
+import { findCallsIn, recordingOf } from './callsIn.js';
 import {
   DEFAULT_PHONE, PhoneSettings, TWILIO_SECRETS, TwilioKeys, outgoingUrlFor, twimlBins,
   legDone, type AvailableNumber, type DialStarted, type DialState, type LegStatus, type PhoneProviderName, type PhoneStatus, type PhoneToken,
@@ -251,6 +252,9 @@ interface Room {
  */
 export class Phone {
   private timer: NodeJS.Timeout | null = null;
+  /** Looks for calls to your numbers every minute, so a missed call shows soon after. */
+  private inTimer: NodeJS.Timeout | null = null;
+  private checkingIn = false;
   private soon: NodeJS.Timeout | null = null;
   private busy = false;
   /** The numbers Twilio lets you call from, as last read (looked up again after a few minutes, or on a miss). */
@@ -281,7 +285,7 @@ export class Phone {
       !saved.twilio_account_sid || !saved.twilio_api_key_sid || !saved.twilio_api_key_secret ? 'your Twilio Account SID and API key' : null,
       !settings.twiml_app_sid ? 'the SID of your TwiML App' : null,
     ].filter((x): x is string => !!x);
-    return { provider: this.provider(), settings, saved, missing, twiml: twimlBins(settings.identity) };
+    return { provider: this.provider(), settings, saved, missing, twiml: twimlBins(settings.identity, settings.voicemail_greeting) };
   }
 
   saveKeys(input: unknown): PhoneStatus {
@@ -555,6 +559,44 @@ export class Phone {
     return n;
   }
 
+  // ---------- calls to your numbers ----------
+
+  /** Asks Twilio for calls to your numbers (and their voicemails) since it last looked. Nothing to do before Twilio is set up. */
+  async checkCallsIn(now = Date.now()): Promise<number> {
+    const c = this.creds();
+    if (!c || this.checkingIn) return 0;
+    this.checkingIn = true;
+    try {
+      return await findCallsIn(this.db, new TwilioApi(c, this.fetcher), now);
+    } finally {
+      this.checkingIn = false;
+    }
+  }
+
+  /** A voicemail's sound (MP3), fetched from Twilio with your key. */
+  async voicemailAudio(id: string): Promise<Buffer> {
+    return this.api().recordingAudio(recordingOf(this.db, id));
+  }
+
+  /**
+   * You hung up on someone who called you: ends their side of the call too. Otherwise Twilio carries on with the
+   * "incoming" Bin and reads them your voicemail greeting.
+   */
+  async endIncoming(input: unknown): Promise<{ ok: true }> {
+    const { call_sid } = z.object({ call_sid: z.string().regex(/^CA[0-9a-f]{32}$/i, 'not a Twilio call id') }).parse(input);
+    const api = this.api();
+    await api.endCall(await api.parentOf(call_sid), false);
+    return { ok: true };
+  }
+
+  private async tickIn() {
+    try {
+      await this.checkCallsIn();
+    } catch (e) {
+      this.warn(`twilio calls in: ${(e as Error).message}`);
+    }
+  }
+
   private async tick() {
     try {
       await this.reconcile();
@@ -581,11 +623,15 @@ export class Phone {
   start() {
     this.timer = setInterval(() => void this.tick(), 3 * 60_000);
     this.timer.unref();
+    this.inTimer = setInterval(() => void this.tickIn(), 60_000);
+    this.inTimer.unref();
     this.kick(20_000);
   }
 
   stop() {
     if (this.timer) clearInterval(this.timer);
+    if (this.inTimer) clearInterval(this.inTimer);
+    this.inTimer = null;
     if (this.soon) clearTimeout(this.soon);
     this.timer = this.soon = null;
   }

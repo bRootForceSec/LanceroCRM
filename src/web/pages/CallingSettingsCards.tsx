@@ -59,7 +59,7 @@ function PlanField({ value, onSave }: { value: string[]; onSave: (steps: string[
 }
 
 export function CallingCard() {
-  const { calling, meta, toast } = useApp();
+  const { calling, meta, toast, keys } = useApp();
   const save = useSave();
   const [devices, setDevices] = useState<{ ok: boolean; error?: string; devices: { id: string; name: string; reachable: boolean }[] } | null>(null);
   const [perm, setPerm] = useState(typeof Notification === 'undefined' ? 'unsupported' : Notification.permission);
@@ -119,6 +119,23 @@ export function CallingCard() {
               {s.kdeconnect_device && <button className="btn small" onClick={testDial}>Test</button>}
               <br />
               <label className="choice-inline"><input type="checkbox" checked={s.auto_send_next} onChange={(e) => set({ auto_send_next: e.target.checked })} /> send the next lead's number to my phone as soon as I save or skip</label>
+            </span>
+          </>
+        )}
+
+        {s.dial_method === 'computer' && (
+          <>
+            <label>Auto-dialer</label>
+            <span>
+              <span className="row" style={{ gap: 6 }}>
+                After I save or skip, call the next lead in
+                <NumberField value={s.auto_dial_seconds} width={60} onSave={(n) => set({ auto_dial_seconds: Math.min(60, n ?? 0) })} />
+                seconds
+              </span>
+              <span className="help">
+                The call bar counts down with Call now and Pause (key {keyLabel(keys.actions.pause_dial?.[0] ?? '')}). Paused, nothing is called until you press Call. Never-dial leads
+                and leads outside your calling hours wait for you. 0 turns it off.
+              </span>
             </span>
           </>
         )}

@@ -182,12 +182,14 @@ function rowsOf(db: DB, id: string) {
   return db.prepare('SELECT * FROM import_draft_row WHERE draft_id = ? ORDER BY row_number').all(id) as DraftRowDb[];
 }
 
+// A page you left out while it was being read stays left out when the reader writes it.
 const upsertRow = (db: DB) =>
   db.prepare(
     `INSERT INTO import_draft_row (draft_id, row_number, page, fields_json, edits_json, issues_json, notes, extractor, review, lead_type, updated_at)
      VALUES (@draft_id, @row_number, @page, @fields_json, @edits_json, @issues_json, @notes, @extractor, @review, @lead_type, @updated_at)
      ON CONFLICT(draft_id, row_number) DO UPDATE SET fields_json = excluded.fields_json, edits_json = excluded.edits_json,
-       issues_json = excluded.issues_json, notes = excluded.notes, extractor = excluded.extractor, review = excluded.review,
+       issues_json = excluded.issues_json, notes = excluded.notes, extractor = excluded.extractor,
+       review = CASE import_draft_row.review WHEN 'discarded' THEN 'discarded' ELSE excluded.review END,
        lead_type = excluded.lead_type, updated_at = excluded.updated_at`,
   );
 
@@ -548,7 +550,7 @@ function sourceRowsOf(db: DB, draft: ReturnType<typeof getDraft>, rows: DraftRow
         extra,
         page: r.page,
         leadType: r.lead_type ?? settings.default_lead_type ?? null,
-        discarded: r.review === 'discarded' ? r.notes?.startsWith('Only a status') ? 'only a status was left' : 'you discarded it in review' : null,
+        discarded: r.review === 'discarded' ? r.notes?.startsWith('Only a status') ? 'only a status was left' : 'you left it out' : null,
       };
     });
 }
@@ -631,6 +633,36 @@ export function reviewRow(
     );
     db.prepare('UPDATE import_draft SET updated_at = ? WHERE id = ?').run(nowIso(), id);
     return { review, issues };
+  })();
+}
+
+/**
+ * Leaves leads out of an import (you untick them), or puts them back. A lead left out is discarded:
+ * it is kept with the import's problems, never made a lead.
+ */
+export function leaveOutRows(db: DB, id: string, rowNumbers: number[], leaveOut: boolean) {
+  return db.transaction(() => {
+    const d = getDraft(db, id);
+    if (d.status === 'committed') throw new DomainError('this import is already finished');
+    const wanted = new Set(rowNumbers);
+    const chosen = rowsOf(db, id).filter((r) => wanted.has(r.row_number));
+    const up = db.prepare('UPDATE import_draft_row SET review = ?, updated_at = ? WHERE draft_id = ? AND row_number = ?');
+    let changed = 0;
+    for (const r of chosen) {
+      let review: Review;
+      if (leaveOut) review = 'discarded';
+      else if (r.review !== 'discarded') continue;
+      else if (r.extractor === 'pending') review = 'needs_review';
+      else {
+        const data = JSON.parse(r.fields_json) as DraftRowData;
+        review = reviewFor('auto', assessRow(data, r.edits_json ? (JSON.parse(r.edits_json) as FieldValues) : null));
+      }
+      if (review === r.review) continue;
+      up.run(review, nowIso(), id, r.row_number);
+      changed++;
+    }
+    db.prepare('UPDATE import_draft SET updated_at = ? WHERE id = ?').run(nowIso(), id);
+    return { updated: changed };
   })();
 }
 

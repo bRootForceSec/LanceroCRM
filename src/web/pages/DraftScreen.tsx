@@ -15,7 +15,7 @@ const TO_LIST_KEY = 'mpcrm.import.toList';
 const RESULT_TEXT: Record<string, string> = {
   accepted: 'Will import', rejected: 'Not importing', duplicate_in_file: 'Repeat in this file', already_imported: 'Already imported',
 };
-const REVIEW_TEXT: Record<DraftRow['review'], string> = { auto: 'Read fine', needs_review: 'Needs a look', ok: 'Checked', discarded: 'Discarded' };
+const REVIEW_TEXT: Record<DraftRow['review'], string> = { auto: 'Read fine', needs_review: 'Needs a look', ok: 'Checked', discarded: 'Left out' };
 
 export function DraftScreen({ id, onLeave, onGone, onCommitted }: {
   id: string;
@@ -28,7 +28,6 @@ export function DraftScreen({ id, onLeave, onGone, onCommitted }: {
   const [v, setV] = useState<DraftView | null>(null);
   const [review, setReview] = useState<{ rows: number[]; start: number } | null>(null);
   const [filter, setFilter] = useState<'all' | 'look' | 'out'>('all');
-  const [checked, setChecked] = useState<Set<number>>(new Set());
   const lastClicked = useRef<number | null>(null);
   const [setTo, setSetTo] = useState('');
   const [byCounty, setByCounty] = useState('');
@@ -87,6 +86,8 @@ export function DraftScreen({ id, onLeave, onGone, onCommitted }: {
   const priced = willImport.map((r) => (typeOf(r) ? prices.get(typeOf(r)!) ?? null : null));
   const costFromTypes = priced.length && priced.every((x) => x != null) ? priced.reduce((a, b) => a! + b!, 0) : null;
   const label = (r: DraftRow) => (v.kind === 'sheet' ? `Row ${r.row_number}` : `Page ${r.page}`);
+  /** A lead's tick: on unless you left it out. */
+  const ticked = (r: DraftRow) => r.review !== 'discarded';
   const shown = v.rows.filter((r) =>
     filter === 'all' ? true : filter === 'look' ? r.review === 'needs_review' : r.status !== 'accepted',
   );
@@ -95,7 +96,6 @@ export function DraftScreen({ id, onLeave, onGone, onCommitted }: {
     try {
       const r = await api.post<{ updated: number }>(`/drafts/${id}/type`, { lead_type: code || null, ...sel });
       toast(`Lead type set on ${r.updated} lead${r.updated === 1 ? '' : 's'}`);
-      setChecked(new Set());
       await load();
     } catch (e: any) {
       toast(e.message, 'error');
@@ -107,20 +107,26 @@ export function DraftScreen({ id, onLeave, onGone, onCommitted }: {
     await load();
   };
 
-  const toggle = (n: number, shift: boolean) => {
-    const next = new Set(checked);
-    const on = !next.has(n);
+  const tick = async (rows: number[], on: boolean) => {
+    try {
+      await api.post(`/drafts/${id}/leave-out`, { rows, put_back: on });
+      await load();
+    } catch (e: any) {
+      toast(e.message, 'error');
+    }
+  };
+
+  /** Ticks or unticks a lead; shift-click does every lead shown between it and the last one clicked. */
+  const toggle = (r: DraftRow, shift: boolean) => {
+    const on = !ticked(r);
+    let rows = [r.row_number];
     if (shift && lastClicked.current != null) {
-      const nums = shown.map((r) => r.row_number);
-      const [a = 0, b = 0] = [nums.indexOf(lastClicked.current), nums.indexOf(n)].sort((x, y) => x - y);
-      for (const k of nums.slice(a, b + 1)) {
-        if (on) next.add(k);
-        else next.delete(k);
-      }
-    } else if (on) next.add(n);
-    else next.delete(n);
-    lastClicked.current = n;
-    setChecked(next);
+      const nums = shown.map((x) => x.row_number);
+      const [a = 0, b = 0] = [nums.indexOf(lastClicked.current), nums.indexOf(r.row_number)].sort((x, y) => x - y);
+      rows = nums.slice(a, b + 1);
+    }
+    lastClicked.current = r.row_number;
+    void tick(rows, on);
   };
 
   const commit = async () => {
@@ -214,7 +220,7 @@ export function DraftScreen({ id, onLeave, onGone, onCommitted }: {
               {types.filter((t) => t.active).map((t) => <option key={t.code} value={t.code}>{t.label}</option>)}
             </select>
           </label>
-          <span className="help" style={{ maxWidth: 360 }}>Every lead gets this type unless you change it below. Mixed order? Tick leads in the table (shift-click for a range), or pick a county or pages.</span>
+          <span className="help" style={{ maxWidth: 360 }}>Every lead gets this type unless you change it below. Mixed order? Pick a county or {v.kind === 'sheet' ? 'rows' : 'pages'}, or change one lead by clicking it.</span>
         </div>
         <div className="row" style={{ marginTop: 10, alignItems: 'flex-end' }}>
           <label className="field">
@@ -224,10 +230,6 @@ export function DraftScreen({ id, onLeave, onGone, onCommitted }: {
               {types.filter((t) => t.active).map((t) => <option key={t.code} value={t.code}>{t.label}</option>)}
             </select>
           </label>
-          <button className="btn" disabled={!setTo || checked.size === 0} onClick={() => setType({ rows: [...checked] }, setTo)}>
-            for {checked.size} ticked lead{checked.size === 1 ? '' : 's'}
-          </button>
-          <span className="muted">or</span>
           <select value={byCounty} onChange={(e) => setByCounty(e.target.value)} aria-label="County">
             <option value="">a county…</option>
             {v.summary.by_county.filter((c) => c.county_key).map((c) => <option key={c.county_key!} value={c.county_key!}>{c.county}</option>)}
@@ -241,6 +243,9 @@ export function DraftScreen({ id, onLeave, onGone, onCommitted }: {
       </div>
 
       <div className="card">
+        <p className="help" style={{ marginTop: 0 }}>
+          Every ticked lead is imported. Told to leave some out? Untick them (shift-click for a run of them); they move to Not importing.
+        </p>
         <div className="tabs" style={{ marginBottom: 8 }}>
           <button className={filter === 'all' ? 'active' : ''} onClick={() => setFilter('all')}>All ({v.rows.length})</button>
           <button className={filter === 'look' ? 'active' : ''} onClick={() => setFilter('look')}>Needs a look ({toCheck.length})</button>
@@ -250,15 +255,23 @@ export function DraftScreen({ id, onLeave, onGone, onCommitted }: {
           <table className="grid">
             <thead>
               <tr>
-                <th><input type="checkbox" aria-label="Tick all shown" checked={shown.length > 0 && shown.every((r) => checked.has(r.row_number))} onChange={(e) => setChecked(e.target.checked ? new Set(shown.map((r) => r.row_number)) : new Set())} /></th>
+                <th>
+                  <input
+                    type="checkbox"
+                    aria-label="Import every lead shown"
+                    title="Import every lead shown"
+                    checked={shown.length > 0 && shown.every(ticked)}
+                    onChange={(e) => void tick(shown.map((r) => r.row_number), e.target.checked)}
+                  />
+                </th>
                 <th>{v.kind === 'sheet' ? 'Row' : 'Page'}</th><th>Name</th><th>Phone</th><th>County</th><th>Type</th><th>Check</th><th>Result</th><th>Notes</th>
               </tr>
             </thead>
             <tbody>
               {shown.slice(0, limit).map((r) => (
                 <tr key={r.row_number} className="click" onClick={() => r.extractor !== 'pending' && setReview({ rows: [r.row_number], start: 0 })}>
-                  <td onClick={(e) => { e.stopPropagation(); toggle(r.row_number, e.shiftKey); }}>
-                    <input type="checkbox" readOnly checked={checked.has(r.row_number)} aria-label={`Tick ${label(r)}`} />
+                  <td onClick={(e) => { e.stopPropagation(); toggle(r, e.shiftKey); }}>
+                    <input type="checkbox" readOnly checked={ticked(r)} aria-label={`Import ${label(r)}`} />
                   </td>
                   <td>{v.kind === 'sheet' ? r.row_number : r.page}</td>
                   <td>{r.extractor === 'pending' ? <span className="muted">reading…</span> : r.name || <span className="muted">(none)</span>}</td>
@@ -345,7 +358,7 @@ function SummaryTiles({ s }: { s: DraftSummary }) {
     <div className="summary-tiles">
       <div><b>{s.total}</b>{s.total === 1 ? 'lead' : 'pages / rows'}</div>
       <div><b className="ok">{s.accepted}</b>will import</div>
-      <div><b>{s.discarded}</b>discarded</div>
+      <div><b>{s.discarded}</b>left out</div>
       <div><b className="error">{s.rejected - s.discarded}</b>missing info</div>
       <div><b>{s.duplicate_in_file}</b>repeated in file</div>
       <div><b>{s.already_imported}</b>already imported</div>

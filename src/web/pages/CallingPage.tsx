@@ -93,7 +93,10 @@ export function CallingPage() {
   const listRef = useRef<HTMLUListElement>(null);
   /** The caller ID picked under the buttons, which a call from the computer goes out from. */
   const callerIdRef = useRef<string | null>(null);
-  /** After a save or skip with KDE Connect: the next lead's number goes to your phone once that lead is shown. */
+  /**
+   * After a save or skip with KDE Connect: the next lead's number goes to your phone once that lead is shown. Calling
+   * from the computer: the auto-dialer counts down to calling it.
+   */
   const autoSend = useRef<string | null>(null);
 
   /** Local change shown at once (a lead just worked), until the list comes back from the app. */
@@ -254,14 +257,17 @@ export function CallingPage() {
     listRef.current?.querySelector(`[data-lead="${selected}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Once the next lead is loaded, its current number (not a ruled-out one) goes to your phone.
+  // Once the next lead is loaded, its current number (not a ruled-out one) goes to your phone, or the auto-dialer
+  // starts counting down to call it (the call bar shows it, with Call now and Pause).
   useEffect(() => {
     if (!detail || autoSend.current !== detail.lead.id || detail.lead.id !== selected) return;
     autoSend.current = null;
-    const phone = detail.state?.active_phone_e164 ?? detail.lead.phone_e164;
+    const number = detail.state?.active_phone_e164 ?? detail.lead.phone_e164;
     // A never-dial lead is never sent on its own: you dial it yourself, after the question.
     // Nor is one outside your calling hours where they are: the warning shows, and Dial asks first.
-    if (phone && detail.callable && !detail.never_dial && !lateFor(detail)) void dial(phone);
+    if (!number || !detail.callable || detail.never_dial || lateFor(detail)) return;
+    if (settings?.dial_method === 'computer') phone.countdown(detail.lead.id, settings.auto_dial_seconds);
+    else void dial(number);
   }, [detail]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Shows a lead (looked up for an incoming call, or from Today) without touching your list. */
@@ -322,9 +328,13 @@ export function CallingPage() {
     [items, idx],
   );
 
-  /** With KDE Connect and "send the next number" on, the next lead's number goes to your phone when it's shown. */
+  /**
+   * With KDE Connect and "send the next number" on, the next lead's number goes to your phone when it's shown; calling
+   * from the computer with the auto-dialer on, it's called after the countdown.
+   */
   const queueAutoSend = (n: WorkItem | null | undefined) => {
-    autoSend.current = n && settings?.dial_method === 'kdeconnect' && settings?.auto_send_next !== false ? n.lead_id : null;
+    const on = settings?.dial_method === 'kdeconnect' ? settings.auto_send_next !== false : settings?.dial_method === 'computer' && settings.auto_dial_seconds > 0;
+    autoSend.current = n && on ? n.lead_id : null;
   };
 
   const goNext = useCallback((send = false) => {
@@ -507,6 +517,7 @@ export function CallingPage() {
       else if (act('undo')) { e.preventDefault(); void undo(); }
       else if (act('hangup')) { if (phone.live()) { e.preventDefault(); phone.hangup(); } }
       else if (act('mute')) { if (phone.live()) { e.preventDefault(); phone.toggleMute(); } }
+      else if (act('pause_dial')) { if (computer && settings?.auto_dial_seconds) { e.preventDefault(); phone.togglePause(); } }
       else if (act('edit')) { if (detail) { e.preventDefault(); setEditing(true); } }
       else if (act('called_back')) { if (ready && detail) { e.preventDefault(); void toggleCalledBack(detail, toast).then((at) => calledBack(detail.lead.id, at)); } }
       else if (act('copy_tag')) { if (detail) { e.preventDefault(); void copyCalendarTag(detail.lead, toast); } }
@@ -515,7 +526,7 @@ export function CallingPage() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [keys, move, goNext, skip, dial, undo, detail, modalOpen, ready, phoneNow, otherPhone, toast, calledBack, showAll]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [keys, move, goNext, skip, dial, undo, detail, modalOpen, ready, phoneNow, otherPhone, toast, calledBack, showAll, computer, settings]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const refreshDetail = async () => {
     await Promise.all([loadDetail(selected), loadList()]);
@@ -741,7 +752,7 @@ export function CallingPage() {
                 const order = sheetBlocks(calling?.settings.sheet).filter((b) => b.shown).map((b) => b.id);
                 const after = (id: SheetBlockId) => order[order.indexOf(id) + 1];
                 const sheet = calling?.settings.sheet;
-                const callsBox = <div><h3>Calls</h3><CallHistory calls={detail.calls} onChange={refreshDetail} limit={sheet?.calls_shown ?? 0} /></div>;
+                const callsBox = <div><h3>Calls</h3><CallHistory calls={detail.calls} callsIn={detail.calls_in} onChange={refreshDetail} limit={sheet?.calls_shown ?? 0} /></div>;
                 const notesBox = <div><h3>Notes</h3><Notes key={detail.lead.id} d={detail} onChange={refreshDetail} rows={sheet?.notes_rows} /></div>;
                 return order.map((id) => {
                   switch (id) {

@@ -5,7 +5,7 @@ import { tempDb, tempConfig, dueLeads } from '../helpers.js';
 import { makeLeadPdf, FAKE } from '../pdfFixtures.js';
 import { readPdfText } from '../../src/server/domain/pdfReader.js';
 import {
-  createPdfDraft, createSheetDraft, DraftWorker, getDraftView, reviewRow, setRowsType, commitDraft, deleteDraft, listDrafts,
+  createPdfDraft, createSheetDraft, DraftWorker, getDraftView, reviewRow, setRowsType, leaveOutRows, commitDraft, deleteDraft, listDrafts,
 } from '../../src/server/domain/drafts.js';
 import { Secrets } from '../../src/server/ai/settings.js';
 import type { PageReader } from '../../src/server/ai/readers.js';
@@ -315,6 +315,35 @@ describe('PDF import drafts', () => {
     expect(fs.existsSync(file)).toBe(false);
     expect(() => getDraftView(db, id)).toThrow(/not found/);
   });
+
+  it('leaves out the leads you untick, even a page still being read, and ticks them back', async () => {
+    const { c, db } = tempDb();
+    const worker = new DraftWorker(db, Secrets.inDataDir(c.dataDir));
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const reader = fakeReader();
+    worker.readerOverride = { name: reader.name, read: async (p) => { await gate; return reader.read(p); } };
+    const bytes = Buffer.from(await makeLeadPdf([FAKE[0]!, 'scan', FAKE[1]!]));
+    const { id } = createPdfDraft(db, c.importsDir, { fileName: 'upline.pdf', bytes });
+    const running = worker.run(id);
+    while (getDraftView(db, id).rows[1]?.extractor !== 'pending') await new Promise((r) => setTimeout(r, 10));
+    // Untick page 2: the scan is still with the AI.
+    expect(leaveOutRows(db, id, [2], true).updated).toBe(1);
+    release();
+    await running;
+    let v = getDraftView(db, id);
+    expect(v.rows.map((r) => [r.row_number, r.extractor, r.review])).toEqual([[1, 'text', 'auto'], [2, 'ai:fake:test', 'discarded'], [3, 'text', 'auto']]);
+    // Put back: the scan needs its look again.
+    expect(leaveOutRows(db, id, [2], false).updated).toBe(1);
+    expect(getDraftView(db, id).rows[1]!.review).toBe('needs_review');
+    leaveOutRows(db, id, [2, 3], true);
+    v = getDraftView(db, id);
+    expect(v.summary).toMatchObject({ accepted: 1, discarded: 2 });
+    const r = commitDraft(db, c.importsDir, id, { name: 'Upline' });
+    expect(r.summary).toMatchObject({ accepted: 1, discarded: 2 });
+    expect(db.prepare('SELECT source_page FROM lead').all()).toEqual([{ source_page: 1 }]);
+    expect(() => leaveOutRows(db, id, [1], true)).toThrow(/already finished/);
+  });
 });
 
 describe('spreadsheet drafts and the Status column', () => {
@@ -377,6 +406,22 @@ describe('spreadsheet drafts and the Status column', () => {
       ['Pat Six', 'new', null],
     ]); // appointments set are not called again
     expect(db.prepare('SELECT count(*) n FROM appointment').get()).toEqual({ n: 0 }); // appointments live in Unitrust
+  });
+
+  it('a spreadsheet lead you untick is left out, and one that needed a look no longer holds up the import', () => {
+    const { c, db } = tempDb();
+    const { id } = createSheetDraft(db, c.importsDir, { fileName: 'leads.xlsx', sha256: 'abe', bytes: Buffer.from('x') }, sheet, mapping);
+    expect(leaveOutRows(db, id, [2, 7], true).updated).toBe(2);
+    const v = getDraftView(db, id);
+    expect(v.rows.filter((r) => r.review === 'discarded').map((r) => r.row_number)).toEqual([2, 6, 7]);
+    // Lead 6 needed a look; left out, it no longer holds up the import.
+    expect(v.needs_review).toBe(0);
+    expect(leaveOutRows(db, id, [2], true).updated).toBe(0);
+    const r = commitDraft(db, c.importsDir, id, { name: 'Sheet' });
+    expect(r.summary.accepted).toBe(3);
+    expect((db.prepare('SELECT full_name_raw n FROM lead l JOIN import_row r ON r.id = l.import_row_id ORDER BY r.row_number').all() as { n: string }[]).map((l) => l.n)).toEqual([
+      'Pat Two', 'Pat Three', 'Pat Four',
+    ]);
   });
 
   it('calling can be limited to counties, or to area codes linked to counties (never the lead\'s own area code)', () => {

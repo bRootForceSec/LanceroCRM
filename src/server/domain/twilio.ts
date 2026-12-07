@@ -54,13 +54,24 @@ export interface CallRecord {
   raw: unknown;
 }
 
-interface TwilioCall {
+export interface TwilioCall {
   sid: string;
   status: string;
+  from?: string;
+  to?: string;
+  parent_call_sid?: string | null;
   /** outbound-api: a call the CRM asked Twilio to make (the lead's call into a 3-way room). */
   direction?: string;
   start_time: string | null;
   end_time: string | null;
+  duration: string | null;
+}
+
+/** A recording Twilio made (a voicemail, from the "incoming" Bin's Record). */
+export interface TwilioRecording {
+  sid: string;
+  call_sid: string;
+  status: string;
   duration: string | null;
 }
 
@@ -272,6 +283,44 @@ export class TwilioApi {
     if (parent.direction === 'outbound-api') return readCallRecord(parent, [parent]);
     const kids = await this.get<{ calls: TwilioCall[] }>(`/Calls.json?ParentCallSid=${callSid}&PageSize=20`);
     return readCallRecord(parent, kids.calls ?? []);
+  }
+
+  // ---------- calls to your numbers, and their voicemails ----------
+
+  /**
+   * Calls people made to your numbers since the start of `sinceDay` (YYYY-MM-DD), newest first. The browser phone's own
+   * calls come in to Twilio too (from client:…), so they're left out.
+   */
+  async callsIn(sinceDay: string): Promise<TwilioCall[]> {
+    const r = await this.get<{ calls?: TwilioCall[] }>(`/Calls.json?StartTime%3E=${sinceDay}&PageSize=200`);
+    return (r.calls ?? []).filter((c) => c.direction === 'inbound' && !!c.from && !c.from.startsWith('client:') && !c.parent_call_sid);
+  }
+
+  /** The legs a call made: the incoming Bin's ring to the CRM. */
+  async childCalls(callSid: string): Promise<TwilioCall[]> {
+    return (await this.get<{ calls?: TwilioCall[] }>(`/Calls.json?ParentCallSid=${callSid}&PageSize=20`)).calls ?? [];
+  }
+
+  /** What Twilio recorded on a call (a voicemail). */
+  async recordings(callSid: string): Promise<TwilioRecording[]> {
+    if (!/^CA[0-9a-f]{32}$/i.test(callSid)) throw new DomainError('not a Twilio call id');
+    return (await this.get<{ recordings?: TwilioRecording[] }>(`/Recordings.json?CallSid=${callSid}&PageSize=20`)).recordings ?? [];
+  }
+
+  /** A recording's sound, as MP3. */
+  async recordingAudio(recordingSid: string): Promise<Buffer> {
+    if (!/^RE[0-9a-f]{32}$/i.test(recordingSid)) throw new DomainError('not a Twilio recording id');
+    const auth = Buffer.from(`${this.creds.api_key_sid}:${this.creds.api_key_secret}`).toString('base64');
+    const r = await this.fetcher(`${API}/Accounts/${this.creds.account_sid}/Recordings/${recordingSid}.mp3`, { headers: { authorization: `Basic ${auth}` } });
+    if (r.status === 404) throw new DomainError('Twilio no longer has this voicemail', 404);
+    if (!r.ok || !r.arrayBuffer) throw new DomainError(`Twilio answered ${r.status} for the voicemail`, 502);
+    return Buffer.from(await r.arrayBuffer());
+  }
+
+  /** The call a leg belongs to: the caller's side of a call that rang the CRM. */
+  async parentOf(callSid: string): Promise<string> {
+    if (!/^CA[0-9a-f]{32}$/i.test(callSid)) throw new DomainError('not a Twilio call id');
+    return (await this.get<TwilioCall>(`/Calls/${callSid}.json`)).parent_call_sid ?? callSid;
   }
 
   // ---------- 3-way calls: a conference room per dial, named for the dial ----------

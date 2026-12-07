@@ -529,6 +529,25 @@ th button.sort { background: none; border: 0; padding: 0; font: inherit; font-we
 .status-chip.c-red { background: #b3261e; }
 .status-chip.c-purple { background: #5b3fc4; }
 
+/* The Leads Status filter: looks like the other filter dropdowns, opens a list of tick boxes over the page. */
+.status-filter { position: relative; }
+.status-filter summary { list-style: none; cursor: pointer; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; white-space: nowrap; }
+.status-filter summary::-webkit-details-marker { display: none; }
+.status-filter summary::after { content: ' ▾'; }
+.status-filter-menu { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; min-width: 220px; display: flex; flex-direction: column; gap: 2px; padding: 6px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 16px rgba(0, 0, 0, .2); }
+.status-filter-menu label { display: flex; align-items: center; gap: 6px; padding: 3px 4px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+.status-filter-menu label:hover { background: var(--panel-2); }
+.status-filter-menu .status-count { color: var(--muted); }
+.status-filter-menu .btn { align-self: flex-start; margin-top: 4px; }
+.status-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.status-dot.c-gray { background: #5f6368; }
+.status-dot.c-blue { background: #1a5fb4; }
+.status-dot.c-green { background: #26722b; }
+.status-dot.c-yellow { background: #8a6100; }
+.status-dot.c-orange { background: #a8461b; }
+.status-dot.c-red { background: #b3261e; }
+.status-dot.c-purple { background: #5b3fc4; }
+
 /* Calling from the computer: the TwiML to paste in Settings. */
 .twiml { display: block; margin-top: 6px; }
 .twiml pre { margin: 4px 0 0; padding: 6px 8px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 4px; overflow-x: auto; font-size: 12px; }
@@ -543,6 +562,7 @@ th button.sort { background: none; border: 0; padding: 0; font: inherit; font-we
 .call-bar .num { color: var(--muted); }
 .call-bar.live, .call-bar.ringing-in { background: color-mix(in srgb, var(--good) 28%, var(--panel)); border-bottom-color: var(--good); }
 .call-bar.ringing-in { animation: call-ring 1.2s ease-in-out infinite; }
+.call-bar.next { background: color-mix(in srgb, var(--accent) 22%, var(--panel)); border-bottom-color: var(--accent); }
 .call-bar.ended, .call-bar.error { background: color-mix(in srgb, var(--bad) 28%, var(--panel)); border-bottom-color: var(--bad); }
 .call-bar.live .num, .call-bar.ringing-in .num, .call-bar.ended .muted, .call-bar.error .muted { color: var(--text); }
 .call-bar .countdown { font-weight: 600; }
@@ -675,6 +695,7 @@ table.grid tr.total-row td { font-weight: 600; border-top: 2px solid var(--borde
 :root[data-theme='lancero'] .btn.danger { border-color: rgba(229, 128, 111, .55); }
 :root[data-theme='lancero'] input,
 :root[data-theme='lancero'] select,
+:root[data-theme='lancero'] .status-filter summary,
 :root[data-theme='lancero'] textarea { background: #0f0f11; border-color: #2b2924; transition: border-color .15s, box-shadow .15s; }
 :root[data-theme='lancero'] input:focus,
 :root[data-theme='lancero'] select:focus,
@@ -705,3 +726,13 @@ table.grid tr.total-row td { font-weight: 600; border-top: 2px solid var(--borde
 :root[data-theme='lancero'] .toast.error { background: #3a1a16; border-color: rgba(229, 128, 111, .6); color: #ffe3dd; }
 :root[data-theme='lancero'] .lookup-results,
 :root[data-theme='lancero'] .badge { background: #18181a; }
+.call-bar .missed-btn { color: var(--bad); font-weight: 600; }
+.call-bar-panel.missed-calls { width: min(560px, calc(100vw - 24px)); max-height: 60vh; overflow: auto; display: flex; flex-direction: column; align-items: stretch; }
+.call-bar-panel.missed-calls ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.call-bar-panel.missed-calls li { display: flex; flex-direction: column; gap: 4px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+.call-bar-panel.missed-calls li .row { gap: 8px; align-items: center; flex-wrap: wrap; }
+.call-bar-panel.missed-calls .grow { flex: 1; }
+.voicemail { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.voicemail audio { height: 32px; width: 100%; max-width: 360px; }
+.voicemail .transcript { font-style: italic; white-space: pre-wrap; }
+.history li.call-in { border-left: 3px solid var(--accent); padding-left: 8px; }

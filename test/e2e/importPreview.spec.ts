@@ -95,3 +95,29 @@ test('screenshots picked together import as one file, one page (lead) each', asy
   expect(draft.file_name).toMatch(/^Screenshots \d{4}-\d{2}-\d{2}\.pdf$/);
   expect(draft.progress.total).toBe(2);
 });
+
+test('a lead you untick is not imported, and ticking it again puts it back', async ({ page }) => {
+  await page.goto(launchUrl);
+  await page.locator('.topbar nav').getByRole('button', { name: 'Import', exact: true }).click();
+  const file = path.join(dataDir, 'Upline leads.csv');
+  fs.copyFileSync('test/fixtures/sample-leads.csv', file);
+  await page.locator('input[type=file]:not([webkitdirectory])').setInputFiles(file);
+  await expect(page.getByText('Match the columns')).toBeVisible();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByText('2 leads need a look')).toBeVisible();
+  // Every lead starts ticked. The upline said to leave out Ann Lee, and the two with no phone (rows 5 and 6).
+  await expect(page.getByLabel('Import Row 4')).toBeChecked();
+  await page.getByLabel('Import Row 4').click();
+  await expect(page.getByLabel('Import Row 4')).not.toBeChecked();
+  await page.getByLabel('Import Row 5').click();
+  await page.getByLabel('Import Row 6').click({ modifiers: ['Shift'] });
+  await expect(page.getByLabel('Import Row 6')).not.toBeChecked();
+  await expect(page.getByText('need a look')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Import 3 leads' })).toBeEnabled();
+  await page.screenshot({ path: 'test-results/leave-out.png', fullPage: true });
+
+  // Tick Ann Lee again.
+  await page.getByLabel('Import Row 4').click();
+  await expect(page.getByLabel('Import Row 4')).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Import 4 leads' })).toBeEnabled();
+});
