@@ -4,18 +4,28 @@ import { useApp } from '../App';
 import type { PhoneCheck, PhoneStatus } from '../../shared/phone';
 
 // Settings → Calling, when the Dial button calls from this computer: your Twilio keys (kept in the secrets file, never
-// shown again), the TwiML App, the two TwiML Bins to paste in Twilio, and a check that it all works. Until it's set up,
+// shown again), the TwiML App, the three TwiML Bins to paste in Twilio (the 3-way switch picks which outgoing one the
+// TwiML App uses), and a check that it all works. Until it's set up,
 // a practice phone stands in on the Calling screen.
+
+type BinUrlKey = 'outgoing_url' | 'outgoing_3way_url' | 'incoming_url';
+const BINS = [['outgoing', 'outgoing_url'], ['outgoing_3way', 'outgoing_3way_url'], ['incoming', 'incoming_url']] as const;
+const BIN_NAMES: Record<BinUrlKey, string> = { outgoing_url: 'Outgoing', outgoing_3way_url: 'Outgoing (3-way)', incoming_url: 'Incoming' };
+const binUrls = (s: PhoneStatus): Record<BinUrlKey, string> => ({
+  outgoing_url: s.settings.outgoing_url ?? '',
+  outgoing_3way_url: s.settings.outgoing_3way_url ?? '',
+  incoming_url: s.settings.incoming_url ?? '',
+});
 
 export function PhoneCard() {
   const { toast } = useApp();
   const [v, setV] = useState<PhoneStatus | null>(null);
   const [keys, setKeys] = useState({ account_sid: '', api_key_sid: '', api_key_secret: '' });
   const [app, setApp] = useState('');
-  const [incoming, setIncoming] = useState('');
+  const [urls, setUrls] = useState<Record<BinUrlKey, string>>({ outgoing_url: '', outgoing_3way_url: '', incoming_url: '' });
   const [busy, setBusy] = useState(false);
   const [checked, setChecked] = useState<PhoneCheck | null>(null);
-  const load = useCallback(() => api.get<PhoneStatus>('/phone').then((s) => { setV(s); setApp(s.settings.twiml_app_sid ?? ''); setIncoming(s.settings.incoming_url ?? ''); }).catch((e: Error) => toast(e.message, 'error')), [toast]);
+  const load = useCallback(() => api.get<PhoneStatus>('/phone').then((s) => { setV(s); setApp(s.settings.twiml_app_sid ?? ''); setUrls(binUrls(s)); }).catch((e: Error) => toast(e.message, 'error')), [toast]);
   useEffect(() => void load(), [load]);
   if (!v) return null;
 
@@ -45,12 +55,16 @@ export function PhoneCard() {
     const r = await run(() => api.put<PhoneStatus>('/phone/settings', { twiml_app_sid: app.trim() || null }), 'TwiML App saved');
     if (r) setV(r);
   };
-  const saveIncoming = async () => {
-    const r = await run(() => api.put<PhoneStatus>('/phone/settings', { incoming_url: incoming.trim() || null }), 'Incoming Bin URL saved');
+  const saveUrl = async (k: BinUrlKey) => {
+    const r = await run(() => api.put<PhoneStatus>('/phone/settings', { [k]: urls[k].trim() || null }), `${BIN_NAMES[k]} Bin URL saved`);
     if (r) setV(r);
   };
   const saveThreeWay = async (on: boolean) => {
-    const r = await run(() => api.put<PhoneStatus>('/phone/settings', { three_way: on }), on ? '3-way calls on. Paste the "Outgoing (3-way)" Bin in Twilio now.' : '3-way calls off. Paste the "Outgoing" Bin back in Twilio.');
+    const twilio = v.provider === 'twilio';
+    const r = await run(
+      () => api.put<PhoneStatus>('/phone/settings', { three_way: on }),
+      `3-way calls ${on ? 'on' : 'off'}${twilio ? `. Your TwiML App now uses the "${on ? 'Outgoing (3-way)' : 'Outgoing'}" Bin.` : ''}`,
+    );
     if (r) setV(r);
   };
   const check = async () => {
@@ -103,16 +117,7 @@ export function PhoneCard() {
             <input aria-label="TwiML App SID" placeholder="AP…" value={app} onChange={(e) => setApp(e.target.value)} />
             <button className="btn small" disabled={busy || app.trim() === (v.settings.twiml_app_sid ?? '')} onClick={saveApp}>Save</button>
           </span>
-          <span className="help">Voice → TwiML Apps → create one, with its Voice Request URL set to the "outgoing" TwiML Bin's URL below.</span>
-        </span>
-
-        <label>Incoming Bin URL</label>
-        <span>
-          <span className="row" style={{ gap: 6 }}>
-            <input aria-label="Incoming TwiML Bin URL" placeholder="https://handler.twilio.com/twiml/EH…" value={incoming} onChange={(e) => setIncoming(e.target.value)} />
-            <button className="btn small" disabled={busy || incoming.trim() === (v.settings.incoming_url ?? '')} onClick={saveIncoming}>Save</button>
-          </span>
-          <span className="help">The "incoming" Bin's URL. Numbers you buy with New number send their calls there, so callbacks ring here.</span>
+          <span className="help">Voice → TwiML Apps → create one. Once the outgoing Bins' URLs are saved below, the CRM sets its Request URL for you.</span>
         </span>
 
         <label>3-way calls</label>
@@ -123,28 +128,38 @@ export function PhoneCard() {
           <span className="help">
             Each call becomes a private Twilio conference room: you join it, and the CRM calls the lead in, then anyone you add.
             Twilio charges about $0.0018 a minute for each person in the room on top of the call (about 22¢ an hour for a 2-person call).
-            Needs the "Outgoing (3-way)" Bin below as your TwiML App's Request URL, in place of "Outgoing". Turned off, calls work as before.
+            Turning it on or off points your TwiML App at the matching outgoing Bin below, so there's nothing to change in Twilio. Turned off, calls work as before.
           </span>
         </span>
 
         <label>TwiML Bins</label>
         <span>
           <span className="help">
-            In Twilio, make TwiML Bins (Develop → TwiML Bins) with this text. "Outgoing" calls the lead from your caller ID; use its URL on the TwiML App
-            {v.settings.three_way ? ' (with 3-way calls on, use "Outgoing (3-way)" instead)' : ''}.
-            "Incoming" rings this CRM when someone calls one of your numbers back; put its URL on each number (Phone Numbers → your number → A call comes in).
+            In Twilio, make three TwiML Bins (Develop → TwiML Bins) with this text, and paste each Bin's URL here. "Outgoing" calls the lead from your caller ID,
+            "Outgoing (3-way)" puts you in a room the CRM calls the lead into, and the 3-way switch picks which one your TwiML App uses
+            (now: {v.settings.three_way ? '"Outgoing (3-way)"' : '"Outgoing"'}). "Incoming" rings this CRM when someone calls one of your numbers back;
+            numbers you buy with New number get it, and put it on your other numbers yourself (Phone Numbers → your number → A call comes in).
           </span>
-          {(v.settings.three_way ? (['outgoing_3way', 'incoming'] as const) : (['outgoing', 'incoming'] as const)).map((w) => (
+          {BINS.map(([w, k]) => (
             <span key={w} className="twiml">
-              <b>{w === 'outgoing' ? 'Outgoing' : w === 'outgoing_3way' ? 'Outgoing (3-way)' : 'Incoming'}</b> <button className="btn small" onClick={() => void copy(v.twiml[w], w)}>Copy</button>
+              <b>{BIN_NAMES[k]}</b> <button className="btn small" onClick={() => void copy(v.twiml[w], w)}>Copy</button>
               <pre>{v.twiml[w]}</pre>
+              <span className="row" style={{ gap: 6 }}>
+                <input aria-label={`${BIN_NAMES[k]} TwiML Bin URL`} placeholder="https://handler.twilio.com/twiml/EH…" value={urls[k]} onChange={(e) => setUrls({ ...urls, [k]: e.target.value })} />
+                <button className="btn small" disabled={busy || urls[k].trim() === (v.settings[k] ?? '')} onClick={() => void saveUrl(k)}>Save</button>
+              </span>
             </span>
           ))}
         </span>
       </div>
       {checked && (
         <div className="help">
-          {checked.app_url && <p>Your TwiML App sends calls to <code>{checked.app_url}</code>. That should be the "outgoing" Bin's URL.</p>}
+          {checked.app_url && (
+            <p>
+              Your TwiML App sends calls to <code>{checked.app_url}</code>
+              {checked.app_bin ? `, the "${BIN_NAMES[`${checked.app_bin}_url`]}" Bin.` : '.'}
+            </p>
+          )}
           {checked.errors.length === 0 ? <p>Twilio has no recent errors.</p> : (
             <>
               <p>Twilio's latest errors (Monitor → Errors in Twilio), newest first:</p>

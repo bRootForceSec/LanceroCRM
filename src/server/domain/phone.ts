@@ -9,7 +9,7 @@ import type { Fetch } from './googleCalendar.js';
 import { TwilioApi, voiceToken, type CallRecord, type TwilioCreds } from './twilio.js';
 import { addBoughtNumber, markReleased, numbersToRelease } from './numbers.js';
 import {
-  DEFAULT_PHONE, PhoneSettings, TWILIO_SECRETS, TwilioKeys, twimlBins,
+  DEFAULT_PHONE, PhoneSettings, TWILIO_SECRETS, TwilioKeys, outgoingUrlFor, twimlBins,
   legDone, type AvailableNumber, type DialStarted, type DialState, type LegStatus, type PhoneProviderName, type PhoneStatus, type PhoneToken,
   type RoomStatus,
 } from '../../shared/phone.js';
@@ -297,8 +297,25 @@ export class Phone {
     return this.status();
   }
 
-  saveSettings(input: unknown): PhoneStatus {
-    setSetting(this.db, SETTINGS, PhoneSettings.parse({ ...loadPhoneSettings(this.db), ...(input as object) }));
+  /**
+   * Saves the settings. With Twilio set up, the TwiML App's Request URL follows the 3-way switch: turning it on points
+   * the App at the "outgoing (3-way)" Bin, off at the "outgoing" one, and saving the App or that Bin's URL points it
+   * again. Twilio is told first, so a switch Twilio refused isn't saved as done.
+   */
+  async saveSettings(input: unknown): Promise<PhoneStatus> {
+    const was = loadPhoneSettings(this.db);
+    const next = PhoneSettings.parse({ ...was, ...(input as object) });
+    const c = this.creds();
+    const url = outgoingUrlFor(next);
+    if (c && next.twiml_app_sid) {
+      if (next.three_way !== was.three_way && !url) {
+        throw new DomainError(`Paste the "${next.three_way ? 'Outgoing (3-way)' : 'Outgoing'}" Bin's URL first, so the CRM can point your TwiML App at it.`);
+      }
+      if (url && (url !== outgoingUrlFor(was) || next.twiml_app_sid !== was.twiml_app_sid)) {
+        await new TwilioApi(c, this.fetcher).setAppUrl(next.twiml_app_sid, url);
+      }
+    }
+    setSetting(this.db, SETTINGS, next);
     return this.status();
   }
 
@@ -307,7 +324,7 @@ export class Phone {
     const c = this.creds();
     if (!c) throw new DomainError('save your Twilio Account SID and API key first');
     const st = loadPhoneSettings(this.db);
-    return new TwilioApi(c, this.fetcher).check(st.twiml_app_sid, st.incoming_url);
+    return new TwilioApi(c, this.fetcher).check(st);
   }
 
   /**
@@ -377,7 +394,7 @@ export class Phone {
     if (existing?.lead) return { lead_sid: existing.lead.sid, problem: null };
     const api = this.api();
     if (await api.hasChildCalls(browser_sid)) {
-      return { lead_sid: null, problem: '3-way calls are on, but your TwiML App still has the 1-to-1 outgoing Bin, so Add a caller and Hold won\'t work on this call. Paste the "Outgoing (3-way)" Bin in Twilio (Settings → Calling).' };
+      return { lead_sid: null, problem: '3-way calls are on, but your TwiML App still has the 1-to-1 outgoing Bin, so Add a caller and Hold won\'t work on this call. Save the "Outgoing (3-way)" Bin\'s URL in Settings → Calling, then turn 3-way calls off and on again.' };
     }
     const sid = await api.addParticipant(dialId, d.from_e164!, d.to_e164, 'lead');
     this.rooms.set(dialId, { sid: null, lead: { sid, hold: false }, others: [] });

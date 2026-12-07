@@ -23,6 +23,9 @@ const AC = `AC${'a'.repeat(32)}`;
 const SK = `SK${'b'.repeat(32)}`;
 const AP = `AP${'c'.repeat(32)}`;
 const SECRET = 'the-api-key-secret-0123456789';
+const OUT = 'https://handler.twilio.com/twiml/EHout';
+const OUT3 = 'https://handler.twilio.com/twiml/EHout3';
+const IN = 'https://handler.twilio.com/twiml/EHin';
 const sid = (n: number) => `CA${String(n).padStart(32, '0')}`;
 const key = () => `k-${uuidv7()}`;
 
@@ -46,6 +49,8 @@ class FakeTwilio {
   /** The TwiML App's Request URL, and Twilio's Debugger errors. */
   appUrl: string | null = 'https://handler.twilio.com/twiml/EHout';
   alerts: Record<string, string>[] = [];
+  /** Each Request URL the CRM set on the TwiML App. */
+  pointed: string[] = [];
   bought = 0;
   /** 3-way rooms by name: who was called in, and who's on hold. */
   rooms = new Map<string, { sids: string[]; hold: Set<string> }>();
@@ -94,6 +99,12 @@ class FakeTwilio {
     if (url.endsWith('/OutgoingCallerIds.json?PageSize=1000')) return ok({ outgoing_caller_ids: this.verified.map((phone_number) => ({ phone_number })) });
     if (url.endsWith(`/Accounts/${AC}.json`)) return { ok: false, status: 401, json: async () => ({ code: 20003, message: 'Authenticate' }), text: async () => '' };
     if (url.endsWith(`/Accounts/${AC}/Calls.json?PageSize=1`)) return ok({ calls: [] });
+    if (url.endsWith(`/Applications/${AP}.json`) && init?.method === 'POST') {
+      const p = new URLSearchParams(init.body ?? '');
+      this.appUrl = p.get('VoiceUrl');
+      this.pointed.push(this.appUrl!);
+      return ok({ friendly_name: 'CRM calls', voice_url: this.appUrl });
+    }
     if (url.endsWith(`/Applications/${AP}.json`)) return ok({ friendly_name: 'CRM calls', voice_url: this.appUrl });
     if (url.startsWith('https://monitor.twilio.com/v1/Alerts')) return ok({ alerts: this.alerts });
     if (url.includes('/AvailablePhoneNumbers/US/Local.json?AreaCode=614')) {
@@ -139,18 +150,18 @@ beforeEach(async () => {
   phone = new Phone(db, secrets, twilio.fetch);
 });
 
-const setUpTwilio = () => {
+const setUpTwilio = async () => {
   phone.saveKeys({ account_sid: AC, api_key_sid: SK, api_key_secret: SECRET });
-  phone.saveSettings({ twiml_app_sid: AP });
+  await phone.saveSettings({ twiml_app_sid: AP });
 };
 
 describe('calling from the computer', () => {
-  it('uses the fake phone until the Twilio keys and TwiML App are saved, and says what is missing', () => {
+  it('uses the fake phone until the Twilio keys and TwiML App are saved, and says what is missing', async () => {
     expect(phone.status()).toMatchObject({ provider: 'fake', missing: ['your Twilio Account SID and API key', 'the SID of your TwiML App'] });
     expect(phone.token(false)).toEqual({ provider: 'fake', identity: 'crm', three_way: false });
     phone.saveKeys({ account_sid: AC, api_key_sid: SK, api_key_secret: SECRET });
     expect(phone.status()).toMatchObject({ provider: 'fake', missing: ['the SID of your TwiML App'] });
-    phone.saveSettings({ twiml_app_sid: AP });
+    await phone.saveSettings({ twiml_app_sid: AP });
     const s = phone.status();
     expect(s).toMatchObject({ provider: 'twilio', missing: [], saved: { twilio_account_sid: true, twilio_api_key_sid: true, twilio_api_key_secret: true } });
     expect(JSON.stringify(s)).not.toContain(SECRET);
@@ -181,7 +192,7 @@ describe('calling from the computer', () => {
     await expect(phone.startDial({ lead_id: jane, to_e164: '+13125550000', idempotency_key: key() })).rejects.toThrow(/this lead's numbers/);
     // Twilio needs a caller ID; the fake phone doesn't.
     expect((await phone.startDial({ lead_id: jane, to_e164: janePhone, idempotency_key: key() })).from_e164).toBeNull();
-    setUpTwilio();
+    await setUpTwilio();
     await expect(phone.startDial({ lead_id: jane, to_e164: janePhone, idempotency_key: key() })).rejects.toThrow(/caller ID/);
   });
 
@@ -221,7 +232,7 @@ describe('calling from the computer', () => {
   });
 
   it("fills in ring and talk time from Twilio's record of the call once it's in", async () => {
-    setUpTwilio();
+    await setUpTwilio();
     const a = await phone.startDial({ lead_id: jane, to_e164: janePhone, from_number_id: num, idempotency_key: key() });
     const b = await phone.startDial({ lead_id: jane, to_e164: janePhone, from_number_id: num, idempotency_key: key() });
     phone.dialEvent(a.dial_id, { state: 'ended', provider_call_id: sid(1) });
@@ -261,7 +272,7 @@ describe('calling from the computer', () => {
   });
 
   it("refuses a caller ID that isn't on your Twilio account, and takes one you verified or just added", async () => {
-    setUpTwilio();
+    await setUpTwilio();
     const cell = uuidv7();
     db.prepare("INSERT INTO caller_number (id, e164, label, created_at) VALUES (?, '+15745550123', 'My cell', ?)").run(cell, new Date().toISOString());
     await expect(phone.startDial({ lead_id: jane, to_e164: janePhone, from_number_id: cell, idempotency_key: key() }))
@@ -282,7 +293,7 @@ describe('calling from the computer', () => {
   });
 
   it("dials anyway when Twilio can't be asked which numbers are yours", async () => {
-    setUpTwilio();
+    await setUpTwilio();
     const cell = uuidv7();
     db.prepare("INSERT INTO caller_number (id, e164, label, created_at) VALUES (?, '+15745550124', 'Cell', ?)").run(cell, new Date().toISOString());
     const down = new Phone(db, secrets, async () => { throw new Error('offline'); });
@@ -305,8 +316,9 @@ describe('3-way calls', () => {
   };
 
   it('calls the lead into a room, adds someone, holds, drops them, and hangs everyone up', async () => {
-    setUpTwilio();
-    phone.saveSettings({ three_way: true });
+    await setUpTwilio();
+    await phone.saveSettings({ outgoing_3way_url: OUT3 });
+    await phone.saveSettings({ three_way: true });
     expect(phone.token(false)).toMatchObject({ provider: 'twilio', three_way: true });
     const d = await phone.startDial({ lead_id: jane, to_e164: janePhone, from_number_id: num, idempotency_key: key() });
     expect(d.three_way).toBe(true);
@@ -344,9 +356,43 @@ describe('3-way calls', () => {
     await expect(phone.room(d.dial_id)).rejects.toThrow(/ended/);
   });
 
+  it('the switch points the TwiML App at the matching outgoing Bin', async () => {
+    // Before Twilio is set up, the switch just saves.
+    await phone.saveSettings({ three_way: true });
+    await phone.saveSettings({ three_way: false });
+    expect(twilio.pointed).toEqual([]);
+
+    await setUpTwilio();
+    twilio.appUrl = 'https://example.com/old';
+    // Without the Bin's URL saved, the switch can't point the App anywhere, so it's refused.
+    await expect(phone.saveSettings({ three_way: true })).rejects.toThrow(/Paste the "Outgoing \(3-way\)" Bin's URL first/);
+    expect(phone.status().settings.three_way).toBe(false);
+
+    // Saving the outgoing Bin's URL (3-way off) points the App at it; the 3-way one waits for the switch.
+    await phone.saveSettings({ outgoing_url: OUT, incoming_url: IN });
+    await phone.saveSettings({ outgoing_3way_url: OUT3 });
+    expect(twilio.pointed).toEqual([OUT]);
+    expect(await phone.check()).toMatchObject({ app_url: OUT, app_bin: 'outgoing' });
+
+    await phone.saveSettings({ three_way: true });
+    expect(twilio.appUrl).toBe(OUT3);
+    expect(await phone.check()).toMatchObject({ app_url: OUT3, app_bin: 'outgoing_3way' });
+    // Changed in Twilio by hand: the check says so, and how to fix it.
+    twilio.appUrl = OUT;
+    await expect(phone.check()).rejects.toThrow(/doesn't send calls to the "Outgoing \(3-way\)" Bin.*off and on again/);
+
+    await phone.saveSettings({ three_way: false });
+    await phone.saveSettings({ three_way: true });
+    await phone.saveSettings({ three_way: false });
+    expect(twilio.pointed).toEqual([OUT, OUT3, OUT, OUT3, OUT]);
+    expect(twilio.seen.filter((s) => s.method === 'POST' && s.url.includes('/Applications/')).every((s) => new URLSearchParams(s.body).get('VoiceMethod') === 'POST')).toBe(true);
+  });
+
   it("calls nobody when the TwiML App still has the 1-to-1 Bin (the lead was already dialed)", async () => {
-    setUpTwilio();
-    phone.saveSettings({ three_way: true });
+    await setUpTwilio();
+    await phone.saveSettings({ outgoing_3way_url: OUT3 });
+    await phone.saveSettings({ three_way: true });
+    twilio.appUrl = OUT; // someone set it back by hand in Twilio
     const d = await phone.startDial({ lead_id: jane, to_e164: janePhone, from_number_id: num, idempotency_key: key() });
     const r = await phone.callLead(d.dial_id, { browser_sid: browser(600, true) });
     expect(r).toMatchObject({ lead_sid: null, problem: expect.stringMatching(/Outgoing \(3-way\)/) });
@@ -367,8 +413,8 @@ describe('3-way calls', () => {
 
 describe('New number', () => {
   it("buys a number Twilio has free, makes callbacks ring here, and releases the burned one after 14 days unless you keep it", async () => {
-    setUpTwilio();
-    phone.saveSettings({ incoming_url: 'https://handler.twilio.com/twiml/EH0123456789' });
+    await setUpTwilio();
+    await phone.saveSettings({ incoming_url: 'https://handler.twilio.com/twiml/EH0123456789' });
     const found = await phone.availableNumbers('614');
     // Twilio leaves the town out of some: the rate center stands in. Listed by town.
     expect(found).toEqual({ monthly_price: 1.15, numbers: [
@@ -421,7 +467,7 @@ describe('phone routes', () => {
     r = await app.inject({ method: 'PUT', url: '/api/phone/settings', headers: write, payload: { twiml_app_sid: AP } });
     expect(r.json().provider).toBe('twilio');
     r = await app.inject({ method: 'POST', url: '/api/phone/check', headers: write, payload: {} });
-    expect(r.json()).toEqual({ account: `account ${AC}`, app: 'CRM calls', app_url: 'https://handler.twilio.com/twiml/EHout', errors: [] });
+    expect(r.json()).toEqual({ account: `account ${AC}`, app: 'CRM calls', app_url: 'https://handler.twilio.com/twiml/EHout', app_bin: null, errors: [] });
     r = await app.inject({ method: 'POST', url: '/api/phone/token', headers: write, payload: { fresh: true } });
     expect(r.json()).toMatchObject({ provider: 'twilio', identity: 'crm' });
     r = await app.inject({ method: 'POST', url: '/api/phone/dials', headers: write, payload: { lead_id: jane, to_e164: janePhone, from_number_id: num, idempotency_key: key() } });
