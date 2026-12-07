@@ -3,7 +3,6 @@ import { api, ApiError, fmtMoney, fmtPhone, type AddResult } from '../api';
 import { useApp } from '../App';
 import { ReviewWindow } from '../components/ReviewWindow';
 import type { DraftView, DraftRow, DraftSummary } from '../importTypes';
-import { readLeadNumbers } from '../../shared/drafts';
 import { showImportedLeads } from './LeadsPage';
 import { useLeadTypes } from '../leadTypes';
 import { getStored, setStored } from '../storage';
@@ -29,13 +28,10 @@ export function DraftScreen({ id, onLeave, onGone, onCommitted }: {
   const [v, setV] = useState<DraftView | null>(null);
   const [review, setReview] = useState<{ rows: number[]; start: number } | null>(null);
   const [filter, setFilter] = useState<'all' | 'look' | 'out'>('all');
-  const [checked, setChecked] = useState<Set<number>>(new Set());
   const lastClicked = useRef<number | null>(null);
   const [setTo, setSetTo] = useState('');
   const [byCounty, setByCounty] = useState('');
   const [range, setRange] = useState({ from: '', to: '' });
-  /** Numbers to leave out, as you were given them: "3, 17 and 26". */
-  const [outText, setOutText] = useState('');
   const [batch, setBatch] = useState({ name: '', purchased_count: '', cost_total: '', notes: '' });
   /** New imports go straight onto the call list unless you untick this. */
   // Remembers your last choice: with a rule that adds today's imports in its turn, you'll usually leave it off.
@@ -90,8 +86,8 @@ export function DraftScreen({ id, onLeave, onGone, onCommitted }: {
   const priced = willImport.map((r) => (typeOf(r) ? prices.get(typeOf(r)!) ?? null : null));
   const costFromTypes = priced.length && priced.every((x) => x != null) ? priced.reduce((a, b) => a! + b!, 0) : null;
   const label = (r: DraftRow) => (v.kind === 'sheet' ? `Row ${r.row_number}` : `Page ${r.page}`);
-  const numberWord = v.kind === 'sheet' ? 'lead' : 'page';
-  const tickedOut = v.rows.filter((r) => checked.has(r.row_number) && r.review === 'discarded').length;
+  /** A lead's tick: on unless you left it out. */
+  const ticked = (r: DraftRow) => r.review !== 'discarded';
   const shown = v.rows.filter((r) =>
     filter === 'all' ? true : filter === 'look' ? r.review === 'needs_review' : r.status !== 'accepted',
   );
@@ -100,7 +96,6 @@ export function DraftScreen({ id, onLeave, onGone, onCommitted }: {
     try {
       const r = await api.post<{ updated: number }>(`/drafts/${id}/type`, { lead_type: code || null, ...sel });
       toast(`Lead type set on ${r.updated} lead${r.updated === 1 ? '' : 's'}`);
-      setChecked(new Set());
       await load();
     } catch (e: any) {
       toast(e.message, 'error');
@@ -112,42 +107,26 @@ export function DraftScreen({ id, onLeave, onGone, onCommitted }: {
     await load();
   };
 
-  const leaveOut = async (sel: { leads?: number[]; rows?: number[] }, putBack = false) => {
-    const which = v.rows.filter((r) => sel.leads?.includes(r.lead_number) || sel.rows?.includes(r.row_number));
+  const tick = async (rows: number[], on: boolean) => {
     try {
-      const r = await api.post<{ updated: number }>(`/drafts/${id}/leave-out`, { ...sel, put_back: putBack });
-      const names = which.slice(0, 5).map((x) => `${numberWord} ${x.lead_number}${x.name ? ` (${x.name})` : ''}`).join(', ');
-      const more = which.length > 5 ? ` and ${which.length - 5} more` : '';
-      toast(r.updated ? `${putBack ? 'Put back' : 'Left out'} ${names}${more}` : putBack ? 'Those leads were not left out.' : 'Those leads were already left out.');
-      setChecked(new Set());
-      if (sel.leads) setOutText('');
+      await api.post(`/drafts/${id}/leave-out`, { rows, put_back: on });
       await load();
     } catch (e: any) {
       toast(e.message, 'error');
     }
   };
 
-  const leaveOutTyped = () => {
-    const r = readLeadNumbers(outText);
-    if ('error' in r) return toast(`${r.error}. Type numbers like 3, 17, 26 or 40-45.`, 'error');
-    if (!r.numbers.length) return;
-    void leaveOut({ leads: r.numbers });
-  };
-
-  const toggle = (n: number, shift: boolean) => {
-    const next = new Set(checked);
-    const on = !next.has(n);
+  /** Ticks or unticks a lead; shift-click does every lead shown between it and the last one clicked. */
+  const toggle = (r: DraftRow, shift: boolean) => {
+    const on = !ticked(r);
+    let rows = [r.row_number];
     if (shift && lastClicked.current != null) {
-      const nums = shown.map((r) => r.row_number);
-      const [a = 0, b = 0] = [nums.indexOf(lastClicked.current), nums.indexOf(n)].sort((x, y) => x - y);
-      for (const k of nums.slice(a, b + 1)) {
-        if (on) next.add(k);
-        else next.delete(k);
-      }
-    } else if (on) next.add(n);
-    else next.delete(n);
-    lastClicked.current = n;
-    setChecked(next);
+      const nums = shown.map((x) => x.row_number);
+      const [a = 0, b = 0] = [nums.indexOf(lastClicked.current), nums.indexOf(r.row_number)].sort((x, y) => x - y);
+      rows = nums.slice(a, b + 1);
+    }
+    lastClicked.current = r.row_number;
+    void tick(rows, on);
   };
 
   const commit = async () => {
@@ -241,7 +220,7 @@ export function DraftScreen({ id, onLeave, onGone, onCommitted }: {
               {types.filter((t) => t.active).map((t) => <option key={t.code} value={t.code}>{t.label}</option>)}
             </select>
           </label>
-          <span className="help" style={{ maxWidth: 360 }}>Every lead gets this type unless you change it below. Mixed order? Tick leads in the table (shift-click for a range), or pick a county or pages.</span>
+          <span className="help" style={{ maxWidth: 360 }}>Every lead gets this type unless you change it below. Mixed order? Pick a county or {v.kind === 'sheet' ? 'rows' : 'pages'}, or change one lead by clicking it.</span>
         </div>
         <div className="row" style={{ marginTop: 10, alignItems: 'flex-end' }}>
           <label className="field">
@@ -251,10 +230,6 @@ export function DraftScreen({ id, onLeave, onGone, onCommitted }: {
               {types.filter((t) => t.active).map((t) => <option key={t.code} value={t.code}>{t.label}</option>)}
             </select>
           </label>
-          <button className="btn" disabled={!setTo || checked.size === 0} onClick={() => setType({ rows: [...checked] }, setTo)}>
-            for {checked.size} ticked lead{checked.size === 1 ? '' : 's'}
-          </button>
-          <span className="muted">or</span>
           <select value={byCounty} onChange={(e) => setByCounty(e.target.value)} aria-label="County">
             <option value="">a county…</option>
             {v.summary.by_county.filter((c) => c.county_key).map((c) => <option key={c.county_key!} value={c.county_key!}>{c.county}</option>)}
@@ -268,30 +243,8 @@ export function DraftScreen({ id, onLeave, onGone, onCommitted }: {
       </div>
 
       <div className="card">
-        <div className="row" style={{ alignItems: 'flex-end', marginBottom: 4 }}>
-          <label className="field">
-            <span>Leave out {v.kind === 'sheet' ? 'leads (#)' : 'pages'}</span>
-            <input
-              style={{ width: 200 }}
-              placeholder="e.g. 3, 17, 26"
-              value={outText}
-              onChange={(e) => setOutText(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && leaveOutTyped()}
-              aria-label="Numbers to leave out"
-            />
-          </label>
-          <button className="btn" disabled={!outText.trim()} onClick={leaveOutTyped}>Leave out</button>
-          <span className="muted">or</span>
-          <button className="btn" disabled={checked.size === 0} onClick={() => void leaveOut({ rows: [...checked] })}>
-            Leave out {checked.size} ticked
-          </button>
-          <button className="btn" disabled={tickedOut === 0} onClick={() => void leaveOut({ rows: [...checked] }, true)}>
-            Put back {tickedOut} ticked
-          </button>
-        </div>
         <p className="help" style={{ marginTop: 0 }}>
-          Told to leave some leads out? Type their numbers ({v.kind === 'sheet' ? 'the # column: the first lead in the sheet is 1' : 'the page each lead is on'}).
-          They move to Not importing; tick them there and press Put back to undo.
+          Every ticked lead is imported. Told to leave some out? Untick them (shift-click for a run of them); they move to Not importing.
         </p>
         <div className="tabs" style={{ marginBottom: 8 }}>
           <button className={filter === 'all' ? 'active' : ''} onClick={() => setFilter('all')}>All ({v.rows.length})</button>
@@ -302,18 +255,24 @@ export function DraftScreen({ id, onLeave, onGone, onCommitted }: {
           <table className="grid">
             <thead>
               <tr>
-                <th><input type="checkbox" aria-label="Tick all shown" checked={shown.length > 0 && shown.every((r) => checked.has(r.row_number))} onChange={(e) => setChecked(e.target.checked ? new Set(shown.map((r) => r.row_number)) : new Set())} /></th>
-                {v.kind === 'sheet' && <th>#</th>}
+                <th>
+                  <input
+                    type="checkbox"
+                    aria-label="Import every lead shown"
+                    title="Import every lead shown"
+                    checked={shown.length > 0 && shown.every(ticked)}
+                    onChange={(e) => void tick(shown.map((r) => r.row_number), e.target.checked)}
+                  />
+                </th>
                 <th>{v.kind === 'sheet' ? 'Row' : 'Page'}</th><th>Name</th><th>Phone</th><th>County</th><th>Type</th><th>Check</th><th>Result</th><th>Notes</th>
               </tr>
             </thead>
             <tbody>
               {shown.slice(0, limit).map((r) => (
                 <tr key={r.row_number} className="click" onClick={() => r.extractor !== 'pending' && setReview({ rows: [r.row_number], start: 0 })}>
-                  <td onClick={(e) => { e.stopPropagation(); toggle(r.row_number, e.shiftKey); }}>
-                    <input type="checkbox" readOnly checked={checked.has(r.row_number)} aria-label={`Tick ${label(r)}`} />
+                  <td onClick={(e) => { e.stopPropagation(); toggle(r, e.shiftKey); }}>
+                    <input type="checkbox" readOnly checked={ticked(r)} aria-label={`Import ${label(r)}`} />
                   </td>
-                  {v.kind === 'sheet' && <td>{r.lead_number}</td>}
                   <td>{v.kind === 'sheet' ? r.row_number : r.page}</td>
                   <td>{r.extractor === 'pending' ? <span className="muted">reading…</span> : r.name || <span className="muted">(none)</span>}</td>
                   <td className="nowrap">{r.phone ? fmtPhone(r.phone) : r.fields.phone ?? ''}</td>

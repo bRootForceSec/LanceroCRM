@@ -316,7 +316,7 @@ describe('PDF import drafts', () => {
     expect(() => getDraftView(db, id)).toThrow(/not found/);
   });
 
-  it('leaves out the pages you were told to, even one still being read, and puts them back', async () => {
+  it('leaves out the leads you untick, even a page still being read, and ticks them back', async () => {
     const { c, db } = tempDb();
     const worker = new DraftWorker(db, Secrets.inDataDir(c.dataDir));
     let release!: () => void;
@@ -327,24 +327,22 @@ describe('PDF import drafts', () => {
     const { id } = createPdfDraft(db, c.importsDir, { fileName: 'upline.pdf', bytes });
     const running = worker.run(id);
     while (getDraftView(db, id).rows[1]?.extractor !== 'pending') await new Promise((r) => setTimeout(r, 10));
-    // "Leave out 2": the scan is still with the AI.
-    expect(leaveOutRows(db, id, { leads: [2] }, true).updated).toBe(1);
+    // Untick page 2: the scan is still with the AI.
+    expect(leaveOutRows(db, id, [2], true).updated).toBe(1);
     release();
     await running;
     let v = getDraftView(db, id);
-    expect(v.rows.map((r) => [r.lead_number, r.extractor, r.review])).toEqual([[1, 'text', 'auto'], [2, 'ai:fake:test', 'discarded'], [3, 'text', 'auto']]);
-    expect(() => leaveOutRows(db, id, { leads: [3, 40] }, true)).toThrow(/no page 40 \(it has 3\)\. Nothing was left out/);
-    expect(getDraftView(db, id).rows[2]!.review).toBe('auto'); // nothing was left out
+    expect(v.rows.map((r) => [r.row_number, r.extractor, r.review])).toEqual([[1, 'text', 'auto'], [2, 'ai:fake:test', 'discarded'], [3, 'text', 'auto']]);
     // Put back: the scan needs its look again.
-    expect(leaveOutRows(db, id, { rows: [2] }, false).updated).toBe(1);
+    expect(leaveOutRows(db, id, [2], false).updated).toBe(1);
     expect(getDraftView(db, id).rows[1]!.review).toBe('needs_review');
-    leaveOutRows(db, id, { leads: [2, 3] }, true);
+    leaveOutRows(db, id, [2, 3], true);
     v = getDraftView(db, id);
     expect(v.summary).toMatchObject({ accepted: 1, discarded: 2 });
     const r = commitDraft(db, c.importsDir, id, { name: 'Upline' });
     expect(r.summary).toMatchObject({ accepted: 1, discarded: 2 });
     expect(db.prepare('SELECT source_page FROM lead').all()).toEqual([{ source_page: 1 }]);
-    expect(() => leaveOutRows(db, id, { leads: [1] }, true)).toThrow(/already finished/);
+    expect(() => leaveOutRows(db, id, [1], true)).toThrow(/already finished/);
   });
 });
 
@@ -410,17 +408,15 @@ describe('spreadsheet drafts and the Status column', () => {
     expect(db.prepare('SELECT count(*) n FROM appointment').get()).toEqual({ n: 0 }); // appointments live in Unitrust
   });
 
-  it('numbers leads from 1 in sheet order, so "leave out 1 and 6" leaves out those leads', () => {
+  it('a spreadsheet lead you untick is left out, and one that needed a look no longer holds up the import', () => {
     const { c, db } = tempDb();
     const { id } = createSheetDraft(db, c.importsDir, { fileName: 'leads.xlsx', sha256: 'abe', bytes: Buffer.from('x') }, sheet, mapping);
-    let v = getDraftView(db, id);
-    expect(v.rows.map((r) => [r.lead_number, r.row_number])).toEqual([[1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7]]);
-    expect(leaveOutRows(db, id, { leads: [1, 6] }, true).updated).toBe(2);
-    v = getDraftView(db, id);
+    expect(leaveOutRows(db, id, [2, 7], true).updated).toBe(2);
+    const v = getDraftView(db, id);
     expect(v.rows.filter((r) => r.review === 'discarded').map((r) => r.row_number)).toEqual([2, 6, 7]);
     // Lead 6 needed a look; left out, it no longer holds up the import.
     expect(v.needs_review).toBe(0);
-    expect(leaveOutRows(db, id, { leads: [1] }, true).updated).toBe(0);
+    expect(leaveOutRows(db, id, [2], true).updated).toBe(0);
     const r = commitDraft(db, c.importsDir, id, { name: 'Sheet' });
     expect(r.summary.accepted).toBe(3);
     expect((db.prepare('SELECT full_name_raw n FROM lead l JOIN import_row r ON r.id = l.import_row_id ORDER BY r.row_number').all() as { n: string }[]).map((l) => l.n)).toEqual([

@@ -569,13 +569,12 @@ export function getDraftView(db: DB, id: string) {
     summary,
     needs_review: rows.filter((r) => r.review === 'needs_review' && r.extractor !== 'pending').length,
     pending: rows.filter((r) => r.extractor === 'pending').length,
-    rows: rows.map((r, i) => {
+    rows: rows.map((r) => {
       const data = JSON.parse(r.fields_json) as DraftRowData;
       const edits = r.edits_json ? (JSON.parse(r.edits_json) as FieldValues) : null;
       const a = byRow.get(r.row_number);
       return {
         row_number: r.row_number,
-        lead_number: leadNumber(d.kind, r, i),
         page: r.page,
         review: r.review,
         extractor: r.extractor,
@@ -637,30 +636,16 @@ export function reviewRow(
   })();
 }
 
-/** The number you call a lead by: its page in a PDF, its place in a spreadsheet (the first lead is 1). */
-function leadNumber(kind: string, r: { page: number | null }, index: number) {
-  return kind === 'pdf' && r.page != null ? r.page : index + 1;
-}
-
 /**
- * Leaves leads out of an import (or puts them back), by the numbers you were given ("leave out 3, 17 and 26")
- * or the rows you ticked. A lead left out is discarded: it is kept with the import's problems, never made a lead.
+ * Leaves leads out of an import (you untick them), or puts them back. A lead left out is discarded:
+ * it is kept with the import's problems, never made a lead.
  */
-export function leaveOutRows(db: DB, id: string, sel: { leads?: number[]; rows?: number[] }, leaveOut: boolean) {
+export function leaveOutRows(db: DB, id: string, rowNumbers: number[], leaveOut: boolean) {
   return db.transaction(() => {
     const d = getDraft(db, id);
     if (d.status === 'committed') throw new DomainError('this import is already finished');
-    const rows = rowsOf(db, id);
-    const byLead = new Map(rows.map((r, i) => [leadNumber(d.kind, r, i), r]));
-    const word = d.kind === 'pdf' ? 'page' : 'lead';
-    const missing = (sel.leads ?? []).filter((n) => !byLead.has(n));
-    if (missing.length) {
-      throw new DomainError(
-        `This import has no ${word}${missing.length === 1 ? '' : 's'} ${missing.join(', ')} (it has ${rows.length}). Nothing was left out.`,
-      );
-    }
-    const wanted = new Set([...(sel.leads ?? []).map((n) => byLead.get(n)!.row_number), ...(sel.rows ?? [])]);
-    const chosen = rows.filter((r) => wanted.has(r.row_number));
+    const wanted = new Set(rowNumbers);
+    const chosen = rowsOf(db, id).filter((r) => wanted.has(r.row_number));
     const up = db.prepare('UPDATE import_draft_row SET review = ?, updated_at = ? WHERE draft_id = ? AND row_number = ?');
     let changed = 0;
     for (const r of chosen) {

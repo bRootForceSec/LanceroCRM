@@ -236,12 +236,11 @@ export function registerImportRoutes(
     const { id } = idParam.parse(req.params);
     const b = z
       .object({
-        leads: z.array(z.number().int().min(1)).max(10_000).optional(),
-        rows: z.array(z.number().int()).max(10_000).optional(),
+        rows: z.array(z.number().int()).max(10_000),
         put_back: z.boolean().optional(),
       })
       .parse(req.body);
-    return leaveOutRows(db, id, b, !b.put_back);
+    return leaveOutRows(db, id, b.rows, !b.put_back);
   });
 
   app.post('/api/drafts/:id/settings', async (req) => {
