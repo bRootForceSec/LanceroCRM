@@ -4,7 +4,7 @@ import * as z from 'zod/v4';
 // has("No show") and not has("Appt set")". A lead is in every status whose condition is true for it, worked out
 // when asked, never stored. A condition can use another status: status("Needs rebook"). Kept as the `statuses`
 // setting (domain/statuses.ts). Statuses show as badges, in your order (the first one wins where only one fits), and
-// any you pick show as Leads tabs.
+// any you pick show in the Leads Status filter.
 
 export const STATUS_COLORS = ['gray', 'blue', 'green', 'yellow', 'orange', 'red', 'purple'] as const;
 export type StatusColor = (typeof STATUS_COLORS)[number];
@@ -14,7 +14,7 @@ export const Status = z.object({
   name: z.string().trim().min(1, 'give the status a name').max(40, 'keep the name under 40 characters'),
   condition: z.string().trim().min(1, 'give the status a condition').max(2000),
   color: z.enum(STATUS_COLORS).default('gray'),
-  /** Shown as a tab on the Leads page. */
+  /** Shown in the Leads page's Status filter. */
   tab: z.boolean().default(false),
 });
 export type Status = z.infer<typeof Status>;
@@ -23,7 +23,7 @@ export const Statuses = z.array(Status).max(100);
 
 /**
  * The smart lists you start with: the ways a lead can stand, which were fixed tabs on Leads before. Each is a
- * condition you can change, rename, recolor or delete; all show as Leads tabs.
+ * condition you can change, rename, recolor or delete; all show in the Leads Status filter.
  */
 export const STARTER_LISTS: readonly Omit<Status, 'id'>[] = [
   { name: 'Never called', condition: 'status == "new"', color: 'blue', tab: true },

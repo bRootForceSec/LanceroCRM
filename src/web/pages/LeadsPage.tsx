@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, fmtDateTime, fmtLeadAge, fmtMoney, fmtPhone, fullName, type AddResult, type CallListResponse } from '../api';
 import { CALL_LIST_CHANGED, ClearListDialog, suggestListName } from '../components/CallListDialogs';
 import { useApp } from '../App';
@@ -13,6 +13,7 @@ import { APPT_DAYS, DIAL_GAPS, IMPORTED_WHEN, LAST_CALL, LEAD_ORDERS, LEAD_PAGE_
 import { UnmarkedAppointments } from '../components/UnmarkedAppointments';
 import { StatusChips } from '../components/StatusChips';
 import { useStatuses } from '../statuses';
+import type { StatusInfo } from '../../shared/statuses';
 
 // Where you pick who to call: filter the leads, put them in the order you want, tick the ones you want (or take every
 // match), and add them to the bottom of the call list on the Calling page in that order, or put them in place of it.
@@ -39,7 +40,6 @@ function takeShown(): string {
 
 export function LeadsPage() {
   const { meta, toast, go, reportAdded } = useApp();
-  const [status, setStatus] = useState('all');
   const [search, setSearch] = useState('');
   /** A batch id, or "bulk:<id>" for every file of a bulk import. */
   const [batch, setBatch] = useState(takeShown);
@@ -56,8 +56,8 @@ export function LeadsPage() {
   /** Leave out leads dialed in the last this many minutes; 0 for no limit. */
   const [gap, setGap] = useState(0);
   const { types } = useLeadTypes();
-  /** One of the lists shown as a tab (its id), or '' for All. */
-  const [inStatus, setInStatus] = useState('');
+  /** The smart lists ticked in the Status filter (their ids); a lead in any of them shows. None ticked is every lead. */
+  const [inStatus, setInStatus] = useState<string[]>([]);
   const { statuses } = useStatuses();
   /** The order the leads are shown in, and go onto the call list in. Starts with the ones called longest ago. */
   const [order, setOrderState] = useState<LeadOrder>(() => {
@@ -99,7 +99,7 @@ export function LeadsPage() {
 
 
   const filters = useMemo(() => ({
-    status,
+    status: 'all',
     search,
     batch_id: batch && !batch.startsWith('bulk:') ? batch : undefined,
     bulk_id: batch.startsWith('bulk:') ? batch.slice(5) : undefined,
@@ -110,10 +110,10 @@ export function LeadsPage() {
     imported: imported || undefined,
     appt_days: apptDays || undefined,
     not_within_min: gap ? String(gap) : undefined,
-    in_status: inStatus || undefined,
+    in_status: inStatus.join(',') || undefined,
     order,
     ...groupParams,
-  }), [status, search, batch, tried, notOnList, leadType, age, imported, apptDays, gap, inStatus, order, groupParams.counties, groupParams.area_codes]); // eslint-disable-line react-hooks/exhaustive-deps
+  }), [search, batch, tried, notOnList, leadType, age, imported, apptDays, gap, inStatus, order, groupParams.counties, groupParams.area_codes]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const load = useCallback(
     () => api.get<{ rows: any[]; total: number; page: number }>('/leads', { ...filters, page: String(page), per_page: String(perPage) })
@@ -149,9 +149,8 @@ export function LeadsPage() {
     return n;
   });
 
-  const filtered = status !== 'all' || !!search || !!batch || !!tried || notOnList || !!leadType || !!age || !!imported || !!apptDays || !!gap || !!inStatus;
+  const filtered = !!search || !!batch || !!tried || notOnList || !!leadType || !!age || !!imported || !!apptDays || !!gap || inStatus.length > 0;
   const clearFilters = () => {
-    setStatus('all');
     setSearch('');
     setBatch('');
     setTried('');
@@ -161,7 +160,7 @@ export function LeadsPage() {
     setImported('');
     setApptDays('');
     setGap(0);
-    setInStatus('');
+    setInStatus([]);
   };
   const typeLabel = (code: string | null) => (code ? types.find((t) => t.code === code)?.label ?? code : '');
 
@@ -196,15 +195,7 @@ export function LeadsPage() {
   return (
     <>
       <div className="leads-tools">
-        <div className="tabs">
-          {/* All, then the lists (Never called, No answer, No-shows...). */}
-          <button className={!inStatus && status === 'all' ? 'active' : ''} onClick={() => { setStatus('all'); setInStatus(''); }}>All</button>
-          {statuses.filter((st) => st.tab).map((st) => (
-            <button key={st.id} className={inStatus === st.id ? 'active' : ''} onClick={() => { setStatus('all'); setInStatus(st.id); }}>{st.name}</button>
-          ))}
-        </div>
-      </div>
-      <div className="leads-tools">
+        <StatusFilter statuses={statuses.filter((st) => st.tab)} value={inStatus} onChange={setInStatus} />
         <input placeholder="Search name, county, phone, or area code" value={search} onChange={(e) => setSearch(e.target.value)} title="A 3-digit number finds every county under that area code" />
         <GroupPicker groups={groups} onChange={setGroups} />
         <BatchPicker value={batch} onChange={setBatch} />
@@ -435,5 +426,41 @@ function Pager(props: { page: number; perPage: number; total: number; onPage: (p
         {LEAD_PAGE_SIZES.map((n) => <option key={n} value={n}>{n} a page</option>)}
       </select>
     </span>
+  );
+}
+
+/**
+ * The Status filter: a dropdown with a tick box for each smart list (Never called, No answer, No-shows...) and how many
+ * leads are in it. Ticking several shows the leads in any of them; none ticked shows every lead.
+ */
+function StatusFilter({ statuses, value, onChange }: { statuses: StatusInfo[]; value: string[]; onChange: (ids: string[]) => void }) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  // Close it on a click anywhere else, like a dropdown.
+  useEffect(() => {
+    const close = (e: MouseEvent) => {
+      if (ref.current?.open && !ref.current.contains(e.target as Node)) ref.current.open = false;
+    };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, []);
+  const ticked = statuses.filter((st) => value.includes(st.id));
+  const toggle = (id: string) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
+  return (
+    <details className="status-filter" ref={ref}>
+      <summary title="Show only leads in these statuses">
+        {!ticked.length ? 'All statuses' : ticked.length <= 2 ? ticked.map((st) => st.name).join(', ') : `${ticked.length} statuses`}
+      </summary>
+      <div className="status-filter-menu">
+        {statuses.map((st) => (
+          <label key={st.id}>
+            <input type="checkbox" checked={value.includes(st.id)} onChange={() => toggle(st.id)} />
+            <span className={`status-dot c-${st.color}`} />
+            {st.name}
+            {st.leads != null && <span className="status-count">({st.leads})</span>}
+          </label>
+        ))}
+        {value.length > 0 && <button className="btn small" onClick={() => onChange([])}>All statuses</button>}
+      </div>
+    </details>
   );
 }
