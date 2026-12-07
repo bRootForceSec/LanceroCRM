@@ -70,7 +70,7 @@ The app isn't signed (it's for our team, not sold), which is why each system war
 - Your data is in **Mortgage CRM** in your home folder on Windows and Mac, and `~/.local/share/mpcrm` on Linux. Logs are in its `logs` folder.
 - Only one copy can use a data folder at a time. On Linux, stop the background service first (`systemctl --user stop mpcrm`) or point the app at a copy of your data with `MPCRM_DATA_DIR`.
 
-Every push to `main` publishes a new release (numbered like 0.2.57) once the tests pass on all three systems. Build it yourself with `npm run dist` (installers in `release/`), or `npm run desktop` to run it from the source folder.
+A release (numbered like 0.2.57) is published on demand: run the CI workflow on `main` (Actions → CI → Run workflow). It runs the tests on all three systems, builds everything and publishes once they pass. Pull requests and pushes to `main` run only a quick Linux check. Build it yourself with `npm run dist` (installers in `release/`), or `npm run desktop` to run it from the source folder.
 
 ## Setup on Fedora
 
@@ -118,6 +118,8 @@ Put these in `~/.config/mpcrm/env` (one `NAME=value` per line, mode 600), then r
 Choose it in **Settings**. The default is **Claude with your Claude account**: install [Claude Code](https://claude.com/claude-code) and sign in once (`claude`), and the app uses it to read each scanned page, which costs a fraction of a cent of your usage per page. Haiku is the default model. API keys for the other options are kept in `<data dir>/secrets.json` (mode 600). They are never shown in the app and never included in exports or backups. The local-model option needs `pdftoppm` (`sudo dnf install poppler-utils`).
 
 ### Running by hand (development)
+
+To try changes as you make them, run `npm run try`: it copies your data to a scratch folder and opens the CRM on http://127.0.0.1:5173 with live reload, next to your real CRM, which it doesn't touch (`--fresh` copies your data again). Twilio, Google and AI keys aren't copied, so the copy can't place real calls.
 
 `npm ci && npm run build && npm start` prints a link like `http://127.0.0.1:5170/?t=…`. The link contains your access key, so don't share it. To make a new key, run `npm run cli -- rotate-token` and restart. A copy started this way doesn't update itself.
 
