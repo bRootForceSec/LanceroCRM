@@ -43,6 +43,9 @@ export const api = {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
     }).then((r) => handle<T>(r)),
+  /** A file's bytes (a voicemail's sound). */
+  bytes: (path: string) =>
+    fetch(`/api${path}`, { credentials: 'same-origin' }).then((r) => (r.ok ? r.arrayBuffer() : handle<ArrayBuffer>(r))),
   upload: <T>(path: string, file: File, contentType = 'application/octet-stream', headers: Record<string, string> = {}) =>
     fetch(`/api${path}`, {
       method: 'POST',

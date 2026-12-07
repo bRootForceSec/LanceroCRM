@@ -2,18 +2,29 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, fmtDateTime, fmtDuration, fmtPhone } from '../api';
 import { useApp } from '../App';
 import { chime } from './CallbackAlerts';
+import { useTranscript, writeOut } from '../transcribe';
 import { CALL_IN_LABEL, type CallIn } from '../../shared/phone';
 
 // Calls to your numbers (domain/callsIn.ts): answered, missed, and voicemails, which play here. They show on the
-// lead's calls, on Call history, and in the call bar as "Missed" until you open or dismiss each one.
+// lead's calls, on Call history, and in the call bar as "missed" until you open or dismiss each one. Each voicemail is
+// written out by the AI on this computer (transcribe.ts) as soon as the app sees it, and the text kept with it.
 
 /** A voicemail: play it, and read it once it's written out. */
 export function Voicemail({ c }: { c: CallIn }) {
+  const t = useTranscript(c.id, c.transcript, c.result === 'voicemail');
   if (c.result !== 'voicemail') return null;
   return (
     <div className="voicemail">
       <audio controls preload="none" src={`/api/phone/calls-in/${c.id}/audio`} aria-label="Play the voicemail" />
-      {c.transcript ? <q className="transcript">{c.transcript}</q> : null}
+      {t.state === 'done' ? <q className="transcript">{t.text}</q>
+        : t.state === 'failed' ? (
+          <span className="warn">
+            Couldn't write it out: {t.error} <button className="btn small" onClick={() => writeOut(c.id, true)}>Try again</button>
+          </span>
+        )
+        : t.state === 'loading' ? <span className="muted">Getting the AI ready on this computer (once only, about 75 MB): {t.percent}%</span>
+        : t.state === 'idle' ? null
+        : <span className="muted">Writing it out on this computer…</span>}
     </div>
   );
 }
@@ -60,6 +71,7 @@ export function useMissedCalls(on: boolean) {
       return; // Checked again in a minute; a server restarting isn't worth a message.
     }
     setMissed(rows);
+    for (const r of rows) if (r.result === 'voicemail' && !r.transcript) writeOut(r.id);
     // The first check only notes what's there: those came in while the app was closed and wait in the bar.
     if (!told.current) {
       told.current = new Set(rows.map((r) => r.id));

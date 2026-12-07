@@ -53,7 +53,7 @@ test('missed calls and voicemails: in the call bar, on the lead, on Call history
   await expect(page.getByLabel('Voicemail greeting')).toHaveValue(/leave your name and number/);
 
   const db = new Database(path.join(dataDir, 'crm.sqlite'));
-  const lead = db.prepare("SELECT id, phone_e164, first_name FROM lead WHERE phone_e164 IS NOT NULL ORDER BY id LIMIT 1").get() as { id: string; phone_e164: string; first_name: string };
+  const lead = db.prepare("SELECT id, phone_e164, first_name FROM lead l WHERE phone_e164 IS NOT NULL AND (SELECT count(*) FROM lead_number n WHERE n.e164 = l.phone_e164) = 1 ORDER BY id LIMIT 1").get() as { id: string; phone_e164: string; first_name: string };
   const at = (minAgo: number) => new Date(Date.now() - minAgo * 60_000).toISOString();
   const add = db.prepare(`INSERT INTO call_in (id, provider_call_id, from_e164, to_e164, started_at, ended_at, result, recording_id, voicemail_seconds, transcript, found_at)
                           VALUES (?, ?, ?, '+16145550199', ?, ?, ?, ?, ?, ?, ?)`);

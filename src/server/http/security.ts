@@ -86,10 +86,12 @@ export function registerSecurity(
     reply.header('cache-control', 'no-store');
     // Calling from the computer: Twilio's calling library talks to Twilio (wss/https *.twilio.com) and plays its ring
     // and hang-up sounds from sdk.twilio.com. The call's audio itself is WebRTC, which this policy doesn't cover.
+    // Writing out voicemails downloads the Whisper model from Hugging Face (huggingface.co, which sends the files from
+    // *.hf.co), once; its runtime files come with the app.
     reply.header(
       'content-security-policy',
       "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
-        "connect-src 'self' https://*.twilio.com wss://*.twilio.com; media-src 'self' blob: https://sdk.twilio.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        "connect-src 'self' https://*.twilio.com wss://*.twilio.com https://huggingface.co https://*.huggingface.co https://*.hf.co; media-src 'self' blob: https://sdk.twilio.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     );
     return payload;
   });
