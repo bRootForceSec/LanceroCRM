@@ -3,6 +3,7 @@
   "version": "0.2.0",
   "description": "Local-first calling CRM for an independent life insurance agent",
   "scripts": {
+    "try": "tsx scripts/try.mjs",
     "dev": "concurrently -n api,web \"tsx watch src/server/main.ts\" \"vite\"",
     "build": "tsc -p tsconfig.server.json && tsc -p tsconfig.desktop.json && node scripts/copy-assets.mjs && vite build && node scripts/build-info.mjs",
     "start": "node dist/server/main.js",

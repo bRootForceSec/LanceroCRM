@@ -31,11 +31,14 @@ function pdfjsFiles(): Plugin {
   };
 }
 
-// In development the UI runs on 5173 and proxies /api to the backend on 5170.
+// In development the UI runs on 5173 and proxies /api to the backend on MPCRM_PORT (5170, or 5171 for npm run try),
+// and the access link (/?t=…), so opening it on 5173 signs you in there.
 // Production serves the built UI from the backend itself (same origin, no proxy).
+const api = `127.0.0.1:${process.env.MPCRM_PORT || 5170}`;
+const toApi = { target: `http://${api}`, headers: { host: api, origin: `http://${api}` } };
 export default defineConfig({
   root: 'src/web',
   plugins: [react(), pdfjsFiles()],
   build: { outDir: '../../dist/web', emptyOutDir: true, sourcemap: false },
-  server: { host: '127.0.0.1', port: 5173, proxy: { '/api': { target: 'http://127.0.0.1:5170', headers: { host: '127.0.0.1:5170', origin: 'http://127.0.0.1:5170' } } } },
+  server: { host: '127.0.0.1', port: 5173, strictPort: true, proxy: { '/api': toApi, '^/\\?t=': toApi } },
 });

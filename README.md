@@ -119,6 +119,8 @@ Choose it in **Settings**. The default is **Claude with your Claude account**: i
 
 ### Running by hand (development)
 
+To try changes as you make them, run `npm run try`: it copies your data to a scratch folder and opens the CRM on http://127.0.0.1:5173 with live reload, next to your real CRM, which it doesn't touch (`--fresh` copies your data again). Twilio, Google and AI keys aren't copied, so the copy can't place real calls.
+
 `npm ci && npm run build && npm start` prints a link like `http://127.0.0.1:5170/?t=…`. The link contains your access key, so don't share it. To make a new key, run `npm run cli -- rotate-token` and restart. A copy started this way doesn't update itself.
 
 ## Daily use

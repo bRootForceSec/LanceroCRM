@@ -11,6 +11,10 @@ Read this before changing code. New features must fit the existing structure. Do
   - The Linux systemd service (`scripts/install.sh`, `scripts/mpcrm-update.mjs`) builds from `main`. It is the owner's main Linux setup, so keep it working.
 - **Merging is fast; releasing is on demand.** A PR or push to `main` runs only the `check` job (Linux typecheck, lint, tests, build: a few minutes). A release is made when the owner asks: run the CI workflow on `main` (`gh api -X POST repos/brootforcesec/lancerocrm/actions/workflows/ci.yml/dispatches -f ref=main`, or Actions → CI → Run workflow), which runs the tests on all three systems with end-to-end, builds the desktop apps and the folder, and publishes. Running it on another branch does the full checks without publishing. The Linux service still builds from `main` (running the tests itself), so `main` must always work: keep each change small and shippable, with a green `check`.
 
+## Trying a change on the owner's computer
+
+When Claude Code runs on the owner's computer, the fastest loop is: keep `npm run try` running (`scripts/try.mjs`: a copy of their real data in a scratch folder, the server with reload on 5171, the UI with live reload on http://127.0.0.1:5173; their real CRM on 5170 is untouched, and secrets aren't copied, so no real calls, calendar sync or paid AI), make the change, and let them look. Run only the tests near what you changed while iterating. Ship only when they say it looks good: run the checks below, commit on a branch, open a PR (its `check` takes a few minutes), and merge when they ask. A release is a separate ask (above). `npm run try -- --fresh` copies their data again; `--from DIR` copies from a folder install's `Data`.
+
 ## Before you push
 
 - Run `npm run typecheck`, `npm run lint` and `npm test`, and `npm run build` if you touched the build or assets.
