@@ -24,6 +24,7 @@ const PAGES: { key: Page; label: string }[] = [
   { key: 'analytics', label: 'Analytics' },
   { key: 'leads', label: 'Leads' },
   { key: 'calls', label: 'Call history' },
+  // Import lives inside Leads (its "Import leads" button); it keeps its own page so links and go('import') still work.
   { key: 'import', label: 'Import' },
   { key: 'numbers', label: 'Numbers' },
   { key: 'settings', label: 'Settings' },
@@ -137,8 +138,8 @@ export function App() {
         <div className="topbar">
           <span className="brand"><img className="brand-mark" src={knight} alt="" /><span>Lancero<b>CRM</b></span></span>
           <nav>
-            {PAGES.map((p) => (
-              <button key={p.key} className={page === p.key ? 'active' : ''} onClick={() => go(p.key)}>
+            {PAGES.filter((p) => p.key !== 'import').map((p) => (
+              <button key={p.key} className={page === p.key || (page === 'import' && p.key === 'leads') ? 'active' : ''} onClick={() => go(p.key)}>
                 {p.label}
               </button>
             ))}

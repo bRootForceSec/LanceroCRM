@@ -54,7 +54,8 @@ test('a scanned page saved as JPEG 2000 shows in the review window', async ({ pa
   // otherwise take minutes on the page, or read it as clean and import it.)
   const off = await page.evaluate(async () => (await fetch('/api/settings/ai', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ provider: 'off' }) })).status);
   expect(off).toBe(200);
-  await page.getByRole('button', { name: 'Import', exact: true }).first().click();
+  await page.locator('.topbar nav').getByRole('button', { name: 'Leads', exact: true }).click();
+  await page.getByRole('button', { name: 'Import leads' }).click();
   await page.locator('input[type=file]:not([webkitdirectory])').first().setInputFiles(file);
   await page.getByRole('button', { name: 'Check it now' }).click({ timeout: 45_000 });
 
@@ -83,7 +84,8 @@ test('screenshots picked together import as one file, one page (lead) each', asy
   // Two "screenshots": pictures of the app itself are as good as any.
   const shots = ['IMG_2.png', 'IMG_10.png'].map((n) => path.join(dir, n));
   for (const s of shots) await page.screenshot({ path: s });
-  await page.getByRole('button', { name: 'Import', exact: true }).first().click();
+  await page.locator('.topbar nav').getByRole('button', { name: 'Leads', exact: true }).click();
+  await page.getByRole('button', { name: 'Import leads' }).click();
   await page.locator('input[type=file]:not([webkitdirectory])').first().setInputFiles(shots);
   await page.getByRole('button', { name: 'Check them now' }).click({ timeout: 45_000 });
   await expect(page.locator('canvas[aria-label="Page 1"]')).toBeVisible();
@@ -98,7 +100,8 @@ test('screenshots picked together import as one file, one page (lead) each', asy
 
 test('a lead you untick is not imported, and ticking it again puts it back', async ({ page }) => {
   await page.goto(launchUrl);
-  await page.locator('.topbar nav').getByRole('button', { name: 'Import', exact: true }).click();
+  await page.locator('.topbar nav').getByRole('button', { name: 'Leads', exact: true }).click();
+  await page.getByRole('button', { name: 'Import leads' }).click();
   const file = path.join(dataDir, 'Upline leads.csv');
   fs.copyFileSync('test/fixtures/sample-leads.csv', file);
   await page.locator('input[type=file]:not([webkitdirectory])').setInputFiles(file);

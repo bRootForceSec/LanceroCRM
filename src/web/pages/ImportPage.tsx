@@ -175,7 +175,10 @@ function Start({ onDraft, onBulk }: { onDraft: (id: string) => void; onBulk: (id
           await onPicked(all, all.some((p) => p.path.includes('/')));
         }}
       >
-        <h2>Import leads</h2>
+        <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+          <h2 style={{ margin: 0 }}>Import leads</h2>
+          <button className="btn small" onClick={() => go('leads')}>Back to leads</button>
+        </div>
         <div className="row" style={{ alignItems: 'flex-end' }}>
           <label className="field">
             <span>Lead type for this order</span>

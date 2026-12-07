@@ -38,7 +38,8 @@ test.afterAll(async () => {
 test('missed calls and voicemails: in the call bar, on the lead, on Call history', async ({ page }) => {
   page.on('dialog', (d) => void d.accept());
   await page.goto(launchUrl);
-  await page.locator('.topbar nav').getByRole('button', { name: 'Import', exact: true }).click();
+  await page.locator('.topbar nav').getByRole('button', { name: 'Leads', exact: true }).click();
+  await page.getByRole('button', { name: 'Import leads' }).click();
   const file = path.join(dataDir, 'leads.csv');
   fs.copyFileSync('test/fixtures/sample-leads.csv', file);
   await page.locator('input[type=file]:not([webkitdirectory])').setInputFiles(file);

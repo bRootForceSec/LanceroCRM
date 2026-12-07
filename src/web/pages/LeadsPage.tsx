@@ -194,7 +194,9 @@ export function LeadsPage() {
 
   return (
     <>
+      <ImportsToFinish onOpen={() => go('import')} />
       <div className="leads-tools">
+        <button className="btn primary" onClick={() => go('import')}>Import leads</button>
         <StatusFilter statuses={statuses.filter((st) => st.tab)} value={inStatus} onChange={setInStatus} />
         <input placeholder="Search name, county, phone, or area code" value={search} onChange={(e) => setSearch(e.target.value)} title="A 3-digit number finds every county under that area code" />
         <GroupPicker groups={groups} onChange={setGroups} />
@@ -462,5 +464,18 @@ function StatusFilter({ statuses, value, onChange }: { statuses: StatusInfo[]; v
         {value.length > 0 && <button className="btn small" onClick={() => onChange([])}>All statuses</button>}
       </div>
     </details>
+  );
+}
+
+/** Imports left half done (they wait on the Import screen), so they aren't forgotten. */
+function ImportsToFinish({ onOpen }: { onOpen: () => void }) {
+  const [n, setN] = useState(0);
+  useEffect(() => void api.get<unknown[]>('/drafts').then((l) => setN(l.length)).catch(() => {}), []); // only a reminder
+  if (!n) return null;
+  return (
+    <div className="needs-look" role="status">
+      <b>{n} import{n === 1 ? '' : 's'} to finish.</b>
+      <button className="btn small primary" onClick={onOpen}>Finish {n === 1 ? 'it' : 'them'}</button>
+    </div>
   );
 }
