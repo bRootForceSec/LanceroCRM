@@ -293,6 +293,12 @@ export function appointmentCounts(rows: ApptRow[]) {
     show_rate: sat + noShow ? sat / (sat + noShow) : null,
     /** Of the ones that sat: how many bought. */
     close_rate: sat ? sold / sat : null,
+    /** Of the ones that sat: how many got a presentation. */
+    prezi_rate: sat ? prezis / sat : null,
+    /** Of the presentations: how many bought. */
+    prezi_close_rate: prezis ? sold / prezis : null,
+    /** Of every appointment: how many bought. */
+    sale_rate: rows.length ? sold / rows.length : null,
   };
 }
 
