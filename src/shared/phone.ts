@@ -9,25 +9,39 @@ export type PhoneProviderName = 'twilio' | 'fake';
 
 /** What a caller hears before leaving a voicemail, until you change it. */
 export const DEFAULT_GREETING = "Sorry I missed your call. Please leave your name and number after the beep, and I'll call you right back.";
+const BinUrl = z.string().trim().regex(/^https:\/\/[^\s]{8,300}$/, 'paste the TwiML Bin URL (it starts with https://)').nullable().default(null);
 
 /** Your Twilio setup that isn't secret. The Account SID and API key are in the secrets file. */
 export const PhoneSettings = z.object({
-  /** The TwiML App your outgoing calls go through (AP…). Its Voice URL is the "outgoing" TwiML Bin. */
+  /**
+   * The TwiML App your outgoing calls go through (AP…). Its Voice URL is one of the two outgoing TwiML Bins: the CRM
+   * sets it to `outgoing_url` or `outgoing_3way_url`, whichever `three_way` picks.
+   */
   twiml_app_sid: z.string().trim().regex(/^AP[0-9a-f]{32}$/i, 'a TwiML App SID starts with AP and has 32 letters and digits after it').nullable().default(null),
   /** The name the CRM signs in to Twilio with, which the "incoming" TwiML Bin rings. Letters, digits, - and _. */
   identity: z.string().trim().regex(/^[\w-]{1,60}$/, 'use letters, digits, - and _ only').default('crm'),
   /** The "incoming" TwiML Bin's URL: a number bought with New number sends its calls there, so callbacks ring here. */
-  incoming_url: z.string().trim().regex(/^https:\/\/[^\s]{8,300}$/, 'paste the TwiML Bin URL (it starts with https://)').nullable().default(null),
+  incoming_url: BinUrl,
+  /** The "outgoing" Bin's URL: calls the lead straight from your caller ID. */
+  outgoing_url: BinUrl,
+  /** The "outgoing (3-way)" Bin's URL: puts you in a conference room the CRM calls the lead into. */
+  outgoing_3way_url: BinUrl,
   /**
    * 3-way calls: each outgoing call is a private Twilio conference room you join, and the CRM calls the lead (and anyone
-   * you add) into it. Needs the "outgoing (3-way)" Bin as your TwiML App's Request URL.
+   * you add) into it. Turning it on or off points the TwiML App at the matching outgoing Bin (`Phone.saveSettings`).
    */
   three_way: z.boolean().default(false),
   /** What a caller hears when you don't answer, before the beep. Read out by Twilio, so it goes in the "incoming" Bin. */
   voicemail_greeting: z.string().trim().min(5, 'type a greeting').max(400).default(DEFAULT_GREETING),
 });
 export type PhoneSettings = z.infer<typeof PhoneSettings>;
-export const DEFAULT_PHONE: PhoneSettings = { twiml_app_sid: null, identity: 'crm', incoming_url: null, three_way: false, voicemail_greeting: DEFAULT_GREETING };
+export const DEFAULT_PHONE: PhoneSettings = {
+  twiml_app_sid: null, identity: 'crm', incoming_url: null, outgoing_url: null, outgoing_3way_url: null, three_way: false,
+  voicemail_greeting: DEFAULT_GREETING,
+};
+
+/** The outgoing Bin URL the TwiML App should have: the 3-way one with 3-way calls on, else the normal one. */
+export const outgoingUrlFor = (s: PhoneSettings): string | null => (s.three_way ? s.outgoing_3way_url : s.outgoing_url);
 
 /** How long a callback rings the CRM before Twilio gives up: the "incoming" TwiML Bin's timeout, and the call bar's countdown. */
 export const INCOMING_RING_SECONDS = 25;
@@ -95,7 +109,7 @@ export interface PhoneStatus {
   saved: Record<TwilioSecret, boolean>;
   /** What's still missing before calls go through Twilio, in words. Empty when ready. */
   missing: string[];
-  /** The TwiML for the two TwiML Bins you make in Twilio, ready to paste. */
+  /** The TwiML for the three TwiML Bins you make in Twilio, ready to paste. */
   twiml: TwimlBins;
 }
 
@@ -122,7 +136,7 @@ export interface DialStarted {
 
 export interface TwimlBins {
   outgoing: string;
-  /** With 3-way calls on, this one in place of `outgoing`. */
+  /** With 3-way calls on, the TwiML App uses this one in place of `outgoing`. */
   outgoing_3way: string;
   /** Rings the CRM, then takes a voicemail. */
   incoming: string;
@@ -193,5 +207,7 @@ export interface PhoneCheck {
   app: string | null;
   /** Where the TwiML App sends calls (the "outgoing" Bin's URL). */
   app_url: string | null;
+  /** Which saved Bin that is, when it's one of them. */
+  app_bin: 'outgoing' | 'outgoing_3way' | 'incoming' | null;
   errors: TwilioAlert[];
 }

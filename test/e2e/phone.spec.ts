@@ -187,7 +187,7 @@ test('3-way calls with the practice phone: add a caller, hold the lead, hang up 
   await page.goto(launchUrl);
   await page.locator('.topbar nav').getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByText('Add a caller and Hold on calls').click();
-  await expect(page.getByText('Outgoing (3-way)', { exact: true })).toBeVisible();
+  await expect(page.getByText('3-way calls on', { exact: true })).toBeVisible();
   await expect(page.getByText('<Conference beep="false"', { exact: false })).toBeVisible();
 
   await page.locator('.topbar nav').getByRole('button', { name: 'Calling', exact: true }).click();

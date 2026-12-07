@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { DomainError } from '../core/errors.js';
 import type { Fetch } from './googleCalendar.js';
-import { townFromRateCenter, type AvailableNumber, type LegStatus, type PhoneCheck, type TwilioAlert } from '../../shared/phone.js';
+import { outgoingUrlFor, townFromRateCenter, type AvailableNumber, type LegStatus, type PhoneCheck, type PhoneSettings, type TwilioAlert } from '../../shared/phone.js';
 
 // Twilio, for calling from the computer (domain/phone.ts). Two things only, both with Node's own crypto and fetch:
 // the short-lived token the browser's calling library signs in with, and reading Twilio's record of a call after it
@@ -203,32 +203,49 @@ export class TwilioApi {
     }
   }
 
-  /** Checks the keys work and the TwiML App exists. Says what's wrong in words. */
+  /** Points the TwiML App's Request URL (Voice URL) at a TwiML Bin, so outgoing calls run that Bin. */
+  async setAppUrl(appSid: string, url: string): Promise<void> {
+    try {
+      await this.send('POST', `${API}/Accounts/${this.creds.account_sid}/Applications/${appSid}.json`, { VoiceUrl: url, VoiceMethod: 'POST' });
+    } catch (e) {
+      if (e instanceof DomainError && e.status === 404) throw new DomainError('Twilio has no TwiML App with that SID on this account', 400);
+      throw e;
+    }
+  }
+
   /**
-   * Whether the keys work and the TwiML App is set up to dial: it has to send calls to the "outgoing" Bin. Also brings
-   * Twilio's latest errors (its Debugger), which say why a call was hung up when the browser only gets "31005".
+   * Whether the keys work and the TwiML App is set up to dial: it has to send calls to the outgoing Bin that 3-way
+   * calls pick (or, before its URL is saved here, at least not to nothing or the "incoming" Bin). Also brings Twilio's
+   * latest errors (its Debugger), which say why a call was hung up when the browser only gets "31005".
    */
-  async check(appSid: string | null, incomingUrl: string | null = null): Promise<PhoneCheck> {
+  async check(s: PhoneSettings): Promise<PhoneCheck> {
     // A Standard API key can't read the account itself (/Accounts/AC….json is for the Auth Token only), so the check
     // reads one recent call, which every Standard key may do, the same as placing and reading calls.
     await this.get<{ calls?: unknown[] }>('/Calls.json?PageSize=1');
     let app: string | null = null;
     let appUrl: string | null = null;
-    if (appSid) {
+    let appBin: PhoneCheck['app_bin'] = null;
+    if (s.twiml_app_sid) {
       let a: { friendly_name?: string; voice_url?: string | null };
       try {
-        a = await this.get<{ friendly_name?: string; voice_url?: string | null }>(`/Applications/${appSid}.json`);
+        a = await this.get<{ friendly_name?: string; voice_url?: string | null }>(`/Applications/${s.twiml_app_sid}.json`);
       } catch (e) {
         if (e instanceof DomainError && e.status === 404) throw new DomainError('Twilio has no TwiML App with that SID on this account', 400);
         throw e;
       }
-      app = a.friendly_name ?? appSid;
+      app = a.friendly_name ?? s.twiml_app_sid;
       appUrl = a.voice_url?.trim() || null;
-      const fix = `In Twilio: Voice → TwiML Apps → "${app}" → Voice Configuration → Request URL: paste the "outgoing" TwiML Bin's URL and Save.`;
+      appBin = !appUrl ? null : appUrl === s.outgoing_url ? 'outgoing' : appUrl === s.outgoing_3way_url ? 'outgoing_3way' : appUrl === s.incoming_url ? 'incoming' : null;
+      const want = outgoingUrlFor(s);
+      const bin = s.three_way ? 'Outgoing (3-way)' : 'Outgoing';
+      const fix = want
+        ? `Turn 3-way calls off and on again in Settings → Calling and the CRM points it at the "${bin}" Bin.`
+        : `Paste the "${bin}" Bin's URL in Settings → Calling and the CRM points the TwiML App at it.`;
       if (!appUrl) throw new DomainError(`Your TwiML App "${app}" has no Request URL, so Twilio hangs up every call (31005). ${fix}`, 400);
-      if (incomingUrl && appUrl === incomingUrl) throw new DomainError(`Your TwiML App "${app}" sends calls to the "incoming" Bin, which rings this CRM instead of the lead. ${fix}`, 400);
+      if (appBin === 'incoming') throw new DomainError(`Your TwiML App "${app}" sends calls to the "incoming" Bin, which rings this CRM instead of the lead. ${fix}`, 400);
+      if (want && appUrl !== want) throw new DomainError(`Your TwiML App "${app}" doesn't send calls to the "${bin}" Bin, which ${s.three_way ? '3-way calls need' : 'calls without 3-way need'}. ${fix}`, 400);
     }
-    return { account: `account ${this.creds.account_sid}`, app, app_url: appUrl, errors: await this.alerts() };
+    return { account: `account ${this.creds.account_sid}`, app, app_url: appUrl, app_bin: appBin, errors: await this.alerts() };
   }
 
   /** Twilio's latest errors and warnings (Monitor → Errors), newest first, or none when they can't be read. */
