@@ -14,7 +14,7 @@ import { uuidv7 } from '../ids.js';
 import type { ColumnMapping } from '../domain/mapping.js';
 import { DomainError } from '../core/errors.js';
 import {
-  createPdfDraft, createSheetDraft, DraftWorker, getDraftView, listDrafts, reviewRow, setRowsType, updateDraftSettings,
+  createPdfDraft, createSheetDraft, DraftWorker, getDraftView, listDrafts, reviewRow, setRowsType, leaveOutRows, updateDraftSettings,
   deleteDraft, draftFile, commitDraft, lastLeadType,
 } from '../domain/drafts.js';
 import { loadAiSettings, saveAiSettings, type Secrets } from '../ai/settings.js';
@@ -230,6 +230,18 @@ export function registerImportRoutes(
       })
       .parse(req.body);
     return setRowsType(db, id, b, b.lead_type);
+  });
+
+  app.post('/api/drafts/:id/leave-out', async (req) => {
+    const { id } = idParam.parse(req.params);
+    const b = z
+      .object({
+        leads: z.array(z.number().int().min(1)).max(10_000).optional(),
+        rows: z.array(z.number().int()).max(10_000).optional(),
+        put_back: z.boolean().optional(),
+      })
+      .parse(req.body);
+    return leaveOutRows(db, id, b, !b.put_back);
   });
 
   app.post('/api/drafts/:id/settings', async (req) => {

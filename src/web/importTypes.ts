@@ -10,6 +10,8 @@ export interface Issue {
 
 export interface DraftRow {
   row_number: number;
+  /** The number you call it by: its page in a PDF, its place in a spreadsheet. */
+  lead_number: number;
   page: number | null;
   review: Review;
   extractor: string | null;

@@ -95,3 +95,32 @@ test('screenshots picked together import as one file, one page (lead) each', asy
   expect(draft.file_name).toMatch(/^Screenshots \d{4}-\d{2}-\d{2}\.pdf$/);
   expect(draft.progress.total).toBe(2);
 });
+
+test('leads you were told to leave out are left out by number, and can be put back', async ({ page }) => {
+  await page.goto(launchUrl);
+  await page.locator('.topbar nav').getByRole('button', { name: 'Import', exact: true }).click();
+  const file = path.join(dataDir, 'Upline leads.csv');
+  fs.copyFileSync('test/fixtures/sample-leads.csv', file);
+  await page.locator('input[type=file]:not([webkitdirectory])').setInputFiles(file);
+  await expect(page.getByText('Match the columns')).toBeVisible();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByText('2 leads need a look')).toBeVisible();
+  // The two with no phone are leads 4 and 5; the upline also said to leave out lead 1.
+  await page.getByLabel('Numbers to leave out').fill('1, 4, and 5');
+  await page.getByRole('button', { name: 'Leave out', exact: true }).click();
+  await expect(page.getByText('Left out lead 1 (Jane Doe), lead 4')).toBeVisible();
+  await expect(page.getByText('need a look')).toHaveCount(0);
+  // Lead 6 repeats Jane Doe, so with lead 1 left out it is the one that goes in.
+  await expect(page.getByRole('button', { name: 'Import 4 leads' })).toBeEnabled();
+  await page.screenshot({ path: 'test-results/leave-out.png', fullPage: true });
+
+  await page.getByLabel('Numbers to leave out').fill('9');
+  await page.getByLabel('Numbers to leave out').press('Enter');
+  await expect(page.getByText('This import has no lead 9 (it has 7). Nothing was left out.')).toBeVisible();
+
+  // Put lead 4 back: it needs its look again.
+  await page.getByRole('button', { name: /^Not importing/ }).click();
+  await page.getByRole('row', { name: /No Phone Person/ }).getByRole('cell').first().click();
+  await page.getByRole('button', { name: 'Put back 1 ticked' }).click();
+  await expect(page.getByText('1 lead needs a look')).toBeVisible();
+});

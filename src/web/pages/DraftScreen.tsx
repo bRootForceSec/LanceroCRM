@@ -3,6 +3,7 @@ import { api, ApiError, fmtMoney, fmtPhone, type AddResult } from '../api';
 import { useApp } from '../App';
 import { ReviewWindow } from '../components/ReviewWindow';
 import type { DraftView, DraftRow, DraftSummary } from '../importTypes';
+import { readLeadNumbers } from '../../shared/drafts';
 import { showImportedLeads } from './LeadsPage';
 import { useLeadTypes } from '../leadTypes';
 import { getStored, setStored } from '../storage';
@@ -15,7 +16,7 @@ const TO_LIST_KEY = 'mpcrm.import.toList';
 const RESULT_TEXT: Record<string, string> = {
   accepted: 'Will import', rejected: 'Not importing', duplicate_in_file: 'Repeat in this file', already_imported: 'Already imported',
 };
-const REVIEW_TEXT: Record<DraftRow['review'], string> = { auto: 'Read fine', needs_review: 'Needs a look', ok: 'Checked', discarded: 'Discarded' };
+const REVIEW_TEXT: Record<DraftRow['review'], string> = { auto: 'Read fine', needs_review: 'Needs a look', ok: 'Checked', discarded: 'Left out' };
 
 export function DraftScreen({ id, onLeave, onGone, onCommitted }: {
   id: string;
@@ -33,6 +34,8 @@ export function DraftScreen({ id, onLeave, onGone, onCommitted }: {
   const [setTo, setSetTo] = useState('');
   const [byCounty, setByCounty] = useState('');
   const [range, setRange] = useState({ from: '', to: '' });
+  /** Numbers to leave out, as you were given them: "3, 17 and 26". */
+  const [outText, setOutText] = useState('');
   const [batch, setBatch] = useState({ name: '', purchased_count: '', cost_total: '', notes: '' });
   /** New imports go straight onto the call list unless you untick this. */
   // Remembers your last choice: with a rule that adds today's imports in its turn, you'll usually leave it off.
@@ -87,6 +90,8 @@ export function DraftScreen({ id, onLeave, onGone, onCommitted }: {
   const priced = willImport.map((r) => (typeOf(r) ? prices.get(typeOf(r)!) ?? null : null));
   const costFromTypes = priced.length && priced.every((x) => x != null) ? priced.reduce((a, b) => a! + b!, 0) : null;
   const label = (r: DraftRow) => (v.kind === 'sheet' ? `Row ${r.row_number}` : `Page ${r.page}`);
+  const numberWord = v.kind === 'sheet' ? 'lead' : 'page';
+  const tickedOut = v.rows.filter((r) => checked.has(r.row_number) && r.review === 'discarded').length;
   const shown = v.rows.filter((r) =>
     filter === 'all' ? true : filter === 'look' ? r.review === 'needs_review' : r.status !== 'accepted',
   );
@@ -105,6 +110,28 @@ export function DraftScreen({ id, onLeave, onGone, onCommitted }: {
   const setDefault = async (code: string) => {
     await api.post(`/drafts/${id}/settings`, { default_lead_type: code || null }).catch((e) => toast(e.message, 'error'));
     await load();
+  };
+
+  const leaveOut = async (sel: { leads?: number[]; rows?: number[] }, putBack = false) => {
+    const which = v.rows.filter((r) => sel.leads?.includes(r.lead_number) || sel.rows?.includes(r.row_number));
+    try {
+      const r = await api.post<{ updated: number }>(`/drafts/${id}/leave-out`, { ...sel, put_back: putBack });
+      const names = which.slice(0, 5).map((x) => `${numberWord} ${x.lead_number}${x.name ? ` (${x.name})` : ''}`).join(', ');
+      const more = which.length > 5 ? ` and ${which.length - 5} more` : '';
+      toast(r.updated ? `${putBack ? 'Put back' : 'Left out'} ${names}${more}` : putBack ? 'Those leads were not left out.' : 'Those leads were already left out.');
+      setChecked(new Set());
+      if (sel.leads) setOutText('');
+      await load();
+    } catch (e: any) {
+      toast(e.message, 'error');
+    }
+  };
+
+  const leaveOutTyped = () => {
+    const r = readLeadNumbers(outText);
+    if ('error' in r) return toast(`${r.error}. Type numbers like 3, 17, 26 or 40-45.`, 'error');
+    if (!r.numbers.length) return;
+    void leaveOut({ leads: r.numbers });
   };
 
   const toggle = (n: number, shift: boolean) => {
@@ -241,6 +268,31 @@ export function DraftScreen({ id, onLeave, onGone, onCommitted }: {
       </div>
 
       <div className="card">
+        <div className="row" style={{ alignItems: 'flex-end', marginBottom: 4 }}>
+          <label className="field">
+            <span>Leave out {v.kind === 'sheet' ? 'leads (#)' : 'pages'}</span>
+            <input
+              style={{ width: 200 }}
+              placeholder="e.g. 3, 17, 26"
+              value={outText}
+              onChange={(e) => setOutText(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && leaveOutTyped()}
+              aria-label="Numbers to leave out"
+            />
+          </label>
+          <button className="btn" disabled={!outText.trim()} onClick={leaveOutTyped}>Leave out</button>
+          <span className="muted">or</span>
+          <button className="btn" disabled={checked.size === 0} onClick={() => void leaveOut({ rows: [...checked] })}>
+            Leave out {checked.size} ticked
+          </button>
+          <button className="btn" disabled={tickedOut === 0} onClick={() => void leaveOut({ rows: [...checked] }, true)}>
+            Put back {tickedOut} ticked
+          </button>
+        </div>
+        <p className="help" style={{ marginTop: 0 }}>
+          Told to leave some leads out? Type their numbers ({v.kind === 'sheet' ? 'the # column: the first lead in the sheet is 1' : 'the page each lead is on'}).
+          They move to Not importing; tick them there and press Put back to undo.
+        </p>
         <div className="tabs" style={{ marginBottom: 8 }}>
           <button className={filter === 'all' ? 'active' : ''} onClick={() => setFilter('all')}>All ({v.rows.length})</button>
           <button className={filter === 'look' ? 'active' : ''} onClick={() => setFilter('look')}>Needs a look ({toCheck.length})</button>
@@ -251,6 +303,7 @@ export function DraftScreen({ id, onLeave, onGone, onCommitted }: {
             <thead>
               <tr>
                 <th><input type="checkbox" aria-label="Tick all shown" checked={shown.length > 0 && shown.every((r) => checked.has(r.row_number))} onChange={(e) => setChecked(e.target.checked ? new Set(shown.map((r) => r.row_number)) : new Set())} /></th>
+                {v.kind === 'sheet' && <th>#</th>}
                 <th>{v.kind === 'sheet' ? 'Row' : 'Page'}</th><th>Name</th><th>Phone</th><th>County</th><th>Type</th><th>Check</th><th>Result</th><th>Notes</th>
               </tr>
             </thead>
@@ -260,6 +313,7 @@ export function DraftScreen({ id, onLeave, onGone, onCommitted }: {
                   <td onClick={(e) => { e.stopPropagation(); toggle(r.row_number, e.shiftKey); }}>
                     <input type="checkbox" readOnly checked={checked.has(r.row_number)} aria-label={`Tick ${label(r)}`} />
                   </td>
+                  {v.kind === 'sheet' && <td>{r.lead_number}</td>}
                   <td>{v.kind === 'sheet' ? r.row_number : r.page}</td>
                   <td>{r.extractor === 'pending' ? <span className="muted">reading…</span> : r.name || <span className="muted">(none)</span>}</td>
                   <td className="nowrap">{r.phone ? fmtPhone(r.phone) : r.fields.phone ?? ''}</td>
@@ -345,7 +399,7 @@ function SummaryTiles({ s }: { s: DraftSummary }) {
     <div className="summary-tiles">
       <div><b>{s.total}</b>{s.total === 1 ? 'lead' : 'pages / rows'}</div>
       <div><b className="ok">{s.accepted}</b>will import</div>
-      <div><b>{s.discarded}</b>discarded</div>
+      <div><b>{s.discarded}</b>left out</div>
       <div><b className="error">{s.rejected - s.discarded}</b>missing info</div>
       <div><b>{s.duplicate_in_file}</b>repeated in file</div>
       <div><b>{s.already_imported}</b>already imported</div>
