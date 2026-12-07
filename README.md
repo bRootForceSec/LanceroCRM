@@ -70,7 +70,7 @@ The app isn't signed (it's for our team, not sold), which is why each system war
 - Your data is in **Mortgage CRM** in your home folder on Windows and Mac, and `~/.local/share/mpcrm` on Linux. Logs are in its `logs` folder.
 - Only one copy can use a data folder at a time. On Linux, stop the background service first (`systemctl --user stop mpcrm`) or point the app at a copy of your data with `MPCRM_DATA_DIR`.
 
-Every push to `main` publishes a new release (numbered like 0.2.57) once the tests pass on all three systems. Build it yourself with `npm run dist` (installers in `release/`), or `npm run desktop` to run it from the source folder.
+A release (numbered like 0.2.57) is published on demand: run the CI workflow on `main` (Actions → CI → Run workflow). It runs the tests on all three systems, builds everything and publishes once they pass. Pull requests and pushes to `main` run only a quick Linux check. Build it yourself with `npm run dist` (installers in `release/`), or `npm run desktop` to run it from the source folder.
 
 ## Setup on Fedora
 

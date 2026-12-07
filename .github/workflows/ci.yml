@@ -1,16 +1,44 @@
 name: CI
 
+# Two speeds. A pull request or a push to main runs only `check` (Linux: typecheck, lint, tests, build), a few
+# minutes, so work merges fast. A release is on demand: Actions → CI → Run workflow (or the dispatches API) on main
+# runs everything below (tests on all three systems with end-to-end, the desktop apps, the folder) and publishes.
+# Run it on any other branch for the full checks without publishing.
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# A new push to a pull request stops the run it replaces. Releases and main are never cut short.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  check:
+    name: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - name: Secret scan (repo files and built UI)
+        run: node scripts/secret-scan.mjs
+
   test:
     name: test (${{ matrix.os }})
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -68,9 +96,9 @@ jobs:
         if: runner.os == 'Windows'
         run: npm install -g npm@12.2.0
       - run: npm ci
-      # Each push to main becomes a release numbered <major>.<minor>.<run number>, e.g. 0.2.57.
+      # Each release (Run workflow on main) is numbered <major>.<minor>.<run number>, e.g. 0.2.57.
       - name: Number this release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
         shell: bash
         run: node scripts/stamp-version.mjs "${{ github.run_number }}"
       - run: npm run build
@@ -83,7 +111,7 @@ jobs:
         if: runner.os != 'Linux'
         run: node scripts/desktop-smoke.mjs
       - name: Keep the files for the release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: release-${{ matrix.os }}
@@ -124,19 +152,19 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Number this release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
         run: node scripts/stamp-version.mjs "${{ github.run_number }}"
       - run: npm run build
       # One zip for Windows, Mac and Linux: the app, and Node for each system (the version this job runs on). Plus the
       # update folders out there install, signed on main only (the key is a repository secret).
       - name: Build the folder and its update
         env:
-          UPDATE_SIGNING_KEY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.UPDATE_SIGNING_KEY || '' }}
+          UPDATE_SIGNING_KEY: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && secrets.UPDATE_SIGNING_KEY || '' }}
         run: node scripts/build-folder.mjs
       - name: Unzip it, start it as an agent would, and check it works
         run: node scripts/folder-smoke.mjs
       - name: Keep the zip for the release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: release-folder
@@ -150,7 +178,7 @@ jobs:
     name: publish release
     needs: [desktop, folder]
     # Published with whatever desktop builds there are when a Mac runner never came (see desktop); the folder is a must.
-    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.folder.result == 'success' && needs.desktop.result != 'failure' }}
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.folder.result == 'success' && needs.desktop.result != 'failure' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
