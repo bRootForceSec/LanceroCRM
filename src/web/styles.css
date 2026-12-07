@@ -543,6 +543,7 @@ th button.sort { background: none; border: 0; padding: 0; font: inherit; font-we
 .call-bar .num { color: var(--muted); }
 .call-bar.live, .call-bar.ringing-in { background: color-mix(in srgb, var(--good) 28%, var(--panel)); border-bottom-color: var(--good); }
 .call-bar.ringing-in { animation: call-ring 1.2s ease-in-out infinite; }
+.call-bar.next { background: color-mix(in srgb, var(--accent) 22%, var(--panel)); border-bottom-color: var(--accent); }
 .call-bar.ended, .call-bar.error { background: color-mix(in srgb, var(--bad) 28%, var(--panel)); border-bottom-color: var(--bad); }
 .call-bar.live .num, .call-bar.ringing-in .num, .call-bar.ended .muted, .call-bar.error .muted { color: var(--text); }
 .call-bar .countdown { font-weight: 600; }

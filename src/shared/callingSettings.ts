@@ -32,6 +32,7 @@ export const SHORTCUT_ACTIONS = {
   text: { label: 'Text this lead: pick a text with 1-9 to show it as a QR code for your phone', keys: ['t'] },
   hangup: { label: 'Hang up (calling from the computer)', keys: ['h'] },
   mute: { label: 'Mute or unmute your microphone (calling from the computer)', keys: ['u'] },
+  pause_dial: { label: 'Pause the auto-dialer, or turn it back on (calling from the computer)', keys: ['p'] },
 } as const;
 export type ShortcutAction = keyof typeof SHORTCUT_ACTIONS;
 
@@ -83,6 +84,11 @@ export const CallingSettings = z.object({
   instant_outcomes: z.record(z.string(), z.boolean()).default({}),
   /** With KDE Connect, send the next lead's number to your phone as soon as you save or skip. */
   auto_send_next: z.boolean().default(true),
+  /**
+   * Calling from the computer: seconds after you save or skip before the next lead is called on its own, with Call now
+   * and Pause on the call bar while it counts. 0 turns the auto-dialer off.
+   */
+  auto_dial_seconds: z.number().int().min(0).max(60).default(5),
   shortcuts: z
     .object({
       actions: z.record(z.string(), z.array(key).max(5)).default({}),
