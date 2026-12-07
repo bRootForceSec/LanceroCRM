@@ -130,8 +130,8 @@ export const LeadQuery = z.object({
   on_list: z.union([z.boolean(), z.enum(['1', '0', 'true', 'false'])]).optional(),
   /** A condition in Python syntax (a yes/no formula), like `has("No show") and attempts >= 3`: only leads it's true for. */
   where: z.string().max(2000).optional(),
-  /** One of your statuses (its id): only leads in it. */
-  in_status: z.string().max(64).optional(),
+  /** Your statuses (their ids, comma-separated): only leads in any of them. */
+  in_status: z.string().max(2000).optional(),
 });
 export type LeadQuery = z.infer<typeof LeadQuery>;
 
@@ -172,7 +172,9 @@ export function describeFilter(f: Partial<LeadQuery>, names: { tag?: (id: string
     f.not_on_list === '1' || f.not_on_list === true ? 'Not on the call list' : null,
     f.on_list === '1' || f.on_list === true ? 'Waiting on the call list' : null,
     f.sort_field ? `Highest ${names.field?.(f.sort_field) ?? 'deleted field'} first` : null,
-    f.in_status ? `In smart list "${names.status?.(f.in_status) ?? 'a deleted smart list'}"` : null,
+    f.in_status
+      ? `In smart list ${f.in_status.split(',').filter(Boolean).map((id) => `"${names.status?.(id) ?? 'a deleted smart list'}"`).join(' or ')}`
+      : null,
     f.where ? `Where ${f.where.length > 80 ? `${f.where.slice(0, 77)}…` : f.where}` : null,
   ].filter(Boolean).join(' · ');
 }

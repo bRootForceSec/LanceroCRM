@@ -54,6 +54,19 @@ describe('statuses', () => {
     expect(listStatuses(db).map((x) => x.leads)).toEqual([0, 0, total]);
   });
 
+  it('the Leads Status filter takes several lists and shows a lead in any of them', () => {
+    const jane = lead('Jane');
+    const other = (db.prepare("SELECT id FROM lead WHERE first_name <> 'Jane' ORDER BY id LIMIT 1").get() as { id: string }).id;
+    tagLead(db, jane, 'Hot');
+    tagLead(db, other, 'Cold');
+    saveStatuses(db, [st('h', 'Hot ones', 'has("Hot")'), st('c', 'Cold ones', 'has("Cold")')]);
+    const ids = (q: Record<string, string>) => matchingLeadIds(db, toLeadFilter(LeadQuery.parse(q))).sort();
+    expect(ids({ in_status: 'h' })).toEqual([jane]);
+    expect(ids({ in_status: 'h,c' })).toEqual([jane, other].sort());
+    // With another filter, still only the leads both pick.
+    expect(ids({ in_status: 'h,c', search: 'Jane' })).toEqual([jane]);
+  });
+
   it('refuses a loop, a missing status, a repeated name and a mistake; a rename follows into other conditions', () => {
     expect(() => saveStatuses(db, [st('a', 'A', 'status("B")'), st('b', 'B', 'status("A")')])).toThrow(/uses itself/);
     expect(() => saveStatuses(db, [st('a', 'A', 'status("Nope")')])).toThrow(/A: there is no smart list called "Nope"/);

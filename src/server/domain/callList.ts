@@ -59,8 +59,8 @@ export interface LeadFilter {
   only_leads?: string[];
   /** Only leads this condition (Python syntax, a yes/no formula) is true for. */
   where?: string;
-  /** Only leads in this status of yours (its id). */
-  in_status?: string;
+  /** Only leads in any of these statuses of yours (their ids). */
+  in_status?: string[];
 }
 
 /** The Leads filters as the API (or a rule) gives them, with relative choices worked out now. */
@@ -88,7 +88,7 @@ export function toLeadFilter(q: LeadQuery, now = new Date()): LeadFilter {
     appt_days_ago: q.appt_days_ago ?? undefined,
     on_list: q.on_list === true || q.on_list === '1' || q.on_list === 'true',
     where: q.where?.trim() || undefined,
-    in_status: q.in_status || undefined,
+    in_status: parseList(q.in_status),
   };
 }
 
@@ -210,7 +210,7 @@ export function leadFilterWhere(db: DB, f: LeadFilter): { sql: string; params: R
       : '1',
     f.not_on_list ? `l.id NOT IN (SELECT i.lead_id FROM call_list_item i WHERE NOT ${WORKED})` : '1',
     f.where ? whereSql(db, f.where) : '1',
-    f.in_status ? statusWhere(db, f.in_status) : '1',
+    f.in_status?.length ? `(${f.in_status.map((id) => statusWhere(db, id)).join(' OR ')})` : '1',
     group.sql,
     search.sql,
   ];

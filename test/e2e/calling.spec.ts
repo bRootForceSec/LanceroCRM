@@ -271,7 +271,9 @@ test('clear worked leads, add more from Leads, and look up an incoming call with
 
   // Pick leads on the Leads page: everyone talked to before (no appointment), ticked and added to the bottom of the list.
   await page.getByRole('button', { name: 'Leads', exact: true }).click();
-  await page.getByRole('button', { name: 'Picked up, no appt', exact: true }).click();
+  await page.locator('.status-filter summary').click();
+  await page.locator('.status-filter label', { hasText: 'Picked up, no appt' }).getByRole('checkbox').check();
+  await page.locator('.status-filter summary').click();
   await page.getByLabel('Tick every lead shown').check();
   const add = page.getByRole('button', { name: /^Add \d+ ticked to call list$/ });
   const n = Number((await add.innerText()).match(/\d+/)![0]);
@@ -416,6 +418,33 @@ test('fix the lead type on every lead in a batch, and see it by lead type in Ana
   await page.getByRole('tab', { name: 'Overview' }).click();
 });
 
+test('the Leads Status filter takes several statuses and shows leads in any of them', async ({ page }) => {
+  await page.goto(launchUrl);
+  await page.getByRole('button', { name: 'Leads', exact: true }).click();
+  const count = page.locator('.leads-tools .muted').first();
+  await expect(count).not.toHaveText(/^0 leads/);
+  const all = Number((await count.innerText()).match(/\d+/)![0]);
+  const filter = page.locator('.status-filter');
+  await filter.locator('summary').click();
+  // Each status shows how many leads are in it.
+  const box = (name: string) => filter.locator('label', { hasText: name });
+  const inIt = async (name: string) => Number((await box(name).locator('.status-count').innerText()).match(/\d+/)![0]);
+  const never = await inIt('Never called');
+  const noAnswer = await inIt('No answer');
+  await box('Never called').getByRole('checkbox').check();
+  await expect(count).toHaveText(new RegExp(`^${never} lead`));
+  await box('No answer').getByRole('checkbox').check();
+  await expect(count).toHaveText(new RegExp(`^${never + noAnswer} lead`));
+  await expect(filter.locator('summary')).toHaveText(/Never called, No answer/);
+  await page.screenshot({ path: 'test-results/status-filter.png' });
+  // A click elsewhere closes it; Clear filters shows every lead again.
+  await page.mouse.click(900, 600);
+  await expect(filter.locator('.status-filter-menu')).toBeHidden();
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(count).toHaveText(new RegExp(`^${all} lead`));
+  await expect(filter.locator('summary')).toHaveText(/All statuses/);
+});
+
 test('leads open full screen like the Calling page, and step through the list', async ({ page }) => {
   await page.goto(launchUrl);
   await page.getByRole('button', { name: 'Leads', exact: true }).click();
@@ -514,7 +543,9 @@ test('save the call list, save as, load it back, and replace it from Leads', asy
 
   // Replace it from Leads with every lead talked to before (no appointment). It's saved, so nothing to keep.
   await page.getByRole('button', { name: 'Leads', exact: true }).click();
-  await page.getByRole('button', { name: 'Picked up, no appt', exact: true }).click();
+  await page.locator('.status-filter summary').click();
+  await page.locator('.status-filter label', { hasText: 'Picked up, no appt' }).getByRole('checkbox').check();
+  await page.locator('.status-filter summary').click();
   await page.getByLabel(/Replace the call list/).check();
   await page.getByRole('button', { name: /^Replace with all \d+ matching$/ }).click();
   await expect(page.getByRole('alertdialog').getByText('saved as Old area')).toBeVisible();
@@ -547,7 +578,6 @@ test('"called me back": one key on the Calling screen, or the tick on any lead p
 
   // On the Leads page lead view, the tick works too and shows back on the Calling screen.
   await page.getByRole('button', { name: 'Leads', exact: true }).click();
-  await page.getByRole('button', { name: 'All', exact: true }).click();
   await page.locator('table.grid tbody tr', { hasText: name }).first().click();
   const viewer = page.getByRole('dialog', { name: 'Lead' });
   await viewer.getByLabel(/Called me back/).check();
