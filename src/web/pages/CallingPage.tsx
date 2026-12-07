@@ -741,7 +741,7 @@ export function CallingPage() {
                 const order = sheetBlocks(calling?.settings.sheet).filter((b) => b.shown).map((b) => b.id);
                 const after = (id: SheetBlockId) => order[order.indexOf(id) + 1];
                 const sheet = calling?.settings.sheet;
-                const callsBox = <div><h3>Calls</h3><CallHistory calls={detail.calls} onChange={refreshDetail} limit={sheet?.calls_shown ?? 0} /></div>;
+                const callsBox = <div><h3>Calls</h3><CallHistory calls={detail.calls} callsIn={detail.calls_in} onChange={refreshDetail} limit={sheet?.calls_shown ?? 0} /></div>;
                 const notesBox = <div><h3>Notes</h3><Notes key={detail.lead.id} d={detail} onChange={refreshDetail} rows={sheet?.notes_rows} /></div>;
                 return order.map((id) => {
                   switch (id) {

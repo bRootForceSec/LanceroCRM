@@ -1,3 +1,4 @@
+import type { CallIn } from '../shared/phone';
 import type { StatusBadge } from '../shared/statuses';
 import type { CustomFieldType } from '../shared/customFields';
 import { ageOn } from '../shared/age';
@@ -42,6 +43,9 @@ export const api = {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
     }).then((r) => handle<T>(r)),
+  /** A file's bytes (a voicemail's sound). */
+  bytes: (path: string) =>
+    fetch(`/api${path}`, { credentials: 'same-origin' }).then((r) => (r.ok ? r.arrayBuffer() : handle<ArrayBuffer>(r))),
   upload: <T>(path: string, file: File, contentType = 'application/octet-stream', headers: Record<string, string> = {}) =>
     fetch(`/api${path}`, {
       method: 'POST',
@@ -328,6 +332,8 @@ export interface LeadDetail {
     shown: boolean; required: boolean;
   }[];
   calls: Call[];
+  /** Calls to your numbers from any of this lead's numbers: answered, missed, voicemails. */
+  calls_in: CallIn[];
   notes: { id: string; body: string; created_at: string; call_id: string | null; edited_at: string | null }[];
   actions: { id: string; action: string; reason: string | null; created_at: string }[];
   linked: { link_id: string; link_status: string; reason: string; id: string; first_name: string | null; last_name: string | null; batch_name: string; status: string }[];

@@ -7,6 +7,9 @@ import * as z from 'zod/v4';
 /** Who places the calls: Twilio, or the fake phone that pretends to (no keys saved yet, and in tests). */
 export type PhoneProviderName = 'twilio' | 'fake';
 
+/** What a caller hears before leaving a voicemail, until you change it. */
+export const DEFAULT_GREETING = "Sorry I missed your call. Please leave your name and number after the beep, and I'll call you right back.";
+
 /** Your Twilio setup that isn't secret. The Account SID and API key are in the secrets file. */
 export const PhoneSettings = z.object({
   /** The TwiML App your outgoing calls go through (AP…). Its Voice URL is the "outgoing" TwiML Bin. */
@@ -20,9 +23,11 @@ export const PhoneSettings = z.object({
    * you add) into it. Needs the "outgoing (3-way)" Bin as your TwiML App's Request URL.
    */
   three_way: z.boolean().default(false),
+  /** What a caller hears when you don't answer, before the beep. Read out by Twilio, so it goes in the "incoming" Bin. */
+  voicemail_greeting: z.string().trim().min(5, 'type a greeting').max(400).default(DEFAULT_GREETING),
 });
 export type PhoneSettings = z.infer<typeof PhoneSettings>;
-export const DEFAULT_PHONE: PhoneSettings = { twiml_app_sid: null, identity: 'crm', incoming_url: null, three_way: false };
+export const DEFAULT_PHONE: PhoneSettings = { twiml_app_sid: null, identity: 'crm', incoming_url: null, three_way: false, voicemail_greeting: DEFAULT_GREETING };
 
 /** How long a callback rings the CRM before Twilio gives up: the "incoming" TwiML Bin's timeout, and the call bar's countdown. */
 export const INCOMING_RING_SECONDS = 25;
@@ -119,24 +124,59 @@ export interface TwimlBins {
   outgoing: string;
   /** With 3-way calls on, this one in place of `outgoing`. */
   outgoing_3way: string;
+  /** Rings the CRM, then takes a voicemail. */
   incoming: string;
 }
+
+/** Voicemails longer than this are cut off. */
+export const VOICEMAIL_MAX_SECONDS = 120;
+
+const xml = (t: string) => t.replace(/[{}]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /**
  * The TwiML Bins to paste in Twilio. The outgoing one dials the lead from your caller ID, waiting to connect your
  * headset until they answer (answerOnBridge), so ring time is ring time. With 3-way calls on, the outgoing one instead
  * puts you in a private conference room named for the dial (quiet while you wait, gone when you leave), and the CRM
- * calls the lead into it. The incoming one rings the CRM.
+ * calls the lead into it. The incoming one rings the CRM; when nobody answers (or the CRM is closed, or you decline)
+ * it reads your greeting and records a voicemail. Twilio asks the same Bin again once the recording ends, now with a
+ * RecordingUrl, and the first line hangs up. When you answer, the CRM ends the caller's side as you hang up, so they
+ * never reach the greeting (`Phone.endIncoming`).
  */
-export function twimlBins(identity: string): TwimlBins {
+export function twimlBins(identity: string, greeting: string = DEFAULT_GREETING): TwimlBins {
   return {
     outgoing_3way:
       '<?xml version="1.0" encoding="UTF-8"?>\n<Response>\n  <Dial>\n    <Conference beep="false" waitUrl="" startConferenceOnEnter="true" endConferenceOnExit="true">{{DialId}}</Conference>\n  </Dial>\n</Response>',
     outgoing:
       '<?xml version="1.0" encoding="UTF-8"?>\n<Response>\n  <Dial callerId="{{CallerId}}" answerOnBridge="true" timeout="30">\n    <Number>{{To}}</Number>\n  </Dial>\n</Response>',
     incoming:
-      `<?xml version="1.0" encoding="UTF-8"?>\n<Response>\n  <Dial answerOnBridge="true" timeout="${INCOMING_RING_SECONDS}">\n    <Client>${identity}</Client>\n  </Dial>\n</Response>`,
+      `<?xml version="1.0" encoding="UTF-8"?>\n<Response>\n  {{#RecordingUrl}}<Hangup/>{{/RecordingUrl}}\n` +
+      `  <Dial answerOnBridge="true" timeout="${INCOMING_RING_SECONDS}">\n    <Client>${identity}</Client>\n  </Dial>\n` +
+      `  <Say voice="Polly.Matthew">${xml(greeting)}</Say>\n` +
+      `  <Record maxLength="${VOICEMAIL_MAX_SECONDS}" timeout="5" playBeep="true" trim="trim-silence"/>\n</Response>`,
   };
+}
+
+/** How a call to one of your numbers went. */
+export type CallInResult = 'answered' | 'missed' | 'voicemail';
+export const CALL_IN_LABEL: Record<CallInResult, string> = { answered: 'Answered', missed: 'Missed call', voicemail: 'Missed call · voicemail' };
+
+/** A call to one of your numbers, as Twilio recorded it, with the lead that has the caller's number. */
+export interface CallIn {
+  id: string;
+  from_e164: string;
+  /** Your number they called. */
+  to_e164: string | null;
+  to_label: string | null;
+  started_at: string;
+  result: CallInResult;
+  talk_seconds: number | null;
+  voicemail_seconds: number | null;
+  /** The voicemail written out, once it is. */
+  transcript: string | null;
+  /** When you opened or dismissed its alert. */
+  seen_at: string | null;
+  lead_id: string | null;
+  lead_name: string | null;
 }
 
 /** One of Twilio's errors from its Debugger: its code (like 13214), when, and what it says. */

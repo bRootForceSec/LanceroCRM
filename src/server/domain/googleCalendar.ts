@@ -24,7 +24,7 @@ const ACCOUNT = 'google_calendar_account';
 /** How far ahead appointments go on the calendar. */
 const DAYS_AHEAD = 60;
 
-export type Fetch = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown>; text(): Promise<string> }>;
+export type Fetch = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown>; text(): Promise<string>; arrayBuffer?(): Promise<ArrayBuffer> }>;
 
 /** A Google error, said for the user. `signedOut` when the sign-in no longer works. */
 class GoogleError extends Error {

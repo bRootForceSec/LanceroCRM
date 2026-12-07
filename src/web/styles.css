@@ -705,3 +705,13 @@ table.grid tr.total-row td { font-weight: 600; border-top: 2px solid var(--borde
 :root[data-theme='lancero'] .toast.error { background: #3a1a16; border-color: rgba(229, 128, 111, .6); color: #ffe3dd; }
 :root[data-theme='lancero'] .lookup-results,
 :root[data-theme='lancero'] .badge { background: #18181a; }
+.call-bar .missed-btn { color: var(--bad); font-weight: 600; }
+.call-bar-panel.missed-calls { width: min(560px, calc(100vw - 24px)); max-height: 60vh; overflow: auto; display: flex; flex-direction: column; align-items: stretch; }
+.call-bar-panel.missed-calls ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.call-bar-panel.missed-calls li { display: flex; flex-direction: column; gap: 4px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+.call-bar-panel.missed-calls li .row { gap: 8px; align-items: center; flex-wrap: wrap; }
+.call-bar-panel.missed-calls .grow { flex: 1; }
+.voicemail { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.voicemail audio { height: 32px; width: 100%; max-width: 360px; }
+.voicemail .transcript { font-style: italic; white-space: pre-wrap; }
+.history li.call-in { border-left: 3px solid var(--accent); padding-left: 8px; }

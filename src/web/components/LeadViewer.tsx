@@ -142,7 +142,7 @@ export function LeadViewer({ id, list = [], onClose }: { id: string; list?: View
                 <section className="calls-notes" aria-label="History">
                   <div>
                     <h3>Calls</h3>
-                    <CallHistory calls={d.calls} onChange={load} />
+                    <CallHistory calls={d.calls} callsIn={d.calls_in} onChange={load} />
                   </div>
                   <div>
                     <h3>Notes</h3>
