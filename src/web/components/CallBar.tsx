@@ -9,7 +9,8 @@ import { INCOMING_RING_SECONDS, legDone, type LegStatus, type RoomStatus } from 
 // while nothing is happening (the Call button for the lead on the Calling screen, mic and speaker), green while a call
 // rings out, rings in or is on (who, their number, the time, Mute, Keypad, Hang up, and with 3-way calls on, Hold and
 // Add a caller; Answer and Decline with a countdown
-// for a callback), and red for a moment when a call ends, saying why. It's always the same height, so the page under
+// for a callback), and red for a moment when a call ends, saying why. With the auto-dialer on, it counts down to calling
+// the next lead after you save, with Call now and Pause. It's always the same height, so the page under
 // it never moves when a call comes in.
 
 /** How long the bar stays red after a call ends. */
@@ -37,11 +38,12 @@ export function endedWords(c: LiveCall): string {
 const legWords = (s: LegStatus, hold: boolean) =>
   hold && s === 'in-progress' ? 'on hold' : s === 'in-progress' ? 'on the call' : s === 'ringing' ? 'ringing' : s === 'queued' || s === 'initiated' ? 'calling' : s === 'busy' ? 'busy' : s === 'no-answer' ? 'no answer' : s === 'failed' ? "didn't go through" : 'hung up';
 
-type Look = 'idle' | 'live' | 'ringing-in' | 'ended' | 'error';
+type Look = 'idle' | 'live' | 'ringing-in' | 'next' | 'ended' | 'error';
 
 function lookOf(p: PhoneSnapshot, now: number): Look {
   if (p.incoming) return 'ringing-in';
   if (phone.live()) return 'live';
+  if (p.autoDial && p.target?.leadId === p.autoDial.leadId) return 'next';
   if (p.call?.endedAt && now - p.call.endedAt < ENDED_MS) return 'ended';
   if (p.error) return 'error';
   return 'idle';
@@ -76,7 +78,7 @@ export function CallBar() {
   useEffect(() => { if (look !== 'live' && (panel === 'keypad' || panel === 'three')) setPanel('none'); }, [look, panel]);
   if (!computer) return null;
 
-  const k = (a: 'hangup' | 'mute') => keyLabel(keys.actions[a]?.[0] ?? '');
+  const k = (a: 'hangup' | 'mute' | 'dial' | 'pause_dial') => keyLabel(keys.actions[a]?.[0] ?? '');
   const c = p.call;
   const answer = () => {
     const leadId = phone.answer();
@@ -129,6 +131,19 @@ export function CallBar() {
         <button className="btn danger small" onClick={() => phone.hangup()}>Hang up <kbd>{k('hangup')}</kbd></button>
       </>
     );
+  } else if (look === 'next' && p.autoDial && t) {
+    // Date.now(), not `now`: the first frame of a new countdown comes before the clock ticks.
+    const left = Math.max(0, Math.ceil((p.autoDial.at - Date.now()) / 1000));
+    body = (
+      <>
+        <span className="what">Next:</span>
+        <Who name={t.name} number={t.number} leadId={t.leadId} />
+        <span className="countdown" role="timer">Calling in {left}s</span>
+        <span className="grow" />
+        <button className="btn primary small call-btn" onClick={() => phone.callNow()}><PhoneIcon /> Call now <kbd>{k('dial')}</kbd></button>
+        <button className="btn small" onClick={() => phone.togglePause()}>Pause <kbd>{k('pause_dial')}</kbd></button>
+      </>
+    );
   } else if (look === 'ended' && c) {
     body = (
       <>
@@ -145,6 +160,7 @@ export function CallBar() {
         ) : (
           <span className="what">{p.provider === 'fake' ? 'Practice phone' : p.provider ? 'Phone ready' : 'Phone starting…'}</span>
         )}
+        {p.autoPaused && look === 'idle' && <span className="badge" title={`Nothing is called on its own until you call (or press ${k('pause_dial')})`}>Auto-dial paused</span>}
         {p.provider === 'fake' && look === 'idle' && <span className="muted" title="Save your Twilio keys in Settings → Calling to make real calls">Twilio isn't set up yet</span>}
         <span className="grow" />
         {look === 'error' && <button className="btn small" onClick={() => phone.clearError()}>Close</button>}

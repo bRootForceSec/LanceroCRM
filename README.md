@@ -154,11 +154,14 @@ These are the starting keys. Change any of them in **Settings → Keyboard short
 | `T` | Text this lead: pick a text with 1-9 to show it as a QR code for your phone |
 | `H` | Hang up (calling from the computer) |
 | `U` | Mute or unmute your microphone (calling from the computer) |
+| `P` | Pause the auto-dialer, or turn it back on (calling from the computer) |
 | `1`–`4` | First call outcome: `1` No answer, `2` Picked up, `3` Appt set, `4` Bad number (No answer and Bad number save straight away, unless you change it in Settings) |
 | `1`–`5` | Appointment outcome: `1` No show, `2` Appt picked up, `3` Presentation, `4` Sale, `5` Rescheduled (No show saves straight away, unless you change it in Settings) |
 | `Enter` | Save the outcome and go to the next lead |
 | `Esc` | Cancel |
 <!-- keys:end -->
+
+**Auto-dialer** (calling from the computer): after you save an outcome or skip, the call bar counts down 5 seconds and then calls the next lead. **Call now** (or `C`) calls straight away; **Pause** (or `P`) stops it, and it stays paused until you press Call (or `P` again). Change the seconds, or set 0 to turn it off, in Settings → Calling. It never calls on its own a lead marked never dial or one outside your calling hours.
 
 **KDE Connect** (optional): `sudo dnf install kdeconnectd`, install KDE Connect on your phone, pair them, then pick your phone in Settings → Calling. The phone opens its dialer with the number filled in. If the phone asks which app to use, pick Sideline.
 
