@@ -373,10 +373,10 @@ function BestTime({ b, onPick }: { b: BestTimeData; onPick: (key: string, metric
 
 /** How appointments on days in the dates went: overall, by how far ahead they were booked, and by lead type. */
 function Appointments({ a }: { a: A }) {
-  const head = <tr><th /><th>Appointments</th><th>Sat</th><th>No-shows</th><th>Show rate</th><th>Sales</th><th>Close rate</th><th>Rescheduled</th><th>Not updated</th></tr>;
+  const head = <tr><th /><th>Appointments</th><th>Sat</th><th>No-shows</th><th>Show rate</th><th>Presentations</th><th>Sales</th><th>Close rate</th><th>Rescheduled</th><th>Not updated</th></tr>;
   const line = (x: A) => (
     <tr key={x.key || 'none'}>
-      <td>{x.label}</td><td>{x.appointments}</td><td>{x.sat}</td><td>{x.no_show}</td><td><b>{pct(x.show_rate)}</b></td><td>{x.sold}</td><td>{pct(x.close_rate)}</td><td>{x.rescheduled}</td><td>{x.pending}</td>
+      <td>{x.label}</td><td>{x.appointments}</td><td>{x.sat}</td><td>{x.no_show}</td><td><b>{pct(x.show_rate)}</b></td><td>{x.prezis}</td><td>{x.sold}</td><td>{pct(x.close_rate)}</td><td>{x.rescheduled}</td><td>{x.pending}</td>
     </tr>
   );
   return (
@@ -388,12 +388,13 @@ function Appointments({ a }: { a: A }) {
           <div><b>{a.sat}</b>Sat</div>
           <div><b>{a.no_show}</b>No-shows</div>
           <div><b>{pct(a.show_rate)}</b>Show rate</div>
+          <div><b>{a.prezis}</b>Presentations</div>
           <div><b>{a.sold}</b>Sales</div>
           <div><b>{pct(a.close_rate)}</b>Close rate</div>
           <div><b>{a.pending}</b>Not updated yet</div>
         </div>
         <p className="help">
-          Appointments on days in these dates, from the appointment buttons or your Unitrust calendar. Show rate is sat out of sat plus no-shows;
+          Appointments on days in these dates, from the appointment buttons or your Unitrust calendar. Show rate is sat out of sat plus no-shows; presentations include the ones that sold;
           close rate is sales out of sat. Rescheduled ones count on their new day.
         </p>
       </div>
