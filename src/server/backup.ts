@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { spawnSync } from 'node:child_process';
@@ -7,6 +8,7 @@ import Database from 'better-sqlite3';
 import { tableNames, type DB } from './db/connection.js';
 import type { Config } from './config.js';
 import { getSetting, setSetting } from './core/settings.js';
+import { DomainError } from './core/errors.js';
 
 // Backups use SQLite's online backup API, so they are consistent even while the app runs.
 // Each backup is verified (integrity check + row counts) before it is kept.
@@ -205,4 +207,68 @@ export function runBackupCheckIfDue(db: DB, config: Config, now = new Date()): R
   const last = lastBackupCheck(db);
   if (last && now.getTime() - Date.parse(last.at) < WEEK) return null;
   return runBackupCheck(db, config, now);
+}
+
+// ---------- where backups go (Settings → Backups) ----------
+
+const BACKUP_FOLDER = 'backup_folder';
+
+export interface BackupFolder {
+  /** Where backups go now. */
+  folder: string;
+  /** The folder as typed in Settings (relative, ~ or full), or null for the default. */
+  saved: string | null;
+  default_folder: string;
+  /** What a relative folder starts from. */
+  relative_to: string;
+  /** MPCRM_BACKUP_DIR is set, so the folder can't be changed in Settings. */
+  set_outside: boolean;
+}
+
+/** A relative folder starts from the LanceroCRM folder (the one Data is in), or from the data folder for other installs. */
+export const backupRelativeBase = (c: Config) => (c.folder ? path.dirname(c.dataDir) : c.dataDir);
+
+/** The full path of a folder typed in Settings: relative to `backupRelativeBase`, with ~ for your home folder. */
+export function resolveBackupFolder(typed: string, c: Config, home = os.homedir()): string {
+  const t = typed.trim();
+  const expanded = t === '~' ? home : /^~[\\/]/.test(t) ? path.join(home, t.slice(2)) : t;
+  return path.resolve(backupRelativeBase(c), expanded);
+}
+
+export function backupFolder(db: DB, c: Config): BackupFolder {
+  return {
+    folder: c.backupDir,
+    saved: c.backupDirFromEnv ? null : getSetting<string>(db, BACKUP_FOLDER),
+    default_folder: c.defaultBackupDir,
+    relative_to: backupRelativeBase(c),
+    set_outside: c.backupDirFromEnv,
+  };
+}
+
+/** Once the database is open: backups go to the folder saved in Settings, unless MPCRM_BACKUP_DIR says where. */
+export function applySavedBackupFolder(db: DB, c: Config) {
+  if (c.backupDirFromEnv) return;
+  const saved = getSetting<string>(db, BACKUP_FOLDER);
+  c.backupDir = saved ? resolveBackupFolder(saved, c) : c.defaultBackupDir;
+}
+
+/**
+ * Saves where backups go (blank for the default) after checking a file can be written there. Backups already made stay
+ * where they are; the newest `backupKeep` are counted in the new folder only.
+ */
+export function setBackupFolder(db: DB, c: Config, typed: string): BackupFolder {
+  if (c.backupDirFromEnv) throw new DomainError(`The backup folder is set outside the app (MPCRM_BACKUP_DIR=${c.defaultBackupDir}). Change or remove it there.`);
+  const t = typed.trim();
+  const dir = t ? resolveBackupFolder(t, c) : c.defaultBackupDir;
+  try {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const probe = path.join(dir, `.write-check-${process.pid}`);
+    fs.writeFileSync(probe, 'ok', { mode: 0o600 });
+    fs.rmSync(probe, { force: true });
+  } catch (e) {
+    throw new DomainError(`Backups can't be saved in ${dir}: ${(e as Error).message}`);
+  }
+  setSetting(db, BACKUP_FOLDER, t || null);
+  c.backupDir = dir;
+  return backupFolder(db, c);
 }

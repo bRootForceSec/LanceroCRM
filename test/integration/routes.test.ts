@@ -1,4 +1,5 @@
 // Characterization tests: they pin what these routes do today, so moving their code (PLAN.md C3) can't change it unnoticed.
+import path from 'node:path';
 import { describe, it, expect, beforeEach } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../../src/server/http/app.js';
@@ -271,5 +272,14 @@ describe('backup routes', () => {
     expect(made.bytes).toBeGreaterThan(0);
     const list = (await get('/api/backups')).json();
     expect(list.map((b: any) => b.file)).toEqual([made.file]);
+  });
+
+  it('reads and changes where backups go', async () => {
+    const before = (await get('/api/backups/folder')).json();
+    expect(before).toMatchObject({ saved: null, set_outside: false });
+    const r = await put('/api/backups/folder', { folder: 'moved' });
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toMatchObject({ saved: 'moved', folder: path.join(before.relative_to, 'moved') });
+    expect((await put('/api/backups/folder', {})).statusCode).toBe(400);
   });
 });

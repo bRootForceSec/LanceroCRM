@@ -9,7 +9,12 @@ import { randomBytes } from 'node:crypto';
 export interface Config {
   dataDir: string;
   dbFile: string;
+  /** Where backups go now: the folder saved in Settings → Backups (see `applySavedBackupFolder` in backup.ts), else `defaultBackupDir`. */
   backupDir: string;
+  /** Where backups go when no folder is saved: MPCRM_BACKUP_DIR, or the install's own place. */
+  defaultBackupDir: string;
+  /** MPCRM_BACKUP_DIR is set, so it wins and the folder can't be changed in Settings. */
+  backupDirFromEnv: boolean;
   importsDir: string;
   host: string;
   port: number;
@@ -44,10 +49,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const port = Number(env.MPCRM_PORT || 5170);
   const folder = env.MPCRM_FOLDER === '1';
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('MPCRM_PORT must be 1024-65535');
+  const backupDir = path.resolve(env.MPCRM_BACKUP_DIR || (folder ? folderBackupDir() : path.join(dataDir, 'backups')));
   return {
     dataDir,
     dbFile: path.join(dataDir, 'crm.sqlite'),
-    backupDir: path.resolve(env.MPCRM_BACKUP_DIR || (folder ? folderBackupDir() : path.join(dataDir, 'backups'))),
+    backupDir,
+    defaultBackupDir: backupDir,
+    backupDirFromEnv: !!env.MPCRM_BACKUP_DIR,
     importsDir: path.join(dataDir, 'imports'),
     // Deliberately loopback only. Exposing the UI to the network needs authentication first (plan §9.9).
     host: '127.0.0.1',

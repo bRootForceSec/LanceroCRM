@@ -28,6 +28,8 @@ export function tempConfig(): Config {
     dataDir,
     dbFile: path.join(dataDir, 'crm.sqlite'),
     backupDir: path.join(dataDir, 'backups'),
+    defaultBackupDir: path.join(dataDir, 'backups'),
+    backupDirFromEnv: false,
     importsDir: path.join(dataDir, 'imports'),
     host: '127.0.0.1',
     port: 5170,

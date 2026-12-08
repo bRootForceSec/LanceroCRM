@@ -1,12 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import Database from 'better-sqlite3';
 import { tempDb, sampleCsv } from '../helpers.js';
 import { parseSpreadsheet } from '../../src/server/domain/spreadsheet.js';
 import { suggestMapping } from '../../src/server/domain/mapping.js';
 import { commitImport } from '../../src/server/domain/importer.js';
 import { logManualCall } from '../../src/server/domain/calls.js';
-import { createBackup, restoreBackup, contentChecksum, tableCounts, listBackups } from '../../src/server/backup.js';
+import { createBackup, restoreBackup, contentChecksum, tableCounts, listBackups, setBackupFolder, backupFolder, applySavedBackupFolder, resolveBackupFolder } from '../../src/server/backup.js';
 import { openDatabase } from '../../src/server/db/connection.js';
 
 describe('backup and restore', () => {
@@ -59,5 +61,61 @@ describe('backup and restore', () => {
     db.close();
     const again = openDatabase(c.dbFile);
     expect((again.prepare('SELECT COUNT(*) n FROM call').get() as any).n).toBe(1);
+  });
+});
+
+describe('choosing where backups go', () => {
+  it('saves a relative folder against the data folder, backs up there, and goes back to the default', async () => {
+    const { c, db } = tempDb();
+    const f = setBackupFolder(db, c, '  ../CRM Backups ');
+    const want = path.resolve(c.dataDir, '../CRM Backups');
+    expect(f).toMatchObject({ folder: want, saved: '../CRM Backups', default_folder: c.defaultBackupDir, relative_to: c.dataDir, set_outside: false });
+    const b = await createBackup(db, c);
+    expect(path.dirname(b.file)).toBe(want);
+    expect(listBackups(c)).toEqual([b.file]);
+
+    // Kept for the next start: the config starts on the default and the saved folder is put back.
+    const fresh = { ...c, backupDir: c.defaultBackupDir };
+    applySavedBackupFolder(db, fresh);
+    expect(fresh.backupDir).toBe(want);
+
+    expect(setBackupFolder(db, c, '')).toMatchObject({ folder: c.defaultBackupDir, saved: null });
+    expect(c.backupDir).toBe(c.defaultBackupDir);
+    fs.rmSync(want, { recursive: true, force: true });
+  });
+
+  it('takes a full path, and ~ for the home folder', () => {
+    const { c, db } = tempDb();
+    const full = fs.mkdtempSync(path.join(os.tmpdir(), 'mpcrm-backups-'));
+    expect(setBackupFolder(db, c, full).folder).toBe(full);
+    expect(backupFolder(db, c).saved).toBe(full);
+    fs.rmSync(full, { recursive: true, force: true });
+    expect(resolveBackupFolder('~/Dropbox/CRM', c, '/home/me')).toBe(path.resolve('/home/me/Dropbox/CRM'));
+    expect(resolveBackupFolder('~', c, '/home/me')).toBe(path.resolve('/home/me'));
+  });
+
+  it('in the LanceroCRM folder, a relative path starts from the folder, not Data', () => {
+    const { c } = tempDb();
+    const folder = { ...c, folder: true };
+    expect(resolveBackupFolder('Backups', folder)).toBe(path.join(path.dirname(c.dataDir), 'Backups'));
+  });
+
+  it("refuses a folder it can't write to, and keeps the one it had", () => {
+    const { c, db } = tempDb();
+    const file = path.join(c.dataDir, 'not-a-folder');
+    fs.writeFileSync(file, 'x');
+    expect(() => setBackupFolder(db, c, path.join(file, 'inside'))).toThrow(/can't be saved in/);
+    expect(c.backupDir).toBe(c.defaultBackupDir);
+    expect(backupFolder(db, c).saved).toBeNull();
+  });
+
+  it('MPCRM_BACKUP_DIR wins over a saved folder and locks it', () => {
+    const { c, db } = tempDb();
+    setBackupFolder(db, c, 'elsewhere');
+    const fromEnv = { ...c, backupDir: c.defaultBackupDir, backupDirFromEnv: true };
+    applySavedBackupFolder(db, fromEnv);
+    expect(fromEnv.backupDir).toBe(c.defaultBackupDir);
+    expect(backupFolder(db, fromEnv)).toMatchObject({ set_outside: true, saved: null });
+    expect(() => setBackupFolder(db, fromEnv, 'x')).toThrow(/MPCRM_BACKUP_DIR/);
   });
 });

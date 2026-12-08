@@ -19,7 +19,7 @@ import { Phone } from './domain/phone.js';
 import { makeReader } from './ai/readers.js';
 import { loadAiSettings } from './ai/settings.js';
 import { Secrets } from './ai/settings.js';
-import { runBackupCheckIfDue } from './backup.js';
+import { runBackupCheckIfDue, applySavedBackupFolder } from './backup.js';
 
 // Starts the CRM: database, HTTP server, background jobs. Used by `npm start` (main.ts) and the desktop app.
 
@@ -112,6 +112,8 @@ export async function startServer(opts: StartOptions = {}): Promise<RunningServe
   if (opts.portFallback && !(await portIsFree(config.port, config.host))) config.port = await anyFreePort(config.host);
 
   const db = openDatabase(config.dbFile);
+  // Backups go to the folder chosen in Settings → Backups, if one was.
+  applySavedBackupFolder(db, config);
   // lead_state is derived; refreshing it on start keeps time-based statuses current.
   rebuildLeadState(db);
   // Once, after the update that made buttons tag leads: older leads get the tag of their last call's button.

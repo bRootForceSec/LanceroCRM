@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { loadConfig, ensureDirs, rotateToken } from './config.js';
 import { openDatabase } from './db/connection.js';
-import { createBackup, listBackups, restoreBackup, extractBackup, tableCounts, contentChecksum } from './backup.js';
+import { createBackup, listBackups, restoreBackup, extractBackup, tableCounts, contentChecksum, applySavedBackupFolder } from './backup.js';
 import { rebuildLeadState, verifyLeadState } from './domain/leadState.js';
 import Database from 'better-sqlite3';
 
@@ -26,6 +26,7 @@ async function main() {
   switch (cmd) {
     case 'backup': {
       const db = openDatabase(c.dbFile);
+      applySavedBackupFolder(db, c);
       const r = await createBackup(db, c);
       db.close();
       console.log(`Backup written: ${r.file} (${r.bytes} bytes${r.encrypted ? ', encrypted' : ''})`);
@@ -33,9 +34,13 @@ async function main() {
       if (r.pruned.length) console.log(`Removed ${r.pruned.length} old backup(s).`);
       break;
     }
-    case 'backups':
+    case 'backups': {
+      const db = openDatabase(c.dbFile);
+      applySavedBackupFolder(db, c);
+      db.close();
       for (const f of listBackups(c)) console.log(f);
       break;
+    }
     case 'verify-backup': {
       const file = need(args[0], 'backup file');
       const tmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'mpcrm-')), 'check.sqlite');

@@ -7,7 +7,7 @@ import type { Config } from '../config.js';
 import { DomainError } from '../core/errors.js';
 import { exportRows, toCsv, toXlsx, fullJsonDump, EXPORT_TABLES, type ExportTable } from '../domain/exporter.js';
 import { exportSetup, loadSetup } from '../domain/setup.js';
-import { createBackup, listBackups, lastBackupCheck, runBackupCheck } from '../backup.js';
+import { createBackup, listBackups, lastBackupCheck, runBackupCheck, backupFolder, setBackupFolder } from '../backup.js';
 
 // Your data: exports and backups.
 
@@ -56,6 +56,13 @@ export function registerDataRoutes(app: FastifyInstance, deps: { db: DB; config:
   app.post('/api/backups', async () => {
     const r = await createBackup(db, config);
     return { file: path.basename(r.file), bytes: r.bytes, encrypted: r.encrypted, counts: r.counts };
+  });
+
+  // ---------- where backups go ----------
+  app.get('/api/backups/folder', async () => backupFolder(db, config));
+  app.put('/api/backups/folder', async (req) => {
+    const { folder } = z.object({ folder: z.string().max(1000) }).parse(req.body);
+    return setBackupFolder(db, config, folder);
   });
 
   // ---------- backup restore check ----------
