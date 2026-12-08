@@ -90,8 +90,10 @@ describe('choosing where backups go', () => {
     expect(setBackupFolder(db, c, full).folder).toBe(full);
     expect(backupFolder(db, c).saved).toBe(full);
     fs.rmSync(full, { recursive: true, force: true });
-    expect(resolveBackupFolder('~/Dropbox/CRM', c, '/home/me')).toBe(path.resolve('/home/me/Dropbox/CRM'));
-    expect(resolveBackupFolder('~', c, '/home/me')).toBe(path.resolve('/home/me'));
+    // A home folder as the system gives it: on Windows it has a drive letter.
+    const home = path.resolve('/home/me');
+    expect(resolveBackupFolder('~/Dropbox/CRM', c, home)).toBe(path.join(home, 'Dropbox', 'CRM'));
+    expect(resolveBackupFolder('~', c, home)).toBe(home);
   });
 
   it('in the LanceroCRM folder, a relative path starts from the folder, not Data', () => {
