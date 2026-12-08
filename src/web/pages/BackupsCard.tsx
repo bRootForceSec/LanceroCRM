@@ -7,8 +7,10 @@ import { useApp } from '../App';
 /** Backups listed before "Show all": the app keeps up to 30 on disk, so the full list stays a click away. */
 const SHOWN_BACKUPS = 5;
 
+interface BackupFolder { folder: string; saved: string | null; default_folder: string; relative_to: string; set_outside: boolean }
+
 export function BackupsCard() {
-  const { meta, toast } = useApp();
+  const { toast } = useApp();
   const [backups, setBackups] = useState<{ file: string; bytes: number; created_at: string }[]>([]);
   const [busy, setBusy] = useState(false);
   const [all, setAll] = useState(false);
@@ -28,6 +30,28 @@ export function BackupsCard() {
   const load = () => api.get<typeof backups>('/backups').then(setBackups);
   useEffect(() => void load(), []);
 
+  const [folder, setFolder] = useState<BackupFolder | null>(null);
+  const [typed, setTyped] = useState('');
+  useEffect(() => {
+    api.get<BackupFolder>('/backups/folder')
+      .then((f) => { setFolder(f); setTyped(f.saved ?? ''); })
+      .catch((e: Error) => toast(`Couldn't read the backup folder: ${e.message}`, 'error'));
+  }, [toast]);
+  const saveFolder = async (value: string) => {
+    setBusy(true);
+    try {
+      const f = await api.put<BackupFolder>('/backups/folder', { folder: value });
+      setFolder(f);
+      setTyped(f.saved ?? '');
+      toast(`Backups now go to ${f.folder}`);
+      await load();
+    } catch (e: any) {
+      toast(e.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const backupNow = async () => {
     setBusy(true);
     try {
@@ -45,9 +69,27 @@ export function BackupsCard() {
     <div className="card" id="backups">
       <h2>Backups</h2>
       <p className="help">
-        Backups are verified copies of the whole database, saved in {meta?.data_dir}/backups. A backup runs every night at 11:30 PM while the app is running (in the desktop app, or once installed with scripts/install.sh on Linux), and before every update.
+        Backups are verified copies of the whole database, saved in {folder?.folder ?? 'your backup folder'}. A backup runs every night at 11:30 PM while the app is running (in the desktop app, or once installed with scripts/install.sh on Linux), and before every update.
         To restore one, follow "Backups and restore" in the README. The current database is kept aside, not deleted.
       </p>
+      <h3>Where backups go</h3>
+      {folder?.set_outside ? (
+        <p className="help">This is set outside the app (MPCRM_BACKUP_DIR), so it can't be changed here.</p>
+      ) : (
+        <>
+          <form className="row" onSubmit={(e) => { e.preventDefault(); void saveFolder(typed); }}>
+            <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={folder?.default_folder ?? ''}
+              aria-label="Backup folder" style={{ flex: 1, minWidth: 240 }} />
+            <button className="btn" type="submit" disabled={busy || !folder || typed.trim() === (folder.saved ?? '')}>Save folder</button>
+            {folder?.saved && <button className="btn" type="button" disabled={busy} onClick={() => void saveFolder('')}>Use the default</button>}
+          </form>
+          <p className="help">
+            A full path (like D:\CRM Backups or a Google Drive, Dropbox or USB folder), ~ for your home folder, or a
+            path relative to {folder?.relative_to ?? 'the CRM folder'} (like Backups or ../CRM Backups). Leave it empty for
+            the default, {folder?.default_folder}. Backups already made stay where they are.
+          </p>
+        </>
+      )}
       <div className="row">
         <button className="btn primary" onClick={backupNow} disabled={busy}>Back up now</button>
         <button className="btn" onClick={checkNow} disabled={busy || !backups.length}>Check the newest backup restores</button>

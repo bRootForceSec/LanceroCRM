@@ -109,7 +109,7 @@ Put these in `~/.config/mpcrm/env` (one `NAME=value` per line, mode 600), then r
 |---|---|---|
 | `MPCRM_DATA_DIR` | `~/.local/share/mpcrm` on Linux; `Mortgage CRM` in your home folder on Windows and Mac | Where the database and files live |
 | `MPCRM_PORT` | `5170` | Local port (the app only listens on 127.0.0.1) |
-| `MPCRM_BACKUP_DIR` | `<data dir>/backups` | Put this on an external drive if you can |
+| `MPCRM_BACKUP_DIR` | `<data dir>/backups` | Put this on an external drive if you can. When it's set, it wins over the folder chosen in Settings → Backups |
 | `MPCRM_BACKUP_KEEP` | `30` | How many backups to keep (at least 1; a value that is not a whole number falls back to 30) |
 | `MPCRM_BACKUP_AGE_RECIPIENT` | none | An [age](https://github.com/FiloSottile/age) public key; backups are then encrypted |
 
@@ -174,6 +174,8 @@ Callbacks ask for a day; the time is optional. Appointment set offers the appoin
 Back up any time from **Export & backup → Back up now**, or with `npm run cli -- backup`.
 
 A backup runs every night at 11:30 PM, and before every update.
+
+Choose where backups go in **Settings → Backups and export → Where backups go**: a full path (a Google Drive, Dropbox or USB folder), `~` for your home folder, or a path relative to the LanceroCRM folder (the data folder for the desktop app and the Linux service). Backups already made stay where they were.
 
 Restore (stop the app first):
 
