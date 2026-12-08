@@ -658,7 +658,7 @@ export function CallingPage() {
               <div className="help">Pick leads on the Leads page, or import a file. New imports go straight onto this list.</div>
               <div className="row" style={{ justifyContent: 'center', marginTop: 8 }}>
                 <button className="btn small primary" onClick={() => go('leads')}>Go to Leads</button>
-                <button className="btn small" onClick={() => go('import')}>Import</button>
+                <button className="btn small" onClick={() => go('import')}>Import leads</button>
               </div>
             </div>
           ) : (

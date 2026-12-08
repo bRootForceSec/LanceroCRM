@@ -26,7 +26,7 @@ When Claude Code runs on the owner's computer, the fastest loop is: keep `npm ru
 
 ## Where things go
 
-**There is no Automation page.** Everyone using this works the same way (set appointments or Onspots, run appointments), so tags, smart lists, rules, Calling screen buttons, your fields, funnel steps, sheet layouts and "Your order" have no screen any more. Their server code, settings and data stay and keep working as saved (the rows below still say where they live); the owner asks for a change instead of building it. Don't add screens for them back without being asked. The pages are Calling, Analytics, Leads, Call history, Import, Numbers and Settings (`App.tsx`; old `#reports` and `#data` links go to Analytics and Settings).
+**There is no Automation page.** Everyone using this works the same way (set appointments or Onspots, run appointments), so tags, smart lists, rules, Calling screen buttons, your fields, funnel steps, sheet layouts and "Your order" have no screen any more. Their server code, settings and data stay and keep working as saved (the rows below still say where they live); the owner asks for a change instead of building it. Don't add screens for them back without being asked. The pages are Calling, Analytics, Leads, Call history, Numbers and Settings (`App.tsx`; old `#reports` and `#data` links go to Analytics and Settings). Import has no tab of its own: Leads opens it with its "Import leads" button and shows a bar for imports still to finish, and `#import` still works.
 
 | You need to… | Do this |
 |---|---|

@@ -46,7 +46,8 @@ test('call from the computer with the practice phone, redial, hang up, save', as
   await page.getByRole('button', { name: 'Add number' }).click();
   await expect(page.getByRole('cell', { name: '(614) 555-0199' })).toBeVisible();
 
-  await page.locator('.topbar nav').getByRole('button', { name: 'Import', exact: true }).click();
+  await page.locator('.topbar nav').getByRole('button', { name: 'Leads', exact: true }).click();
+  await page.getByRole('button', { name: 'Import leads' }).click();
   const file = path.join(dataDir, 'leads.csv');
   fs.copyFileSync('test/fixtures/sample-leads.csv', file);
   await page.locator('input[type=file]:not([webkitdirectory])').setInputFiles(file);

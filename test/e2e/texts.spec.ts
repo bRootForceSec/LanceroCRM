@@ -44,7 +44,8 @@ test('T then a number shows a text as a QR code, Enter notes it on the lead; V t
   await expect(page.getByLabel('First touch text')).toBeVisible();
   await page.screenshot({ path: 'test-results/texts-settings.png', fullPage: true });
 
-  await page.locator('.topbar nav').getByRole('button', { name: 'Import', exact: true }).click();
+  await page.locator('.topbar nav').getByRole('button', { name: 'Leads', exact: true }).click();
+  await page.getByRole('button', { name: 'Import leads' }).click();
   const file = path.join(dataDir, 'October leads.csv');
   fs.copyFileSync('test/fixtures/sample-leads.csv', file);
   await page.locator('input[type=file]:not([webkitdirectory])').setInputFiles(file);

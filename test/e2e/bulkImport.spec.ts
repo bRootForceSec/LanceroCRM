@@ -56,8 +56,8 @@ test('import a whole folder of lead files in one go', async ({ page }) => {
   fs.writeFileSync(path.join(folder, 'readme.docx'), 'not a lead file');
 
   await page.goto(launchUrl);
-  // The empty call list has its own Import button too; use the one in the top bar.
-  await page.getByRole('button', { name: 'Import', exact: true }).first().click();
+  await page.locator('.topbar nav').getByRole('button', { name: 'Leads', exact: true }).click();
+  await page.getByRole('button', { name: 'Import leads' }).click();
   await page.locator('input[type=file][webkitdirectory]').setInputFiles(folder);
   await expect(page.getByRole('heading', { name: 'Import 4 files' })).toBeVisible();
   await expect(page.getByText('1 other file was left out')).toBeVisible();
@@ -86,7 +86,8 @@ test('import a whole folder of lead files in one go', async ({ page }) => {
   await expect(pop.getByText('No batches match.')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(pop).toHaveCount(0);
-  await page.getByRole('button', { name: 'Import', exact: true }).first().click();
+  await page.locator('.topbar nav').getByRole('button', { name: 'Leads', exact: true }).click();
+  await page.getByRole('button', { name: 'Import leads' }).click();
 
   await page.getByRole('button', { name: 'Need you (1)' }).click();
   await expect(page.locator('table.grid tbody tr')).toHaveCount(1);
