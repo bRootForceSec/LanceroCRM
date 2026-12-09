@@ -15,16 +15,21 @@ import { placeholdersIn, STARTER_TEXTS, TEXT_FIELDS, TEXT_MAX, type TextTemplate
 
 // Settings for the Calling screen: retry gap, dialing, timer, goals, alerts, shortcuts, scripts and texts.
 
+/** Counts saves, so an answer that comes back after a newer save started doesn't put the older settings back. */
+let saveSeq = 0;
+
 function useSave() {
   const { calling, setCalling, toast } = useApp();
   return async (next: CallingSettings) => {
     if (!calling) return;
+    const seq = ++saveSeq;
     setCalling({ ...calling, settings: next });
     try {
-      setCalling(await api.put<CallingSettingsResponse>('/settings/calling', next));
+      const saved = await api.put<CallingSettingsResponse>('/settings/calling', next);
+      if (seq === saveSeq) setCalling(saved);
     } catch (e: any) {
       toast(e.message, 'error');
-      setCalling(calling);
+      if (seq === saveSeq) setCalling(calling);
     }
   };
 }
