@@ -202,7 +202,8 @@ export function LeadSummary({
           {d.state?.block_reason && <div className="help warn">{d.state.block_reason}</div>}
         </div>
       </div>
-      {/* What matters most, always in the same five places; a blank one shows a dash. */}
+      {/* What matters most down the left, always in the same five places (a blank one shows a dash); the rest beside it. */}
+      <div className="lead-info">
       <div className="key-facts">
         <Fact always label="County" v={l.county} title={l.county_source ? `County ${COUNTY_SOURCE[l.county_source] ?? l.county_source}` : undefined} />
         <Fact always label="State" v={l.state} />
@@ -236,6 +237,7 @@ export function LeadSummary({
           const placed = new Set(['county', 'lender', 'loan', 'address', 'extra']);
           return sheetFacts(sheet, d.custom.map((c) => c.field_id)).filter((f) => f.shown && !placed.has(f.id)).map((f) => <Fragment key={f.id}>{cell[f.id]}</Fragment>);
         })()}
+      </div>
       </div>
       {Object.keys(extra).length > 0 && sheetFacts(sheet, []).find((f) => f.id === 'extra')?.shown !== false && (
         <div className="facts sheet-extra" aria-label="Other columns from the sheet">
