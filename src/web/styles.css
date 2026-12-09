@@ -101,11 +101,25 @@ a { color: var(--accent); }
 .lead-head h2 { margin: 0 0 2px; font-size: 22px; }
 .lead-head .where { color: var(--muted); }
 .phone-big { font-size: 26px; font-weight: 700; letter-spacing: .02em; font-variant-numeric: tabular-nums; }
-.facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 16px; margin: 12px 0; }
-.facts div { display: flex; flex-direction: column; }
-.facts label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.lead-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 4px; }
+.lead-tools .called-back { margin-left: 0; }
+/* Lead info keeps its shape whatever the lead has: a fixed number of columns, every fact on one line (the rest on hover),
+   and a dash where a value is missing, so each fact is always in the same place. */
+.key-facts, .facts { display: grid; gap: 8px 16px; margin: 12px 0; }
+.key-facts { grid-template-columns: minmax(0, 1.3fr) minmax(0, .55fr) minmax(0, 1.5fr) minmax(0, 1.05fr) minmax(0, 2fr); padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; }
+.key-facts span { font-size: 16px; font-weight: 600; }
+.facts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.key-facts div, .facts div { display: flex; flex-direction: column; min-width: 0; }
+.key-facts label, .facts label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.key-facts span, .facts span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.key-facts .blank, .facts .blank { color: var(--muted); font-weight: 400; }
 .facts .sensitive { color: var(--warn); }
-.facts .coborrower-box { grid-column: 1 / -1; border-left: 3px solid var(--border); padding-left: 8px; }
+.facts.sheet-extra { border-top: 1px dashed var(--border); padding-top: 8px; }
+@media (max-width: 760px) {
+  .key-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .key-facts div:last-child { grid-column: 1 / -1; }
+  .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 
 .log-box { border-top: 1px solid var(--border); margin-top: 8px; padding-top: 10px; }
 .log-box.appointment { border-top: 2px solid var(--good); }
@@ -250,7 +264,6 @@ table.grid td.nowrap { white-space: nowrap; }
 .timer { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; font-weight: 600; }
 .card.script { margin: 10px 0; white-space: pre-wrap; }
 .card.script p { margin: 4px 0 10px; line-height: 1.5; }
-.lead-head h2 .btn { margin-left: 8px; vertical-align: middle; }
 .edit-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
 .edit-grid .wide { grid-column: 1 / -1; }
 .edit-grid input, .edit-grid select { width: 100%; box-sizing: border-box; }
@@ -320,7 +333,8 @@ table.grid tr.selected { background: var(--selected); }
 /* Calling: the lead page on the right, and a tighter lead column */
 .calling .lead-head h2 { font-size: 20px; }
 .calling .phone-big { font-size: 24px; }
-.calling .facts { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 4px 12px; margin: 8px 0; }
+.calling .key-facts { gap: 4px 10px; margin: 8px 0 6px; padding: 6px 10px; }
+.calling .facts { gap: 4px 12px; margin: 6px 0 8px; }
 .calling .log-box { margin-top: 6px; padding-top: 8px; }
 .calling .outcomes { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px; margin: 6px 0; }
 .calling .outcomes button, .calling .outcomes label.dnc, .calling .outcomes label.vm { padding: 5px 8px; }
