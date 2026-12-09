@@ -43,6 +43,12 @@ if (args.includes('--fresh') || !fs.existsSync(db)) {
 } else {
   say(`Using the copy in ${dir} (--fresh copies your data again)`);
 }
+// The lead PDFs (the right side of the Calling screen) are files beside the database: copy them too, so the copy shows them.
+const imports = path.join(dir, 'imports');
+if (!fs.existsSync(imports) && fs.existsSync(path.join(from, 'imports'))) {
+  fs.cpSync(path.join(from, 'imports'), imports, { recursive: true });
+  say('Copied your lead PDFs');
+}
 
 const env = { ...process.env, MPCRM_DATA_DIR: dir, MPCRM_BACKUP_DIR: path.join(dir, 'backups'), MPCRM_PORT: port };
 const token = fs.existsSync(path.join(dir, 'access-token')) ? fs.readFileSync(path.join(dir, 'access-token'), 'utf8').trim() : '';

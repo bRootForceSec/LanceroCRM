@@ -151,6 +151,9 @@ export function LeadSummary({
         <div>
           <h2>
             <span className="lead-name">{fullName(l)}</span> <StatusChips statuses={d.statuses} />
+          </h2>
+          {/* The lead's buttons on a line of their own, so they sit in the same place whatever the name's length. */}
+          <div className="lead-tools">
             {onEdit && <button className="btn small" onClick={onEdit} title="Edit this lead's details">Edit {editKey && <kbd>{editKey}</kbd>}</button>}
             <CopyLeadLink leadId={l.id} />
             <button type="button" className="btn small" onClick={() => void copyCalendarTag(l, toast)} title="Copies what you type into your calendar for the appointment">
@@ -164,7 +167,7 @@ export function LeadSummary({
               <input type="checkbox" checked={never} onChange={() => void flipNever()} />
               Never dial
             </label>
-          </h2>
+          </div>
           <div className="where">
             {age != null && <><b>Age {age}</b> · </>}
             {[l.city, l.state].filter(Boolean).join(', ')}
@@ -199,76 +202,75 @@ export function LeadSummary({
           {d.state?.block_reason && <div className="help warn">{d.state.block_reason}</div>}
         </div>
       </div>
+      {/* What matters most down the left, always in the same five places (a blank one shows a dash); the rest beside it. */}
+      <div className="lead-info">
+      <div className="key-facts">
+        <Fact always label="County" v={l.county} title={l.county_source ? `County ${COUNTY_SOURCE[l.county_source] ?? l.county_source}` : undefined} />
+        <Fact always label="State" v={l.state} />
+        <Fact always label="Lender" v={l.lender} />
+        <Fact always label="Loan amount" v={l.loan_amount_cents != null ? fmtMoney(l.loan_amount_cents) : l.loan_amount_raw} />
+        <Fact always label="Address" v={[l.address_line, l.zip].filter(Boolean).join(' ')} />
+      </div>
       <div className="facts">
         {(() => {
           const cell: Record<string, ReactNode> = {
-            county: <Fact label="County" v={l.county ? `${l.county}, ${l.state ?? ''}${l.county_source ? ` (${COUNTY_SOURCE[l.county_source] ?? l.county_source})` : ''}` : null} />,
-            lead_type: <Fact label="Lead type" v={l.lead_type ? `${l.lead_type}${l.price_cents != null ? ` · ${fmtMoney(l.price_cents)}` : ''}${pageType ? ` · ${pageType}` : ''}` : pageType} />,
-            called_in: <Fact label="Called in" v={l.callin_at ? `${fmtDateTime(l.callin_at)} · ${leadAge(l.callin_at)}` : l.callin_raw} />,
-            lead_id: <Fact label="Lead ID" v={l.source_lead_id} />,
-            age: <Fact label="Age" v={l.dob ? `${age} (from date of birth)` : l.age ?? l.age_raw} />,
-            dob: <Fact label="Date of birth" v={l.dob ? fmtDob(l.dob) : l.dob_raw} />,
-            lender: <Fact label="Lender" v={l.lender} />,
-            loan: <Fact label="Loan amount" v={l.loan_amount_cents != null ? fmtMoney(l.loan_amount_cents) : l.loan_amount_raw} />,
+            lead_type: <Fact always label="Lead type" v={l.lead_type ? `${l.lead_type}${l.price_cents != null ? ` · ${fmtMoney(l.price_cents)}` : ''}${pageType ? ` · ${pageType}` : ''}` : pageType} />,
+            called_in: <Fact always label="Called in" v={l.callin_at ? `${fmtDateTime(l.callin_at)} · ${leadAge(l.callin_at)}` : l.callin_raw} />,
+            lead_id: <Fact always label="Lead ID" v={l.source_lead_id} />,
+            age: <Fact always label="Age" v={l.dob ? `${age} (from date of birth)` : l.age ?? l.age_raw} />,
+            dob: <Fact always label="Date of birth" v={l.dob ? fmtDob(l.dob) : l.dob_raw} />,
             coborrower: <Coborrower l={l} />,
-            tobacco: <Fact label="Tobacco" v={l.tobacco_raw} />,
-            address: <Fact label="Address" v={[l.address_line, l.zip].filter(Boolean).join(' ')} />,
-            batch: <Fact label="Batch" v={`${d.batch.name}${d.batch.cost_per_lead_cents != null ? ` · ${fmtMoney(d.batch.cost_per_lead_cents)}/lead` : ''}`} />,
-            attempts: <Fact label="Attempts" v={d.state ? `${d.state.attempts_total}${d.state.last_call_at ? ` · last ${fmtDateTime(d.state.last_call_at)}` : ''}` : ''} />,
-            health: health.length > 0 && (
-              <div>
-                <label>Health (from sheet)</label>
-                <span className="sensitive">{health.map(([k, v]) => `${k}: ${v}`).join(' · ')}</span>
-              </div>
-            ),
-            extra: Object.entries(extra).map(([k, v]) => <Fact key={k} label={k} v={v} />),
-            page: l.source_page != null && <Fact label="PDF page" v={l.source_page} />,
+            tobacco: <Fact always label="Tobacco" v={l.tobacco_raw} />,
+            batch: <Fact always label="Batch" v={`${d.batch.name}${d.batch.cost_per_lead_cents != null ? ` · ${fmtMoney(d.batch.cost_per_lead_cents)}/lead` : ''}`} />,
+            attempts: <Fact always label="Attempts" v={d.state ? `${d.state.attempts_total}${d.state.last_call_at ? ` · last ${fmtDateTime(d.state.last_call_at)}` : ''}` : ''} />,
+            health: <Fact always label="Health" className="sensitive" v={health.map(([k, v]) => `${k}: ${v}`).join(' · ')} />,
+            page: <Fact always label="PDF page" v={l.source_page} />,
           };
           // Your fields that show for this lead now; one that's needed and blank says so.
           for (const c of d.custom) {
             if (c.shown === false) continue;
             cell[`field:${c.field_id}`] = c.required && c.value == null
               ? <div><label>{c.label}</label><span className="warn">needed</span></div>
-              : <Fact label={c.label} v={showCustomValue(c, c.value)} />;
+              : <Fact always label={c.label} v={showCustomValue(c, c.value)} />;
           }
-          return sheetFacts(sheet, d.custom.map((c) => c.field_id)).filter((f) => f.shown).map((f) => <Fragment key={f.id}>{cell[f.id]}</Fragment>);
+          // County, lender, loan and address are in the row above; the sheet's other columns get a box of their own below.
+          const placed = new Set(['county', 'lender', 'loan', 'address', 'extra']);
+          return sheetFacts(sheet, d.custom.map((c) => c.field_id)).filter((f) => f.shown && !placed.has(f.id)).map((f) => <Fragment key={f.id}>{cell[f.id]}</Fragment>);
         })()}
       </div>
+      </div>
+      {Object.keys(extra).length > 0 && sheetFacts(sheet, []).find((f) => f.id === 'extra')?.shown !== false && (
+        <div className="facts sheet-extra" aria-label="Other columns from the sheet">
+          {Object.entries(extra).map(([k, v]) => <Fact always key={k} label={k} v={v} />)}
+        </div>
+      )}
       {d.linked.length > 0 && <LinkedLeads d={d} />}
       {(warnings.length > 0 || importNotes) && <p className="help">Import notes: {[importNotes, ...warnings].filter(Boolean).join(' ')}</p>}
     </>
   );
 }
 
-/** The co-borrower's own box: name, age, gender and date of birth. Shown only when the lead has one. */
+/** The co-borrower on one line: name, age, gender and date of birth; a dash when the lead has none. */
 function Coborrower({ l }: { l: LeadDetail['lead'] }) {
   const age = personAge({ dob: l.coborrower_dob, age: l.coborrower_age });
   const known = l.coborrower_name || l.coborrower_dob || age != null || l.coborrower_gender;
-  if (!known && l.coborrower_signal !== 'yes') return null;
-  return (
-    <div className="coborrower-box">
-      <label>Co-borrower</label>
-      {known ? (
-        <span>
-          <b>{l.coborrower_name ?? 'Name not given'}</b>
-          {[age != null ? `Age ${age}` : null, l.coborrower_gender, l.coborrower_dob ? `Born ${fmtDob(l.coborrower_dob)}` : l.coborrower_dob_raw]
-            .filter(Boolean)
-            .map((x) => ` · ${x}`)
-            .join('')}
-        </span>
-      ) : (
-        <span>Yes, name not given</span>
-      )}
-    </div>
-  );
+  const v = known
+    ? [l.coborrower_name ?? 'Name not given', age != null ? `Age ${age}` : null, l.coborrower_gender, l.coborrower_dob ? `Born ${fmtDob(l.coborrower_dob)}` : l.coborrower_dob_raw]
+        .filter(Boolean)
+        .join(' · ')
+    : l.coborrower_signal === 'yes' ? 'Yes, name not given' : null;
+  return <Fact always label="Co-borrower" v={v} />;
 }
 
-function Fact({ label, v }: { label: string; v: unknown }) {
-  if (v === null || v === undefined || v === '') return null;
+/** One fact: its label over its value on one line (the whole value shows on hover). `always` keeps its place with a dash when it's blank. */
+function Fact({ label, v, always, title, className }: { label: string; v: unknown; always?: boolean; title?: string; className?: string }) {
+  const blank = v === null || v === undefined || v === '';
+  if (blank && !always) return null;
+  const text = blank ? '—' : String(v);
   return (
     <div>
       <label>{label}</label>
-      <span>{String(v)}</span>
+      <span className={blank ? 'blank' : className} title={blank ? undefined : [text, title].filter(Boolean).join('\n')}>{text}</span>
     </div>
   );
 }
