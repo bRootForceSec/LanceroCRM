@@ -18,7 +18,8 @@ import { bestTimeFirst, bestTimeWords, hourWords, outsideCallingHours, STARTER_B
 import { LIST_ORDERS, type ListOrder } from '../../shared/listOrder';
 import { sheetBlocks, type SheetBlockId } from '../../shared/sheetLayout';
 import { NewNumberDialog } from '../components/NewNumber';
-import { phone } from '../phone';
+import { phone, usePhone } from '../phone';
+import { PhoneIcon } from '../components/CallBar';
 
 const SELECTED_KEY = 'mpcrm.selectedLead';
 /** A lead opened outside the list (looked up for an incoming call, or from Today), and where to go back to. */
@@ -77,6 +78,8 @@ export function CallingPage() {
   const [newNumber, setNewNumber] = useState(false);
   const [bought, setBought] = useState(0);
   const [listDialog, setListDialog] = useState<'clear' | 'load' | 'save_as' | null>(null);
+  /** Begin autodialer pressed: shown as Stop at the top. */
+  const autoOn = usePhone().autoOn;
   const [order, setOrderState] = useState<ListOrder>(() => {
     const o = getStored(ORDER_KEY);
     // "Your order" (sort formulas) is gone: a list kept in it shows as set.
@@ -517,7 +520,7 @@ export function CallingPage() {
       else if (act('undo')) { e.preventDefault(); void undo(); }
       else if (act('hangup')) { if (phone.live()) { e.preventDefault(); phone.hangup(); } }
       else if (act('mute')) { if (phone.live()) { e.preventDefault(); phone.toggleMute(); } }
-      else if (act('pause_dial')) { if (computer && settings?.auto_dial_seconds) { e.preventDefault(); phone.togglePause(); } }
+      else if (act('pause_dial')) { if (computer && settings?.auto_dial_seconds) { e.preventDefault(); phone.toggleAuto(); } }
       else if (act('edit')) { if (detail) { e.preventDefault(); setEditing(true); } }
       else if (act('called_back')) { if (ready && detail) { e.preventDefault(); void toggleCalledBack(detail, toast).then((at) => calledBack(detail.lead.id, at)); } }
       else if (act('copy_tag')) { if (detail) { e.preventDefault(); void copyCalendarTag(detail.lead, toast); } }
@@ -618,6 +621,17 @@ export function CallingPage() {
                 Best time first
               </button>
             </span>
+            {settings?.dial_method === 'computer' && settings.auto_dial_seconds > 0 && (
+              autoOn ? (
+                <button className="btn small auto-dial-btn on" onClick={() => phone.stopAuto()} title={`The next lead is called ${settings.auto_dial_seconds}s after each save or skip`}>
+                  <PhoneIcon /> Stop autodialer
+                </button>
+              ) : (
+                <button className="btn small auto-dial-btn" onClick={() => phone.beginAuto()} title="Call this lead now, and the next one after each save or skip">
+                  <PhoneIcon /> Begin autodialer
+                </button>
+              )
+            )}
           </div>
         </header>
         {listDialog === 'clear' && (

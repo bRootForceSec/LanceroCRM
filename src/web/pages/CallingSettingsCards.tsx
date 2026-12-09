@@ -133,8 +133,9 @@ export function CallingCard() {
                 seconds
               </span>
               <span className="help">
-                The call bar counts down with Call now and Pause (key {keyLabel(keys.actions.pause_dial?.[0] ?? '')}). Paused, nothing is called until you press Call. Never-dial leads
-                and leads outside your calling hours wait for you. 0 turns it off.
+                It's off each time the app opens: press Begin autodialer on the Calling screen (key {keyLabel(keys.actions.pause_dial?.[0] ?? '')}) to start it.
+                The call bar counts down with Call now and Stop. A call coming in turns it off. Never-dial leads and leads outside your calling hours wait
+                for you. 0 turns it off and hides the button.
               </span>
             </span>
           </>

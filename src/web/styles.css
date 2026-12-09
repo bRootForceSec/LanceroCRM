@@ -592,6 +592,8 @@ th button.sort { background: none; border: 0; padding: 0; font: inherit; font-we
 .call-bar .countdown { font-weight: 600; }
 .call-bar .countdown.late { color: var(--bad); }
 .call-bar .call-btn { display: inline-flex; align-items: center; gap: 5px; }
+.auto-dial-btn { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; background: var(--good); border-color: var(--good); color: var(--panel); font-weight: 600; }
+.auto-dial-btn.on { background: transparent; color: var(--good); }
 .call-bar-panel { position: absolute; top: 100%; right: 12px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.25); gap: 10px; align-items: flex-end; }
 .call-bar-panel.keypad { display: grid; grid-template-columns: repeat(3, 44px); gap: 6px; }
 .call-bar-panel.keypad .btn { height: 38px; font-size: 16px; }
