@@ -119,8 +119,15 @@ a { color: var(--accent); }
 .facts .sensitive { color: var(--warn); }
 .facts.sheet-extra { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0 0 12px; border-top: 1px dashed var(--border); padding-top: 8px; }
 @media (max-width: 760px) {
-  .lead-info { grid-template-columns: minmax(0, 1fr); }
-  .facts.sheet-extra { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* A narrow window has no room to spare above the outcome buttons: the key facts go one per line, label beside value,
+     and blank facts are left out. */
+  .lead-info { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  :root .lead-info .key-facts > div { flex-direction: row; align-items: baseline; gap: 8px; padding: 2px 8px; }
+  .key-facts > div > label { flex: 0 0 90px; }
+  .key-facts span { font-size: 15px; }
+  .facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .facts > div:has(> .blank) { display: none; }
+  .facts.sheet-extra { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 .log-box { border-top: 1px solid var(--border); margin-top: 8px; padding-top: 10px; }
