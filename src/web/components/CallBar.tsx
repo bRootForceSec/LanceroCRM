@@ -144,7 +144,7 @@ export function CallBar() {
         <span className="countdown" role="timer">Calling in {left}s</span>
         <span className="grow" />
         <button className="btn primary small call-btn" onClick={() => phone.callNow()}><PhoneIcon /> Call now <kbd>{k('dial')}</kbd></button>
-        <button className="btn small" onClick={() => phone.togglePause()}>Pause <kbd>{k('pause_dial')}</kbd></button>
+        <button className="btn small" onClick={() => phone.stopAuto()}>Stop autodialer <kbd>{k('pause_dial')}</kbd></button>
       </>
     );
   } else if (look === 'ended' && c) {
@@ -163,7 +163,7 @@ export function CallBar() {
         ) : (
           <span className="what">{p.provider === 'fake' ? 'Practice phone' : p.provider ? 'Phone ready' : 'Phone starting…'}</span>
         )}
-        {p.autoPaused && look === 'idle' && <span className="badge" title={`Nothing is called on its own until you call (or press ${k('pause_dial')})`}>Auto-dial paused</span>}
+        {p.autoOn && look === 'idle' && <span className="badge" title={`The next lead is called after each save or skip (${k('pause_dial')} stops it)`}>Autodialer on</span>}
         {p.provider === 'fake' && look === 'idle' && <span className="muted" title="Save your Twilio keys in Settings → Calling to make real calls">Twilio isn't set up yet</span>}
         <span className="grow" />
         {look === 'error' && <button className="btn small" onClick={() => phone.clearError()}>Close</button>}
@@ -266,7 +266,7 @@ function AudioPanel({ p }: { p: PhoneSnapshot }) {
   );
 }
 
-function PhoneIcon() {
+export function PhoneIcon() {
   return (
     <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
       <path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z" />

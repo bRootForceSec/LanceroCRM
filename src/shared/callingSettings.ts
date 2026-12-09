@@ -32,7 +32,7 @@ export const SHORTCUT_ACTIONS = {
   text: { label: 'Text this lead: pick a text with 1-9 to show it as a QR code for your phone', keys: ['t'] },
   hangup: { label: 'Hang up (calling from the computer)', keys: ['h'] },
   mute: { label: 'Mute or unmute your microphone (calling from the computer)', keys: ['u'] },
-  pause_dial: { label: 'Pause the auto-dialer, or turn it back on (calling from the computer)', keys: ['p'] },
+  pause_dial: { label: 'Begin or stop the auto-dialer (calling from the computer)', keys: ['p'] },
 } as const;
 export type ShortcutAction = keyof typeof SHORTCUT_ACTIONS;
 
