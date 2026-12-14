@@ -75,6 +75,23 @@ export function ReviewWindow({
     }, 0);
   }, [row?.row_number, draft.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Enter adds the lead and moves on wherever you are in the window, not only in a field: after you turn or zoom
+  // the page, click on it or pick a lead type, the form's own Enter never sees the key.
+  const okRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.isComposing || e.defaultPrevented) return;
+      if (confirmCancel) return;
+      // The form's other buttons (Discard, Cancel, Add a number, Remove) do what they say.
+      const t = e.target instanceof Element ? e.target : null;
+      if (t?.closest('.review-form') && t.closest('button:not([type=submit]), a, textarea')) return;
+      e.preventDefault();
+      okRef.current();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [confirmCancel]);
+
   if (!row) return null;
 
   const edits = () => {
@@ -114,6 +131,7 @@ export function ReviewWindow({
       setBusy(false);
     }
   };
+  okRef.current = () => void act('ok');
 
   const issuesFor = (key: string) =>
     row.issues.filter((i) => i.field === key || (key === 'full_name' && ['first_name', 'last_name'].includes(i.field)));
