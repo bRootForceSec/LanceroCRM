@@ -124,3 +124,29 @@ test('a lead you untick is not imported, and ticking it again puts it back', asy
   await expect(page.getByLabel('Import Row 4')).toBeChecked();
   await expect(page.getByRole('button', { name: 'Import 4 leads' })).toBeEnabled();
 });
+
+test('Enter in the review window adds the lead and moves on, even after you click the page', async ({ page }) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mpcrm-enter-'));
+  await page.goto(launchUrl);
+  const off = await page.evaluate(async () => (await fetch('/api/settings/ai', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ provider: 'off' }) })).status);
+  expect(off).toBe(200);
+  const shots = ['IMG_1.png', 'IMG_3.png'].map((n) => path.join(dir, n));
+  for (const s of shots) await page.screenshot({ path: s });
+  await page.locator('.topbar nav').getByRole('button', { name: 'Leads', exact: true }).click();
+  await page.getByRole('button', { name: 'Import leads' }).click();
+  await page.locator('input[type=file]:not([webkitdirectory])').first().setInputFiles(shots);
+  await page.getByRole('button', { name: 'Check them now' }).click({ timeout: 45_000 });
+  const dialog = page.getByRole('dialog', { name: 'Check this lead' });
+  await expect(dialog).toContainText('page 1');
+  const field = (label: RegExp) => dialog.locator('label.field', { hasText: label }).locator('input');
+  await field(/^Name \*/).fill('Pat Page');
+  await field(/^Contact phone \*/).fill('(614) 555-0177');
+  await field(/^Street address \*/).fill('1 Main St');
+  await field(/^State/).fill('OH');
+  await field(/^County it was bought for \*/).fill('Franklin');
+  // Zooming the page takes the cursor out of the fields; Enter still adds the lead.
+  await dialog.getByRole('button', { name: 'Zoom in' }).click();
+  await page.keyboard.press('Enter');
+  await expect(dialog).toContainText('page 2');
+  await expect(field(/^Name \*/)).toHaveValue('');
+});
