@@ -8,9 +8,9 @@ import { countyKey, countyDisplayName } from './county.js';
 import { getSetting, setSetting } from '../core/settings.js';
 import { audit } from '../core/audit.js';
 
-// Built-in area codes for each county, by state (data/county-area-codes.json). When a county first gets leads,
-// it's linked to these codes so area-code picking works without setup. You can change the links in Settings;
-// a county is filled in only once, so your changes stick. To add a state, add its counties to the data file.
+// Built-in area codes for every US county (data/county-area-codes.json: IN, MI and OH checked by hand, the rest built
+// from ZIP codes; its "about" says how). When a county first gets leads, it's linked to these codes so area-code picking
+// works without setup. A county is filled in only once. To fix a county, change the data file.
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DATA_FILE = [path.resolve(here, '../data/county-area-codes.json'), path.resolve(here, '../../../src/server/data/county-area-codes.json')].find((f) =>
