@@ -14,7 +14,7 @@ Read this before changing code. New features must fit the existing structure. Do
 
 ## Trying a change on the owner's computer
 
-When the owner asks to see a change before it goes into their CRM, use the preview: keep `npm run try` running (`scripts/try.mjs`: a copy of their real data in a scratch folder, the server with reload on 5171, the UI with live reload on http://127.0.0.1:5173; their real CRM on 5170 is untouched, and secrets aren't copied, so no real calls, calendar sync or paid AI), make the change, and let them look. Run only the tests near what you changed while iterating. Ship only when they say it looks good: run the checks below, commit on a branch, open a PR (its `check` takes a few minutes), and merge when they ask. A release is a separate ask (above). `npm run try -- --fresh` copies their data again; `--from DIR` copies from a folder install's `Data`.
+When the owner asks to see a change before it goes into their CRM, use the preview: keep `npm run try` running (`scripts/try.mjs`: a copy of their real data in a scratch folder, the server with reload on 5171, the UI with live reload on http://127.0.0.1:5173; their real CRM on 5170 is untouched, and secrets aren't copied, so no real calls, calendar sync or paid AI), make the change, and let them look. Run only the tests near what you changed while iterating. When they say it looks good, put it into their CRM as above. A release is a separate ask (above). `npm run try -- --fresh` copies their data again; `--from DIR` copies from a folder install's `Data`.
 
 ## Before you push
 
