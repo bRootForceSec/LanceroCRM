@@ -6,7 +6,6 @@ import { useApp } from '../App';
 import { ApptBadge, LeadSummary, CallHistory, Notes, copyCalendarTag, toggleCalledBack } from '../components/LeadDetails';
 import { EditLead } from '../components/EditLead';
 import { SourcePage } from '../components/SourcePage';
-import { DialQr } from '../components/DialQr';
 import { TextPicker } from '../components/TextPicker';
 import { FunnelButton } from '../components/Funnel';
 import { CALL_LIST_CHANGED, ClearListDialog, LoadListDialog, SaveAsDialog, suggestListName } from '../components/CallListDialogs';
@@ -70,7 +69,6 @@ export function CallingPage() {
   const [restore, setRestore] = useState<{ leadId: string; values: FormValues; n: number } | null>(null);
   const [saved, setSaved] = useState<Saved | null>(null);
   const [editing, setEditing] = useState(false);
-  const [qr, setQr] = useState<string | null>(null);
   /** Picking a text for the lead on screen (T). */
   const [texting, setTexting] = useState(false);
   /** New number open; `bought` counts numbers bought here, so the buttons start again on the new caller ID. */
@@ -93,10 +91,6 @@ export function CallingPage() {
   const listRef = useRef<HTMLUListElement>(null);
   /** The caller ID picked under the buttons, which a call from the computer goes out from. */
   const callerIdRef = useRef<string | null>(null);
-  /**
-   * After a save or skip with KDE Connect: the next lead's number goes to your phone once that lead is shown.
-   */
-  const autoSend = useRef<string | null>(null);
 
   /** Local change shown at once (a lead just worked), until the list comes back from the app. */
   const updateList = useCallback((f: (items: WorkItem[]) => WorkItem[]) => {
@@ -256,17 +250,6 @@ export function CallingPage() {
     listRef.current?.querySelector(`[data-lead="${selected}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Once the next lead is loaded, its current number (not a ruled-out one) goes to your phone.
-  useEffect(() => {
-    if (!detail || autoSend.current !== detail.lead.id || detail.lead.id !== selected) return;
-    autoSend.current = null;
-    const number = detail.state?.active_phone_e164 ?? detail.lead.phone_e164;
-    // A never-dial lead is never sent on its own: you dial it yourself, after the question.
-    // Nor is one outside your calling hours where they are: the warning shows, and Dial asks first.
-    if (!number || !detail.callable || detail.never_dial || lateFor(detail)) return;
-    void dial(number);
-  }, [detail]); // eslint-disable-line react-hooks/exhaustive-deps
-
   /** Shows a lead (looked up for an incoming call, or from Today) without touching your list. */
   const openOutside = useCallback((id: string) => {
     setOpenedState((o) => {
@@ -325,17 +308,8 @@ export function CallingPage() {
     [items, idx],
   );
 
-  /**
-   * With KDE Connect and "send the next number" on, the next lead's number goes to your phone when it's shown.
-   */
-  const queueAutoSend = (n: WorkItem | null | undefined) => {
-    const on = settings?.dial_method === 'kdeconnect' && settings.auto_send_next !== false;
-    autoSend.current = n && on ? n.lead_id : null;
-  };
-
-  const goNext = useCallback((send = false) => {
+  const goNext = useCallback(() => {
     const n = nextUnworked();
-    if (send) queueAutoSend(n);
     if (n) pick(n.lead_id);
     else toast('You\'ve worked the whole list. Clear the worked leads, or add more from Leads.');
   }, [nextUnworked, toast, settings, opened]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -363,7 +337,6 @@ export function CallingPage() {
       toast(`Couldn't skip: ${e.message}`, 'error');
       return;
     }
-    queueAutoSend(n);
     if (n && n.lead_id !== selected) pick(n.lead_id);
     await loadList();
   }, [selected, idx, nextUnworked, toast, loadList]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -407,17 +380,6 @@ export function CallingPage() {
           toast('Could not copy; select the number instead', 'error');
         }
       };
-      if (method === 'qr') return setQr(e164);
-      if (method === 'kdeconnect') {
-        try {
-          await api.post('/dial', { to_e164: e164 });
-          toast(`Sent ${fmtPhone(e164)} to your phone`);
-        } catch (e: any) {
-          toast(`${e.message}. The number was copied instead.`, 'error');
-          await copy();
-        }
-        return;
-      }
       await copy();
     },
     [settings, toast, detail, lateFor, hours],
@@ -469,7 +431,7 @@ export function CallingPage() {
     }
   }, [saved, toast, bumpStats, loadDetail, items, selected, keys]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const modalOpen = editing || !!qr || !!listDialog || texting || newNumber;
+  const modalOpen = editing || !!listDialog || texting || newNumber;
   /** The lead on screen is the one selected. Just after you move on, keys that act on a lead wait for it to load. */
   const ready = !!detail && detail.lead.id === selected;
   const phoneNow = detail ? detail.state?.active_phone_e164 ?? detail.lead.phone_e164 : null;
@@ -552,7 +514,6 @@ export function CallingPage() {
     }
     const n = items.slice(Math.max(0, items.findIndex((i) => i.lead_id === s.leadId)) + 1).find((i) => !i.done && i.lead_id !== s.leadId)
       ?? items.find((i) => !i.done && i.lead_id !== s.leadId);
-    queueAutoSend(n);
     if (n) select(n.lead_id);
     else await refreshDetail();
     void loadList();
@@ -560,7 +521,7 @@ export function CallingPage() {
 
   const current = { count: items.length, savedName: list?.saved_list_id ? list.name : null, unsaved: !!list?.unsaved };
   const k = (a: keyof KeyMap['actions']) => keyLabel(keys.actions[a]?.[0] ?? '');
-  const dialLabel = settings?.dial_method === 'computer' ? 'Call' : settings?.dial_method === 'qr' ? 'Show QR' : settings?.dial_method === 'kdeconnect' ? 'Dial on phone' : 'Copy number';
+  const dialLabel = settings?.dial_method === 'computer' ? 'Call' : 'Copy number';
 
   return (
     <div className="calling">
@@ -790,7 +751,6 @@ export function CallingPage() {
 
       {detail ? <SourcePage d={detail} /> : <section className="panel lead-page" aria-label="Lead page" />}
       {editing && detail && <EditLead d={detail} onClose={() => setEditing(false)} onSaved={async () => { setEditing(false); await refreshDetail(); }} />}
-      {qr && <DialQr e164={qr} onClose={() => setQr(null)} />}
       {texting && detail && (
         <TextPicker leadId={detail.lead.id} who={[detail.lead.first_name, detail.lead.last_name].filter(Boolean).join(' ') || 'this lead'}
           onClose={() => { setTexting(false); void loadDetail(detail.lead.id); }} />

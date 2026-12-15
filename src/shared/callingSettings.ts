@@ -68,10 +68,10 @@ export const CallingSettings = z.object({
   /** From this hour on, a new appointment or callback defaults to tomorrow morning instead of today. */
   late_cutoff_hour: z.number().int().min(0).max(24).default(21),
   /**
-   * How "dial" works: copy the number, show a QR code for your phone, send it to your phone with KDE Connect, or call
-   * from this computer with your headset (Twilio; shared/phone.ts).
+   * How "dial" works: copy the number, or call from this computer with your headset (Twilio; shared/phone.ts). QR code
+   * and KDE Connect dialing were removed: a saved one reads as copy.
    */
-  dial_method: z.enum(['copy', 'qr', 'kdeconnect', 'computer']).default('copy'),
+  dial_method: z.preprocess((v) => (v === 'qr' || v === 'kdeconnect' ? 'copy' : v), z.enum(['copy', 'computer']).default('copy')),
   kdeconnect_device: z.string().max(100).nullable().default(null),
   /** Fill talk minutes from the timer when you save. */
   use_timer: z.boolean().default(true),
@@ -81,8 +81,6 @@ export const CallingSettings = z.object({
   missed_appts_first: z.boolean().default(true),
   /** Which outcomes save without Enter (outcome code -> on/off). Outcomes not listed keep their default: those with nothing more to fill in. */
   instant_outcomes: z.record(z.string(), z.boolean()).default({}),
-  /** With KDE Connect, send the next lead's number to your phone as soon as you save or skip. */
-  auto_send_next: z.boolean().default(true),
   shortcuts: z
     .object({
       actions: z.record(z.string(), z.array(key).max(5)).default({}),

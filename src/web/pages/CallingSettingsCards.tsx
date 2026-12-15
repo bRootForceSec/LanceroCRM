@@ -64,28 +64,12 @@ function PlanField({ value, onSave }: { value: string[]; onSave: (steps: string[
 }
 
 export function CallingCard() {
-  const { calling, meta, toast } = useApp();
+  const { calling, meta } = useApp();
   const save = useSave();
-  const [devices, setDevices] = useState<{ ok: boolean; error?: string; devices: { id: string; name: string; reachable: boolean }[] } | null>(null);
   const [perm, setPerm] = useState(typeof Notification === 'undefined' ? 'unsupported' : Notification.permission);
   const s = calling?.settings;
-  useEffect(() => {
-    if (s?.dial_method === 'kdeconnect') api.get<typeof devices>('/dial/devices').then(setDevices).catch((e: Error) => setDevices({ ok: false, error: e.message, devices: [] }));
-  }, [s?.dial_method]);
   if (!s) return null;
   const set = (patch: Partial<CallingSettings>) => save({ ...s, ...patch });
-
-  const testDial = async () => {
-    const n = window.prompt('Send which number to your phone? (10 digits)');
-    const d = n?.replace(/\D/g, '');
-    if (!d || d.length !== 10) return;
-    try {
-      await api.post('/dial', { to_e164: `+1${d}` });
-      toast('Sent. Your phone should open the dialer.');
-    } catch (e: any) {
-      toast(e.message, 'error');
-    }
-  };
 
   return (
     <div className="card">
@@ -95,8 +79,6 @@ export function CallingCard() {
         <span className="choices">
           {([
             ['copy', 'Copy the number', 'Paste it into Sideline or your dialer.'],
-            ['qr', 'Show a QR code', 'Scan it with your phone camera to call. Works on Android and iPhone.'],
-            ['kdeconnect', 'Send to my phone with KDE Connect', 'Your phone opens its dialer with the number filled in. Needs KDE Connect on this computer and the phone.'],
             ['computer', 'Call from this computer', 'Calls go out through Twilio with your headset, and ring and talk time fill in by themselves. Set up Twilio below; until then a practice phone stands in.'],
           ] as const).map(([v, label, help]) => (
             <label key={v} className="choice">
@@ -105,28 +87,6 @@ export function CallingCard() {
             </label>
           ))}
         </span>
-
-        {s.dial_method === 'kdeconnect' && (
-          <>
-            <label>Phone</label>
-            <span>
-              {!devices ? 'Looking for phones…' : !devices.ok ? (
-                <span className="error">{devices.error} On Fedora: <code>sudo dnf install kdeconnectd</code>, then pair the phone in the KDE Connect app.</span>
-              ) : devices.devices.length === 0 ? (
-                <span className="warn">No paired phones. Pair your phone in the KDE Connect app first.</span>
-              ) : (
-                <select value={s.kdeconnect_device ?? ''} onChange={(e) => set({ kdeconnect_device: e.target.value || null })}>
-                  <option value="">Choose your phone…</option>
-                  {devices.devices.map((d) => <option key={d.id} value={d.id}>{d.name}{d.reachable ? '' : ' (not connected now)'}</option>)}
-                </select>
-              )}{' '}
-              <button className="btn small" onClick={() => api.get<typeof devices>('/dial/devices').then(setDevices)}>Look again</button>{' '}
-              {s.kdeconnect_device && <button className="btn small" onClick={testDial}>Test</button>}
-              <br />
-              <label className="choice-inline"><input type="checkbox" checked={s.auto_send_next} onChange={(e) => set({ auto_send_next: e.target.checked })} /> send the next lead's number to my phone as soon as I save or skip</label>
-            </span>
-          </>
-        )}
 
         <label>Saving</label>
         <span>

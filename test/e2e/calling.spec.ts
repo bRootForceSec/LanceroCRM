@@ -179,14 +179,13 @@ test('dial counter, undo, remapped keys, QR dialing and lead edits', async ({ pa
   await expect(page.locator('.lead-name')).not.toHaveText(lead);
   const next = await page.locator('.lead-name').innerText();
 
-  // Settings: "next" moves to J, dialing shows a QR code, and a daily goal. No scripts or recording any more.
+  // Settings: "next" moves to J, and a daily goal. No scripts or recording any more.
   await page.getByRole('button', { name: 'Settings' }).click();
   const nextRow = page.locator('table.shortcuts tr', { hasText: 'Next lead' });
   await nextRow.locator('.keycap').first().click();
   await expect(nextRow).toContainText('press a key');
   await page.keyboard.press('j');
   await expect(nextRow.locator('.keycap').first()).toHaveText('J');
-  await page.getByText('Show a QR code').click();
   await expect(page.getByRole('heading', { name: 'Scripts' })).toHaveCount(0);
   // Counties: the search box narrows the list.
   const counties = page.locator('.card', { has: page.getByRole('heading', { name: 'Counties and their area codes' }) });
@@ -204,10 +203,6 @@ test('dial counter, undo, remapped keys, QR dialing and lead edits', async ({ pa
   await page.getByRole('button', { name: 'Calling', exact: true }).click();
   await expect(page.locator('.lead-name')).toHaveText(next);
   await page.keyboard.press('c');
-  await expect(page.getByRole('dialog', { name: 'Scan to dial' }).locator('canvas')).toBeVisible();
-  await page.screenshot({ path: 'test-results/qr.png' });
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.locator('.timer')).toBeVisible();
 
   // X dials the lead's other number; this one has none.
@@ -755,7 +750,7 @@ test('never dial: the tick on a lead keeps it off the list, with Add anyway, a r
   await page.screenshot({ path: 'test-results/never-dial-banner.png', fullPage: true });
   let asked = '';
   page.once('dialog', (d) => { asked = d.message(); void d.dismiss(); });
-  await page.locator('.lead-panel').getByRole('button', { name: /^(Copy number|Show QR|Dial on phone)/ }).first().click();
+  await page.locator('.lead-panel').getByRole('button', { name: /^Copy number/ }).first().click();
   await expect.poll(() => asked).toBe(`${who.name} is marked never dial (Never dial). Dial anyway?`);
 });
 
@@ -782,7 +777,7 @@ test('calling hours: outside them where the lead is, a warning shows and dialing
     await expect(page.getByRole('alert').filter({ hasText: 'outside your calling hours' })).toBeVisible();
     const asked: string[] = [];
     page.on('dialog', (d) => { asked.push(d.message()); void d.dismiss(); });
-    await page.locator('.phones').getByRole('button', { name: /^(Copy number|Show QR|Dial on phone|Call)/ }).first().click();
+    await page.locator('.phones').getByRole('button', { name: /^(Copy number|Call)/ }).first().click();
     await expect.poll(() => asked.length).toBeGreaterThan(0);
     expect(asked[0]).toContain('outside your calling hours');
   } finally {
