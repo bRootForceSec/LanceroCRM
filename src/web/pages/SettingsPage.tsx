@@ -1,17 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, fmtDateTime } from '../api';
+import { api } from '../api';
 import { useApp } from '../App';
 import { useLeadTypes } from '../leadTypes';
-import { CallingCard, ShortcutsCard, TextsCard } from './CallingSettingsCards';
+import { CallingCard, ShortcutsCard } from './CallingSettingsCards';
 import { PhoneCard, PhoneDiagnostics } from './PhoneCard';
 import { UpdatePanel } from '../components/UpdateBar';
-import { ProductsCard } from './ProductsCard';
-import { GoogleCalendarCard } from './GoogleCalendarCard';
-import { BackupsCard, ExportCard, SetupCard } from './BackupsCard';
+import { BackupsCard, ExportCard } from './BackupsCard';
 import { SectionedPage, type Section } from '../components/Sections';
 
 // Settings: what you set once and leave. In sections with a menu at the top: calling, leads (types and counties),
-// Unitrust and Google, imports, backups and export, and the app's version.
+// imports, backups and export, and the app's version.
 
 interface AiSettings {
   provider: 'claude_code' | 'anthropic_api' | 'openai_compatible' | 'off';
@@ -33,82 +31,18 @@ interface County {
 }
 
 const SECTIONS: Section[] = [
-  { id: 'settings-calling', title: 'Calling', help: 'How dialing works, who can be called, the call list order, your texts and your keyboard keys.', cards: () => <><CallingCard /><PhoneSetup /><TextsCard /><ShortcutsCard /></> },
+  { id: 'settings-calling', title: 'Calling', help: 'How dialing works, daily goals, alerts and your keyboard keys.', cards: () => <><CallingCard /><PhoneSetup /><ShortcutsCard /></> },
   { id: 'settings-leads', title: 'Leads', help: 'Lead types and prices, and counties.', cards: () => <><LeadTypesCard /><CountiesCard /></> },
-  { id: 'settings-connected', title: 'Unitrust and Google', help: 'The Unitrust extension, products and comp, and Google Calendar.', cards: () => <><UnitrustCard /><ProductsCard /><GoogleCalendarCard /></> },
-  { id: 'settings-imports', title: 'Imports', help: 'The AI that reads scanned lead pages, and how pages are kept.', cards: () => <><AiCard /><LeadPagesCard /></> },
+  { id: 'settings-imports', title: 'Imports', help: 'The AI that reads scanned lead pages.', cards: () => <AiCard /> },
   {
-    id: 'settings-backups', title: 'Backups and export', help: 'Back up now, check a backup restores, export your data, and save or load your setup.',
-    cards: () => <><div className="side-by-side"><BackupsCard /><ExportCard /></div><SetupCard /></>,
+    id: 'settings-backups', title: 'Backups and export', help: 'Back up now, check a backup restores, and export your data.',
+    cards: () => <div className="side-by-side"><BackupsCard /><ExportCard /></div>,
   },
   { id: 'settings-app', title: 'App', help: 'Version and updates.', cards: () => <UpdatePanel /> },
 ];
 
 export function SettingsPage() {
   return <SectionedPage label="Settings" sections={SECTIONS} />;
-}
-
-interface UnitrustView {
-  key: string | null;
-  last_sync: { at: string; seen: number; matched: number; added: number; changed: number; unmatched: string[] } | null;
-  last_policy_sync: { at: string; seen: number; matched: number; added: number; changed: number; unmatched: string[]; new_products: string[]; needs_rules: number; unknown_statuses: string[] } | null;
-}
-
-/** The Firefox extension that reads appointment colors off the Unitrust calendar: its key, and what it last found. */
-function UnitrustCard() {
-  const { toast } = useApp();
-  const [v, setV] = useState<UnitrustView | null>(null);
-  const load = useCallback(() => api.get<UnitrustView>('/unitrust').then(setV).catch((e) => toast(e.message, 'error')), [toast]);
-  useEffect(() => void load(), [load]);
-  if (!v) return null;
-  const newKey = async () => {
-    if (v.key && !window.confirm('Make a new key? The extension stops sending until you paste the new one into it.')) return;
-    try {
-      const r = await api.post<{ key: string }>('/unitrust/key', {});
-      setV({ ...v, key: r.key });
-      toast('New key made. Paste it into the extension.');
-    } catch (e: any) {
-      toast(e.message, 'error');
-    }
-  };
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(v.key ?? '');
-      toast('Key copied');
-    } catch {
-      toast('Could not copy. Select the key and copy it by hand.', 'error');
-    }
-  };
-  const s = v.last_sync;
-  return (
-    <div className="card">
-      <h3>Unitrust extension</h3>
-      <p className="help">
-        The Firefox extension reads your Unitrust calendar while you have it open and sends each appointment's color here:
-        blue booked, green sold, red no-show, yellow sat with no sale (or rescheduled, when it moved to a later day). No-shows and
-        no sales come back to be called (Leads → No-shows &amp; no sales). It needs this key to send.
-      </p>
-      <div className="row">
-        {v.key ? <code aria-label="Extension key">{v.key}</code> : <span className="muted">No key yet.</span>}
-        {v.key && <button className="btn small" onClick={copy}>Copy</button>}
-        <button className="btn small" onClick={newKey}>{v.key ? 'Make a new key' : 'Make a key'}</button>
-        <button className="btn small" onClick={() => void load()}>Refresh</button>
-      </div>
-      <p className="help" aria-label="Last Unitrust sync">
-        {s
-          ? <>Last sent {fmtDateTime(s.at)}: {s.seen} appointment{s.seen === 1 ? '' : 's'}, {s.matched} matched to leads, {s.added} new, {s.changed} changed color.
-              {s.unmatched.length > 0 && <> Not found in the CRM: {s.unmatched.slice(0, 10).join('; ')}{s.unmatched.length > 10 ? ` and ${s.unmatched.length - 10} more` : ''}.</>}</>
-          : 'Nothing sent yet. Open your Unitrust calendar in Firefox with the extension installed.'}
-      </p>
-      <p className="help" aria-label="Last Unitrust policy sync">
-        {v.last_policy_sync
-          ? <>Policies last sent {fmtDateTime(v.last_policy_sync.at)}: {v.last_policy_sync.seen} read, {v.last_policy_sync.matched} matched to leads, {v.last_policy_sync.added} new, {v.last_policy_sync.changed} changed.
-              {v.last_policy_sync.unmatched.length > 0 && <> No lead for: {v.last_policy_sync.unmatched.slice(0, 10).join('; ')}{v.last_policy_sync.unmatched.length > 10 ? ` and ${v.last_policy_sync.unmatched.length - 10} more` : ''} (link them from the lead's page).</>}
-              {v.last_policy_sync.unknown_statuses.length > 0 && <> Statuses counted as pending because the CRM doesn't know them: {v.last_policy_sync.unknown_statuses.join(', ')}.</>}</>
-          : 'No policies sent yet. Open the Business Management Report in Unitrust (List View is easiest) with the extension installed.'}
-      </p>
-    </div>
-  );
 }
 
 function AiCard() {
@@ -201,59 +135,6 @@ function AiCard() {
       <div className="row" style={{ marginTop: 10 }}>
         <button className="btn" onClick={async () => setTest(await api.post<{ ok: boolean; message: string }>('/settings/ai/test', {}))}>Check it works</button>
         {test && <span className={test.ok ? 'ok' : 'error'}>{test.message}</span>}
-      </div>
-    </div>
-  );
-}
-
-interface PageCheck {
-  running: boolean;
-  files_done: number;
-  files_total: number;
-  pages_turned: number;
-  left_for_later: number;
-  finished_at: string | null;
-  error: string | null;
-}
-
-/** Goes through every imported lead PDF and turns sideways or upside-down pages upright. */
-function LeadPagesCard() {
-  const { toast } = useApp();
-  const [c, setC] = useState<PageCheck | null>(null);
-  const load = useCallback(() => api.get<PageCheck>('/lead-pages/check').then(setC).catch(() => {}), []); // polled while a check runs; the next poll tries again
-  useEffect(() => { void load(); }, [load]);
-  // Follow along while it runs.
-  useEffect(() => {
-    if (!c?.running) return;
-    const t = setTimeout(() => void load(), 1500);
-    return () => clearTimeout(t);
-  }, [c, load]);
-  const start = async () => {
-    try {
-      setC(await api.post<PageCheck>('/lead-pages/check', {}));
-    } catch (e: any) {
-      toast(e.message, 'error');
-    }
-  };
-  return (
-    <div className="card">
-      <h2>Lead pages</h2>
-      <p className="help">
-        New imports turn sideways and upside-down pages the right way up by themselves. This checks every lead you've already
-        imported and does the same. Typed pages are checked from their text; scanned cards are sent to the AI above (one small read per scan).
-      </p>
-      <div className="row">
-        <button className="btn" onClick={() => void start()} disabled={!!c?.running}>
-          {c?.running ? 'Checking…' : 'Check all lead pages'}
-        </button>
-        {c?.running && <span className="muted">File {Math.min(c.files_done + 1, c.files_total || 1)} of {c.files_total || '…'} · {c.pages_turned} turned so far</span>}
-        {!c?.running && c?.finished_at && !c.error && (
-          <span className="ok">
-            Done: {c.pages_turned === 0 ? 'every page was already the right way up' : `${c.pages_turned} page${c.pages_turned === 1 ? '' : 's'} turned upright`}
-            {c.left_for_later > 0 && ` (${c.left_for_later} file${c.left_for_later === 1 ? '' : 's'} had scans the AI couldn't check; try again once it works)`}.
-          </span>
-        )}
-        {c?.error && <span className="error">{c.error}</span>}
       </div>
     </div>
   );

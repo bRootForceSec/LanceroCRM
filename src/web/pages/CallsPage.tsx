@@ -4,7 +4,7 @@ import { useApp } from '../App';
 import { LeadViewer } from '../components/LeadViewer';
 import { GroupPicker, useGroups } from '../components/GroupPicker';
 import { dayRange, ymd } from '../when';
-import { CallInLine } from '../components/CallsIn';
+import { callInWords, Voicemail } from '../components/CallsIn';
 import type { CallIn } from '../../shared/phone';
 
 export function CallsPage() {
@@ -89,6 +89,15 @@ export function CallsPage() {
 
   // Time on lead, for calls saved from the Calling page that weren't undone.
   const timed = rows.filter((r) => r.lead_seconds != null && !r.voided_at);
+  // Calls to you go in the same list, by time. Only the day and search narrow them: they have no outcome, caller ID or county.
+  const q = search.trim().toLowerCase();
+  const digits = q.replace(/\D/g, '');
+  const inShown = outcome || fromNumber || groupParams.counties || groupParams.area_codes ? [] : callsIn.filter((c) =>
+    !q || (c.lead_name ?? '').toLowerCase().includes(q) || (!!digits && c.from_e164.includes(digits)));
+  const merged = [
+    ...rows.map((r, i) => ({ at: r.requested_at as string, out: r, i })),
+    ...inShown.map((c) => ({ at: c.started_at, inn: c })),
+  ].sort((a, b) => b.at.localeCompare(a.at));
   const counts = rows.reduce<Record<string, number>>((m, r) => ((m[r.outcome_code ?? 'none'] = (m[r.outcome_code ?? 'none'] ?? 0) + 1), m), {});
 
   return (
@@ -110,7 +119,7 @@ export function CallsPage() {
           </select>
         </label>
         <GroupPicker groups={groups} onChange={setGroups} />
-        <span className="muted">{rows.length} call(s){timed.length > 0 && <> · average {fmtDuration(timed.reduce((t, r) => t + r.lead_seconds, 0) / timed.length)} per lead</>}</span>
+        <span className="muted">{rows.length} call(s){inShown.length > 0 && <>, {inShown.length} inbound</>}{timed.length > 0 && <> · average {fmtDuration(timed.reduce((t, r) => t + r.lead_seconds, 0) / timed.length)} per lead</>}</span>
         <a className="btn small" href="/api/export/calls.csv" style={{ marginLeft: 'auto' }}>Export all calls (CSV)</a>
       </div>
       {!outcome && rows.length > 0 && (
@@ -145,10 +154,28 @@ export function CallsPage() {
               onChange={() => setPicked(allPicked ? new Set() : new Set(pickable.map((r) => r.id)))}
             />
           </th>
-          <th>Time</th><th>Lead</th><th>County</th><th>To</th><th>Caller ID</th><th>Outcome</th><th>Talk</th><th>On lead</th><th>Source</th>
+          <th>Time</th><th>Lead</th><th>County</th><th>From</th><th>To</th><th>Outcome</th><th>Talk</th><th>On lead</th><th>Source</th>
         </tr></thead>
         <tbody>
-          {rows.map((r, i) => (
+          {merged.map((m) => {
+            if ('inn' in m) {
+              const c = m.inn!;
+              return (
+                <tr key={`in-${c.id}`} className={`call-in-row${c.lead_id ? ' click' : ''}`} onClick={() => c.lead_id && setOpen(c.lead_id)}>
+                  <td className="pick" />
+                  <td>{fmtDateTime(c.started_at)}</td><td>{c.lead_name ?? <span className="muted">No lead has this number</span>}</td><td />
+                  <td>{fmtPhone(c.from_e164)}</td>
+                  <td>{c.to_label ?? ''} {fmtPhone(c.to_e164)}</td>
+                  <td onClick={(e) => e.stopPropagation()}><span className={c.result === 'answered' ? undefined : 'warn'}>{callInWords(c).replace(/^Called you · /, '')}</span><Voicemail c={c} /></td>
+                  <td>{c.talk_seconds ? `${Math.round(c.talk_seconds / 60)} min` : ''}</td>
+                  <td />
+                  <td className="muted">inbound</td>
+                </tr>
+              );
+            }
+            const r = m.out;
+            const i = m.i!;
+            return (
             <tr key={r.id} className="click" onClick={() => r.lead_id && setOpen(r.lead_id)}>
               <td className="pick" onClick={(e) => e.stopPropagation()}>
                 <input
@@ -160,24 +187,17 @@ export function CallsPage() {
                   onChange={(e) => tick(i, (e.nativeEvent as MouseEvent).shiftKey)}
                 />
               </td>
-              <td>{fmtDateTime(r.requested_at)}</td><td>{r.lead_name}</td><td>{r.county ?? ''}</td><td>{fmtPhone(r.to_e164)}</td>
-              <td>{r.from_label ?? ''} {fmtPhone(r.from_e164)}</td><td>{r.button_label ? `${r.button_label} (${label(r.outcome_code)})` : label(r.outcome_code)}</td>
+              <td>{fmtDateTime(r.requested_at)}</td><td>{r.lead_name}</td><td>{r.county ?? ''}</td>
+              <td>{r.from_label ?? ''} {fmtPhone(r.from_e164)}</td><td>{fmtPhone(r.to_e164)}</td><td>{r.button_label ? `${r.button_label} (${label(r.outcome_code)})` : label(r.outcome_code)}</td>
               <td>{r.talk_seconds != null ? `${Math.round(r.talk_seconds / 60)} min` : ''}</td>
               <td>{fmtDuration(r.lead_seconds)}</td>
               <td className="muted">{r.provider === 'twilio' ? 'from the computer' : r.provider === 'fake' ? 'practice phone' : r.channel === 'manual_log' ? 'logged by hand' : r.channel}</td>
             </tr>
-          ))}
+            );
+          })}
         </tbody>
       </table>
-      {rows.length === 0 && <div className="empty">No calls on this day match.</div>}
-      {callsIn.length > 0 && (
-        <>
-          <h3>Calls to you ({callsIn.length})</h3>
-          <ul className="history">
-            {callsIn.map((c) => <li key={c.id} className="call-in"><CallInLine c={c} showWho /></li>)}
-          </ul>
-        </>
-      )}
+      {merged.length === 0 && <div className="empty">No calls on this day match.</div>}
       {open && (
         <LeadViewer
           id={open}

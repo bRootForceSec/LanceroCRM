@@ -85,26 +85,13 @@ export function NumbersPage() {
     }
   };
 
-  return (
-    <>
-      <div className="card">
-        <h2>Your caller ID numbers</h2>
-        <p className="help">
-          The numbers you call from. Each call records which one you used. "Checklist" keeps the dates of the reputation checks you do by hand.
-          {computer && ' New number buys one on Twilio; "Replace" on a number buys one and retires that number as burned (a Twilio number keeps ringing here for 14 days, then goes back to Twilio).'}
-        </p>
-        {buying && <NewNumberDialog replaces={buying.replaces} onDone={() => setBuying(null)} onClose={() => setBuying(null)} />}
-        <div className="row" style={{ alignItems: 'flex-end' }}>
-          <label className="field"><span>Number</span><input value={number} onChange={(e) => setNumber(e.target.value)} placeholder="(614) 555-0199" /></label>
-          <label className="field"><span>Label</span><input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Sideline" /></label>
-          <button className="btn primary" onClick={add} disabled={!number.trim()}>Add number</button>
-          {computer && <button className="btn" onClick={() => setBuying({ replaces: null })}>New number</button>}
-        </div>
-      </div>
+  const current = (meta?.numbers ?? []).filter((n) => n.status !== 'retired');
+  const old = (meta?.numbers ?? []).filter((n) => n.status === 'retired');
+  const numbersTable = (list: CallerNumber[]) => (
       <table className="grid">
         <thead><tr><th>Label</th><th>Number</th><th>Today calls / dials</th><th>7 days calls / dials</th><th>Pick-up rate, 7 days</th><th>30 days calls / dials</th><th>Appointments set</th><th>Status</th><th>Reputation (manual)</th><th>Added</th><th></th></tr></thead>
         <tbody>
-          {meta?.numbers.map((n) => {
+          {list.map((n) => {
             const st = stats.get(n.id);
             return (
             <Fragment key={n.id}>
@@ -158,7 +145,33 @@ export function NumbersPage() {
           })}
         </tbody>
       </table>
-      {meta?.numbers.length === 0 && <div className="empty">No numbers yet.</div>}
+  );
+
+  return (
+    <>
+      <div className="card">
+        <h2>Your caller ID numbers</h2>
+        <p className="help">
+          The numbers you call from. Each call records which one you used. "Checklist" keeps the dates of the reputation checks you do by hand.
+          {computer && ' New number buys one on Twilio; "Replace" on a number buys one and retires that number as burned (a Twilio number keeps ringing here for 14 days, then goes back to Twilio).'}
+        </p>
+        {buying && <NewNumberDialog replaces={buying.replaces} onDone={() => setBuying(null)} onClose={() => setBuying(null)} />}
+        <div className="row" style={{ alignItems: 'flex-end' }}>
+          <label className="field"><span>Number</span><input value={number} onChange={(e) => setNumber(e.target.value)} placeholder="(614) 555-0199" /></label>
+          <label className="field"><span>Label</span><input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Sideline" /></label>
+          <button className="btn primary" onClick={add} disabled={!number.trim()}>Add number</button>
+          {computer && <button className="btn" onClick={() => setBuying({ replaces: null })}>New number</button>}
+        </div>
+      </div>
+      {numbersTable(current)}
+      {current.length === 0 && <div className="empty">No numbers in use.</div>}
+      {old.length > 0 && (
+        <details className="card old-numbers">
+          <summary>Old numbers ({old.length})</summary>
+          <p className="help">Numbers you retired. Their calls stay in your history; Reactivate puts one back in use.</p>
+          {numbersTable(old)}
+        </details>
+      )}
     </>
   );
 }

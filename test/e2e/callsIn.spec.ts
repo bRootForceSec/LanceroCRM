@@ -82,6 +82,9 @@ test('missed calls and voicemails: in the call bar, on the lead, on Call history
   await page.screenshot({ path: 'test-results/lead-voicemail.png' });
 
   await page.locator('.topbar nav').getByRole('button', { name: 'Call history', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Calls to you (2)' })).toBeVisible();
+  // Calls to you are in the same list as your calls, marked inbound, from their number to yours.
+  await expect(page.locator('tr.call-in-row')).toHaveCount(2);
+  await expect(page.locator('tr.call-in-row').first()).toContainText('inbound');
+  await expect(page.getByText('2 inbound')).toBeVisible();
   await page.screenshot({ path: 'test-results/calls-to-you.png', fullPage: true });
 });

@@ -37,36 +37,20 @@ test.afterAll(async () => {
   if (dataDir) fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 3 });
 });
 
-test('Google Calendar in Settings: the steps, saving your key, then Connect', async ({ page }) => {
-  await page.goto(launchUrl);
-  await page.locator('.topbar nav').getByRole('button', { name: 'Settings', exact: true }).click();
-  const card = page.locator('#google-calendar');
-  await expect(card.getByText('Step 1: make your Google key')).toBeVisible();
-  await expect(card.getByRole('button', { name: 'Connect Google' })).toBeDisabled();
-  await card.getByLabel('Google Client ID').fill('not a key');
-  await card.getByLabel('Google Client secret').fill('GOCSPX-0123456789');
-  await card.getByRole('button', { name: 'Save key' }).click();
-  await expect(page.getByText('that Client ID should end in .apps.googleusercontent.com')).toBeVisible();
-  await card.getByLabel('Google Client ID').fill('1234-abc.apps.googleusercontent.com');
-  await card.getByRole('button', { name: 'Save key' }).click();
-  await expect(card.getByText('Key saved.')).toBeVisible();
-  await expect(card.getByRole('button', { name: 'Connect Google' })).toBeEnabled();
-  await card.scrollIntoViewIfNeeded();
-  await page.screenshot({ path: 'test-results/google-calendar-settings.png' });
-});
-
 test('Settings in sections with a menu, Backups and Export side by side; no Today, Automation or Export pages', async ({ page }) => {
   await page.goto(launchUrl);
   const nav = (name: string) => page.locator('.topbar nav').getByRole('button', { name, exact: true }).click();
   await nav('Settings');
   const menu = page.getByRole('navigation', { name: 'Settings sections' });
-  await expect(menu.getByRole('button')).toHaveText(['Calling', 'Leads', 'Unitrust and Google', 'Imports', 'Backups and export', 'App']);
+  await expect(menu.getByRole('button')).toHaveText(['Calling', 'Leads', 'Imports', 'Backups and export', 'App']);
   await expect(page.locator('.topbar nav').getByRole('button')).toHaveText(['Calling', 'Analytics', 'Leads', 'Call history', 'Numbers', 'Settings']);
   // The cards above load on their own and can grow after the jump on a slow computer, so jump again until it's there.
   await expect(async () => {
-    await menu.getByRole('button', { name: 'Unitrust and Google settings' }).click();
-    await expect(page.getByRole('region', { name: 'Unitrust and Google' }).locator('#google-calendar')).toBeInViewport({ timeout: 1000 });
+    await menu.getByRole('button', { name: 'Imports settings' }).click();
+    await expect(page.getByRole('region', { name: 'Imports' })).toBeInViewport({ timeout: 1000 });
   }).toPass({ timeout: 15_000 });
+  // Pruned: no Unitrust extension, products and comp, Google Calendar, lead page checker or setup file.
+  await expect(page.locator('#google-calendar, #products, #setup-file')).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Leads' }).locator('#counties')).toHaveCount(1);
   await page.screenshot({ path: 'test-results/settings-sections.png' });
   // Backups and Export share a section, next to each other on a wide window.
@@ -78,18 +62,4 @@ test('Settings in sections with a menu, Backups and Export side by side; no Toda
   expect(Math.abs(b!.y - x!.y)).toBeLessThan(2);
   await page.screenshot({ path: 'test-results/settings-backups-export.png' });
 
-});
-
-test('your setup: save it as a file from Settings → Backups and load it back', async ({ page }) => {
-  await page.goto(launchUrl);
-  await page.locator('.topbar nav').getByRole('button', { name: 'Settings', exact: true }).click();
-  const card = page.locator('#setup-file');
-  await card.scrollIntoViewIfNeeded();
-  const download = page.waitForEvent('download');
-  await card.getByRole('link', { name: 'Save my setup' }).click();
-  const file = await (await download).path();
-  expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toMatchObject({ kind: 'mpcrm-setup', version: 1 });
-  page.once('dialog', (d) => void d.accept());
-  await card.getByLabel('Load a setup file').setInputFiles({ name: 'mpcrm-setup.json', mimeType: 'application/json', buffer: fs.readFileSync(file) });
-  await expect(page.getByText(/^Setup loaded: 0 new tags, 0 new fields$/)).toBeVisible();
 });

@@ -6,14 +6,8 @@ import {
   buildKeyMap, conflicts, keyLabel, normKey, RESERVED, type CallingSettingsResponse,
 } from '../shortcuts';
 import { type CallingSettings, type ShortcutAction } from '../../shared/callingSettings';
-import { parsePlan, SUGGESTED_FOLLOW_UPS } from '../../shared/followUps';
-import { savesInstantly } from '../../shared/outcomes';
-import { APPT_RESULT_LABEL } from '../../shared/appointments';
-import { useCustomFields } from '../customFields';
-import { bestTimeWords, hourWords } from '../../shared/bestTime';
-import { placeholdersIn, STARTER_TEXTS, TEXT_FIELDS, TEXT_MAX, type TextTemplate } from '../../shared/texts';
 
-// Settings for the Calling screen: retry gap, dialing, timer, goals, alerts, shortcuts, scripts and texts.
+// Settings for the Calling screen: dialing, goals, alerts and shortcuts.
 
 /** Counts saves, so an answer that comes back after a newer save started doesn't put the older settings back. */
 let saveSeq = 0;
@@ -48,23 +42,8 @@ function NumberField({ value, onSave, min = 0, allowBlank, width = 90 }: { value
 }
 
 /** A follow-up plan typed as "15m, 1d@09:00, 3d". A plan that isn't understood is not saved. */
-function PlanField({ value, onSave }: { value: string[]; onSave: (steps: string[]) => void }) {
-  const { toast } = useApp();
-  const [v, setV] = useState(value.join(', '));
-  useEffect(() => setV(value.join(', ')), [value]);
-  const commit = () => {
-    const steps = parsePlan(v);
-    if (!steps) {
-      toast('Write each step like 15m, 2h, 3d or 1d@09:00, separated by commas', 'error');
-      return setV(value.join(', '));
-    }
-    if (steps.join() !== value.join()) onSave(steps);
-  };
-  return <input value={v} placeholder="none: due right away" onChange={(e) => setV(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && commit()} style={{ width: 200 }} />;
-}
-
 export function CallingCard() {
-  const { calling, meta } = useApp();
+  const { calling } = useApp();
   const save = useSave();
   const [perm, setPerm] = useState(typeof Notification === 'undefined' ? 'unsupported' : Notification.permission);
   const s = calling?.settings;
@@ -86,69 +65,6 @@ export function CallingCard() {
               <span><b>{label}</b><br /><span className="help">{help}</span></span>
             </label>
           ))}
-        </span>
-
-        <label>Saving</label>
-        <span>
-          <label className="choice-inline"><input type="checkbox" checked={s.instant_save} onChange={(e) => set({ instant_save: e.target.checked })} /> some outcomes save as soon as I press the key (no Enter). Undo still works.</label>
-          {s.instant_save && (
-            <span className="row" style={{ marginTop: 4 }}>
-              {(meta?.outcome_codes ?? []).filter((o) => !o.requires_callback_time && o.offered).map((o) => (
-                <label key={o.code} className="choice-inline">
-                  <input type="checkbox" checked={savesInstantly(o, s.instant_outcomes)}
-                    onChange={(e) => set({ instant_outcomes: { ...s.instant_outcomes, [o.code]: e.target.checked } })} /> {o.label}
-                </label>
-              ))}
-            </span>
-          )}
-          {s.instant_save && <span className="help">Ticked outcomes save without Enter. Talk minutes come from the timer. Callbacks always wait for their day.</span>}
-        </span>
-
-        <label>Missed appointments</label>
-        <span>
-          <label className="choice-inline"><input type="checkbox" checked={s.missed_appts_first} onChange={(e) => set({ missed_appts_first: e.target.checked })} /> put a lead a no-show, appt picked up or presentation sent back at the top of the call list when I add it</label>
-        </span>
-
-        <label>Best time to call</label>
-        <span>
-          <span className="row" style={{ gap: 6 }}>
-            Call leads from
-            <select aria-label="Calling hours start" value={s.best_time.from_hour} onChange={(e) => set({ best_time: { ...s.best_time, from_hour: Number(e.target.value) } })}>
-              {HOURS.filter((h) => h < 24 && h < s.best_time.to_hour).map((h) => <option key={h} value={h}>{hourWords(h)}</option>)}
-            </select>
-            until
-            <select aria-label="Calling hours end" value={s.best_time.to_hour} onChange={(e) => set({ best_time: { ...s.best_time, to_hour: Number(e.target.value) } })}>
-              {HOURS.filter((h) => h > s.best_time.from_hour).map((h) => <option key={h} value={h}>{hourWords(h)}</option>)}
-            </select>
-            their time; trust my own pickup rate at an hour once I have
-            <input type="number" aria-label="Calls an hour needs" min={1} max={1000} value={s.best_time.min_calls} style={{ width: 70 }}
-              onChange={(e) => Number(e.target.value) >= 1 && set({ best_time: { ...s.best_time, min_calls: Math.round(Number(e.target.value)) } })} />
-            calls there
-          </span>
-          <span className="help">{bestTimeWords(s.best_time)} The Best time tab in Analytics shows the rates it reads.</span>
-        </span>
-
-        <label>Follow-ups</label>
-        <span>
-          {(['no_show', 'sat_no_sale', 'prezi'] as const).map((r) => (
-            <span key={r} className="row">
-              <span style={{ width: 110 }}>{APPT_RESULT_LABEL[r]}</span>
-              <PlanField value={s.follow_ups[r]} onSave={(steps) => set({ follow_ups: { ...s.follow_ups, [r]: steps } })} />
-              {!s.follow_ups[r].length && (
-                <button className="btn small" onClick={() => set({ follow_ups: { ...s.follow_ups, [r]: SUGGESTED_FOLLOW_UPS[r] } })}>Use {SUGGESTED_FOLLOW_UPS[r].join(', ')}</button>
-              )}
-            </span>
-          ))}
-          <span className="help">
-            When to try again after that result: each step is a callback, timed from the result and then from each try nobody answered.
-            15m, 2h and 3d are minutes, hours and days later; 1d@09:00 is the next day at 9 AM. When someone answers, or the steps run out,
-            the usual retry takes over. With no steps, the lead is due right away.
-          </span>
-        </span>
-
-        <label>Call timer</label>
-        <span>
-          <label className="choice-inline"><input type="checkbox" checked={s.use_timer} onChange={(e) => set({ use_timer: e.target.checked })} /> start when I dial, and fill talk minutes when someone picks up</label>
         </span>
 
         <label>Daily goals</label>
@@ -271,94 +187,6 @@ export function ShortcutsCard() {
       <button className="btn small" onClick={() => window.confirm('Put every shortcut back to how it came?') && save({ ...s, shortcuts: { actions: {}, outcomes: {} } })}>
         Reset to defaults
       </button>
-    </div>
-  );
-}
-
-const HOURS = Array.from({ length: 25 }, (_, h) => h);
-
-/** One text: its name and words, saved when you leave the box. */
-function TextTemplateRow({ t, n, known, onSave, onMove, onRemove, first, last }: {
-  t: TextTemplate; n: number; known: Set<string>; onSave: (t: TextTemplate) => void; onMove: (by: -1 | 1) => void; onRemove: () => void; first: boolean; last: boolean;
-}) {
-  const [name, setName] = useState(t.name);
-  const [body, setBody] = useState(t.body);
-  useEffect(() => { setName(t.name); setBody(t.body); }, [t]);
-  const commit = () => {
-    if (!name.trim()) return setName(t.name);
-    if (name.trim() !== t.name || body !== t.body) onSave({ ...t, name: name.trim(), body });
-  };
-  const unknown = placeholdersIn(body).filter((p) => !known.has(p.toLowerCase()));
-  return (
-    <div className="text-template">
-      <span className="row" style={{ gap: 6 }}>
-        {n <= 9 ? <kbd title={`Key ${n} in the text picker`}>{n}</kbd> : <span className="muted small">no key</span>}
-        <input aria-label="Text name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} onBlur={commit} style={{ flex: 1 }} />
-        <button type="button" className="btn small" aria-label="Move up" disabled={first} onClick={() => onMove(-1)}>↑</button>
-        <button type="button" className="btn small" aria-label="Move down" disabled={last} onClick={() => onMove(1)}>↓</button>
-        <button type="button" className="btn small" aria-label={`Remove ${t.name}`} onClick={onRemove}>✕</button>
-      </span>
-      <textarea aria-label={`${t.name} text`} rows={Math.max(3, Math.min(25, body.split('\n').length + 1))} maxLength={TEXT_MAX} value={body} onChange={(e) => setBody(e.target.value)} onBlur={commit} />
-      <span className="help">
-        {body.length} of {TEXT_MAX} characters{body.length > 160 ? ' (over 160, so it may go as more than one text)' : ''}.
-        {unknown.length > 0 && <span className="warn"> Not a field: {unknown.map((u) => `[[${u}]]`).join(', ')}. It fills in only for leads whose sheet has a column by that name.</span>}
-      </span>
-    </div>
-  );
-}
-
-/** Your texts (Calling screen, T then 1-9), with [[field]] filled in from the lead, and your name for [[my_name]]. */
-export function TextsCard() {
-  const { calling, keys } = useApp();
-  const save = useSave();
-  const { fields } = useCustomFields();
-  const [agent, setAgent] = useState(calling?.settings.scripts.agent_name ?? '');
-  useEffect(() => setAgent(calling?.settings.scripts.agent_name ?? ''), [calling?.settings.scripts.agent_name]);
-  const s = calling?.settings;
-  if (!s) return null;
-  const texts = s.texts;
-  const put = (next: TextTemplate[]) => void save({ ...s, texts: next });
-  const known = new Set([...TEXT_FIELDS.map((f) => f.id as string), ...fields.map((f) => f.label.toLowerCase())]);
-  const move = (i: number, by: -1 | 1) => {
-    const next = [...texts];
-    [next[i], next[i + by]] = [next[i + by]!, next[i]!];
-    put(next);
-  };
-  const add = () => {
-    let name = 'New text';
-    for (let n = 2; texts.some((t) => t.name.toLowerCase() === name.toLowerCase()); n++) name = `New text ${n}`;
-    put([...texts, { id: crypto.randomUUID(), name, body: 'Hi [[first_name]], it\'s [[my_name]]. ' }]);
-  };
-  return (
-    <div className="card">
-      <h3>Texts</h3>
-      <p className="help">
-        On the Calling screen press <kbd>{keyLabel(keys.actions.text?.[0] ?? '')}</kbd>, then a number, and the text shows as a QR code with the lead's details filled in. Point your
-        phone's camera (or Google Lens) at it, tap Copy, and paste it into Sideline. It's copied on this computer too, so with KDE Connect's
-        clipboard sync it's already on your phone. Press Enter once it's sent, and it's noted on the lead and counted in Reports.
-        Leads with a never-dial tag, or who asked not to be called, can't be texted.
-      </p>
-      <label className="field">
-        <span>Your name, for [[my_name]]</span>
-        <input value={agent} maxLength={100} placeholder="like Alistair" onChange={(e) => setAgent(e.target.value)}
-          onBlur={() => agent.trim() !== s.scripts.agent_name && void save({ ...s, scripts: { ...s.scripts, agent_name: agent.trim() } })} style={{ width: 220 }} />
-      </label>
-      <div style={{ display: 'grid', gap: 8, margin: '8px 0' }}>
-        {texts.map((t, i) => (
-          <TextTemplateRow key={t.id} t={t} n={i + 1} known={known} first={i === 0} last={i === texts.length - 1}
-            onSave={(x) => put(texts.map((y) => (y.id === x.id ? x : y)))} onMove={(by) => move(i, by)}
-            onRemove={() => window.confirm(`Remove the text "${t.name}"? Texts already sent stay in each lead's history.`) && put(texts.filter((y) => y.id !== t.id))} />
-        ))}
-      </div>
-      <span className="row" style={{ gap: 6 }}>
-        {texts.length < 30 && <button type="button" className="btn small" onClick={add}>Add a text</button>}
-        {texts.length === 0 && <button type="button" className="btn small" onClick={() => put(STARTER_TEXTS)}>Put back the starter texts</button>}
-      </span>
-      <p className="help">
-        Fill in with double brackets: {TEXT_FIELDS.map((f) => <span key={f.id} title={f.label}><code>[[{f.id}]]</code> </span>)}
-        {fields.length > 0 && <>and your fields by name, like <code>[[{fields[0]!.label}]]</code>. </>}
-        Any other column from the lead's sheet works by its name too. One the lead has nothing for is left blank, and the picker warns you.
-      </p>
     </div>
   );
 }

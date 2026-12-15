@@ -766,3 +766,7 @@ table.grid tr.total-row td { font-weight: 600; border-top: 2px solid var(--borde
 .voicemail audio { height: 32px; width: 100%; max-width: 360px; }
 .voicemail .transcript { font-style: italic; white-space: pre-wrap; }
 .history li.call-in { border-left: 3px solid var(--accent); padding-left: 8px; }
+.old-numbers { margin-top: 16px; }
+.old-numbers > summary { cursor: pointer; font-weight: 600; }
+.old-numbers[open] > summary { margin-bottom: 8px; }
+tr.call-in-row td:first-child { box-shadow: inset 3px 0 0 var(--accent); }

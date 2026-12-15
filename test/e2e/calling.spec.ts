@@ -202,8 +202,10 @@ test('dial counter, undo, remapped keys, QR dialing and lead edits', async ({ pa
 
   await page.getByRole('button', { name: 'Calling', exact: true }).click();
   await expect(page.locator('.lead-name')).toHaveText(next);
+  // Dialing copies the number; there's no call timer any more.
   await page.keyboard.press('c');
-  await expect(page.locator('.timer')).toBeVisible();
+  await expect(page.getByText(/^Copied /)).toBeVisible();
+  await expect(page.locator('.timer')).toHaveCount(0);
 
   // X dials the lead's other number; this one has none.
   await page.keyboard.press('x');
@@ -679,22 +681,6 @@ test('narrow windows: the lead and its outcome buttons come first, nothing runs 
   expect((await box('.lead-panel')).y).toBeLessThan((await box('.queue-panel')).y);
 });
 
-test('best time first: the list can be shown and worked in that order, and it stays chosen', async ({ page }) => {
-  await page.goto(launchUrl);
-  await page.getByRole('button', { name: 'Calling', exact: true }).click();
-  const order = page.getByRole('group', { name: 'Order' });
-  const queue = page.getByLabel('Queue');
-  await expect(queue.locator('.queue-list li').first()).toBeVisible();
-  const n = await queue.locator('.queue-list li').count();
-  await order.getByRole('button', { name: 'Best time first' }).click();
-  await expect(order.getByRole('button', { name: 'Best time first' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(queue.locator('.queue-list li')).toHaveCount(n);
-  await page.screenshot({ path: 'test-results/best-time-first.png' });
-  await page.reload();
-  await expect(page.getByRole('group', { name: 'Order' }).getByRole('button', { name: 'Best time first' })).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('group', { name: 'Order' }).getByRole('button', { name: 'As set' }).click();
-});
-
 test('Onspot!: one press saves the Appt set for now and switches to the appointment buttons, ticked Onspot', async ({ page }) => {
   await page.goto(launchUrl);
   await page.getByRole('button', { name: 'Calling', exact: true }).click();
@@ -706,7 +692,6 @@ test('Onspot!: one press saves the Appt set for now and switches to the appointm
   await expect(page.locator('.lead-name')).toHaveText(lead);
   await expect(page.getByRole('group', { name: 'Appointment outcome' })).toBeVisible();
   await expect(page.locator('.onspot-ticket')).toHaveText('✓ Onspot');
-  await expect(page.locator('.timer')).toBeVisible();
   await page.screenshot({ path: 'test-results/on-the-spot.png', fullPage: true });
   // When it's done: 4, Enter logs the sale and moves on.
   await page.keyboard.press('4');
