@@ -72,6 +72,7 @@ export function CallingCard() {
           <span>Dials <NumberField value={s.goals.dials} allowBlank onSave={(n) => set({ goals: { ...s.goals, dials: n } })} /></span>
           <span>Pickups <NumberField value={s.goals.contacts} allowBlank onSave={(n) => set({ goals: { ...s.goals, contacts: n } })} /></span>
           <span>Appts set <NumberField value={s.goals.appointments} allowBlank onSave={(n) => set({ goals: { ...s.goals, appointments: n } })} /></span>
+          <span>Presentations <NumberField value={s.goals.presentations} allowBlank onSave={(n) => set({ goals: { ...s.goals, presentations: n } })} /></span>
           <span className="help">Shown in the top bar. Leave blank for none.</span>
         </span>
 

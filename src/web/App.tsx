@@ -177,7 +177,7 @@ interface Stats {
   human_contacts: number;
   appointments: number;
   callbacks: number;
-  goals: { dials: number | null; contacts: number | null; appointments: number | null };
+  goals: { dials: number | null; contacts: number | null; appointments: number | null; presentations?: number | null };
   /** How today's Unitrust appointments went (null until the extension has sent any). */
   appts: { appointments: number; sat: number; prezis: number; sold: number; no_show: number; rescheduled: number; pending: number } | null;
   /** Your funnel steps, in your order, and what your formula steps counted today (by step id). */
@@ -186,7 +186,8 @@ interface Stats {
 }
 
 /** The counts on appointments (on their day), shown only on days that have some. */
-const APPT_MEASURES: ReadonlySet<FunnelStep> = new Set(['sat', 'prezis', 'sales']);
+// Presentations always show (with their goal); sat and sales only on days with appointments.
+const APPT_MEASURES: ReadonlySet<FunnelStep> = new Set(['sat', 'sales']);
 
 type TodayMeasure = 'dials' | 'leads_called' | 'pickups' | 'appts_set' | 'sat' | 'prezis' | 'sales' | 'no_show';
 interface TodayLead { lead_id: string; name: string; lead_type: string | null; phone_e164: string | null; what: string | null; at: string | null; calls: number; dials: number }
@@ -222,7 +223,7 @@ function TodayStats() {
       case 'pickups': return <Stat key={st.id} label={st.name} n={s.human_contacts} goal={g.contacts} measure="pickups" />;
       case 'appts_set': return <Stat key={st.id} label={st.name} n={s.appointments} goal={g.appointments} measure="appts_set" />;
       case 'sat': return <Stat key={st.id} label={st.name} n={a?.sat ?? 0} measure="sat" />;
-      case 'prezis': return <Stat key={st.id} label={st.name} n={a?.prezis ?? 0} measure="prezis" />;
+      case 'prezis': return <Stat key={st.id} label={st.name} n={a?.prezis ?? 0} goal={g.presentations} measure="prezis" />;
       case 'sales': return <Stat key={st.id} label={st.name} n={a?.sold ?? 0} measure="sales" />;
     }
   };

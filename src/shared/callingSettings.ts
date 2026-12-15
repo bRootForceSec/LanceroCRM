@@ -108,8 +108,9 @@ export const CallingSettings = z.object({
       dials: z.number().int().min(0).max(100000).nullable().default(null),
       contacts: z.number().int().min(0).max(100000).nullable().default(null),
       appointments: z.number().int().min(0).max(10000).nullable().default(null),
+      presentations: z.number().int().min(0).max(10000).nullable().default(null),
     })
-    .default({ dials: null, contacts: null, appointments: null }),
+    .default({ dials: null, contacts: null, appointments: null, presentations: null }),
   alerts: z
     .object({
       desktop: z.boolean().default(true),
