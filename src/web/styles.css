@@ -770,3 +770,23 @@ table.grid tr.total-row td { font-weight: 600; border-top: 2px solid var(--borde
 .old-numbers > summary { cursor: pointer; font-weight: 600; }
 .old-numbers[open] > summary { margin-bottom: 8px; }
 tr.call-in-row td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+
+/* Goal streak (components/Streak.tsx): GitHub-style days, colored by how many of the four goals were hit. */
+.streak-head { justify-content: space-between; align-items: baseline; margin-bottom: 12px; }
+.streak-count { font-size: 22px; }
+.streak-count b { font-size: 30px; color: var(--accent); }
+.streak-grid { display: grid; grid-template-rows: repeat(7, 16px); grid-template-columns: 28px; grid-auto-flow: column; grid-auto-columns: 16px; gap: 4px; overflow-x: auto; padding-bottom: 4px; }
+.streak-wd { font-size: 10px; color: var(--muted); grid-column: 1; width: 28px; line-height: 16px; }
+.streak-grid .streak-wd { width: auto; }
+.streak-day { width: 16px; height: 16px; padding: 0; border-radius: 3px; border: 1px solid transparent; font-size: 11px; line-height: 14px; font-weight: 700; text-align: center; cursor: pointer; display: inline-block; vertical-align: middle; }
+.streak-day.g-4 { background: #3fb950; }
+.streak-day.g-3 { background: #388bfd; }
+.streak-day.g-2 { background: #e3b341; }
+.streak-day.g-1 { background: #f85149; }
+.streak-day.g-0 { background: #4a0f0f; color: #ff6b6b; }
+.streak-day.g-off { background: #2a2a2e; }
+.streak-day.g-later { background: transparent; border-color: var(--border); }
+.streak-day.today { outline: 2px solid var(--accent); outline-offset: 1px; }
+.streak-legend { gap: 14px; margin-top: 10px; font-size: 12px; color: var(--muted); }
+.streak-legend .streak-day { cursor: default; margin-right: 4px; }
+.stats .streak-badge b { color: var(--accent); }

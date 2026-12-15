@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import knight from './assets/lancero-knight.png';
 import { api, ApiError, type AddResult, type Meta, type SkippedLead } from './api';
+import { StreakBadge } from './components/Streak';
 import { CALL_LIST_CHANGED, SkippedDialog } from './components/CallListDialogs';
 import { CallingPage, OPENED_KEY } from './pages/CallingPage';
 import { ImportPage } from './pages/ImportPage';
@@ -233,6 +234,7 @@ function TodayStats() {
     <div className="stats" title="Today, from your logged calls. Click a number to see its leads. Set daily goals in Settings → Calling.">
       {/* The same steps as the funnel on the Calling screen. */}
       {s.steps.filter((st) => !onAppts(st)).map(show)}
+      <StreakBadge />
       {/* Only on days with appointments, so it takes no room on a short screen otherwise. */}
       {a && a.appointments > 0 && (
         <span

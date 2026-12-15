@@ -6,6 +6,7 @@ import { LeadViewer, type ViewerItem } from '../components/LeadViewer';
 import { getStored, getStoredJson, setStored, setStoredJson } from '../storage';
 import { addDays, startOfDay, ymd } from '../when';
 import { useLeadTypes } from '../leadTypes';
+import { StreakView } from '../components/Streak';
 
 // Analytics: one date range, lead type and county filter at the top, and a few views of the same numbers in tabs:
 // Overview (activity and local vs out-of-area caller ID), Lead types (conversion), Best time (the heatmap),
@@ -34,6 +35,7 @@ const TABS = [
   ['best_time', 'Best time'],
   ['appointments', 'Appointments'],
   ['trend', 'Trend'],
+  ['streak', 'Streak'],
 ] as const;
 type TabKey = (typeof TABS)[number][0];
 const isTab = (k: string | null): k is TabKey => TABS.some(([x]) => x === k);
@@ -87,6 +89,12 @@ export function AnalyticsPage() {
   useEffect(() => void load(), [params]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => setStored('mpcrm.analytics.range', range), [range]);
   useEffect(() => setStored('mpcrm.analytics.tab', tab), [tab]);
+  // The top bar's streak opens this tab, even when Analytics is already open.
+  useEffect(() => {
+    const on = (e: Event) => { const t = (e as CustomEvent<string>).detail; if (isTab(t)) setTab(t); };
+    window.addEventListener('mpcrm:analytics-tab', on);
+    return () => window.removeEventListener('mpcrm:analytics-tab', on);
+  }, []);
 
   /** A number you can click to see the rows behind it. */
   const N = ({ section, k = 'all', metric, title, children }: { section: Section; k?: string; metric: string; title: string; children: React.ReactNode }) => (
@@ -133,7 +141,7 @@ export function AnalyticsPage() {
         ))}
       </nav>
 
-      {!r ? <div className="empty">Loading…</div> : (
+      {tab === 'streak' ? <StreakView /> : !r ? <div className="empty">Loading…</div> : (
         <>
           {tab === 'overview' && <><Activity a={r.activity} N={N} /><ByCaller rows={r.by_caller} N={N} /></>}
           {tab === 'types' && <ByType r={r} onSaved={load} />}

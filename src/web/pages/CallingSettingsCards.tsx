@@ -12,7 +12,7 @@ import { type CallingSettings, type ShortcutAction } from '../../shared/callingS
 /** Counts saves, so an answer that comes back after a newer save started doesn't put the older settings back. */
 let saveSeq = 0;
 
-function useSave() {
+export function useSave() {
   const { calling, setCalling, toast } = useApp();
   return async (next: CallingSettings) => {
     if (!calling) return;

@@ -28,6 +28,8 @@ When Claude Code runs on the owner's computer, the fastest loop is: keep `npm ru
 
 **Pruned on purpose (Dec 2026): no screens for** Unitrust (extension key, products and comp), Google Calendar (its sync isn't started in `server.ts`), the lead page rotation checker, the setup file, texts (T key), follow-ups, saving options, missed appointments, best time to call, the list order buttons, or the call timer. Their server code and data stay; don't add the screens back unless asked. Retired caller IDs are under "Old numbers" on Numbers; Call history lists calls in (`call-in-row`) with calls out, by time.
 
+**Goal streak** (Analytics → Streak, and 🔥 in the top bar): grading and the streak are `src/shared/streak.ts`; each day's dials, pickups, appts set and presentations come from `goalDays` (`domain/reports.ts`, same counting as `todayStats`, `GET /api/stats/streak`); days off are `days_off` in calling settings. UI: `components/Streak.tsx`.
+
 **There is no Automation page.** Everyone using this works the same way (set appointments or Onspots, run appointments), so tags, smart lists, rules, Calling screen buttons, your fields, funnel steps, sheet layouts and "Your order" have no screen any more. Their server code, settings and data stay and keep working as saved (the rows below still say where they live); the owner asks for a change instead of building it. Don't add screens for them back without being asked. The pages are Calling, Analytics, Leads, Call history, Numbers and Settings (`App.tsx`; old `#reports` and `#data` links go to Analytics and Settings). Import has no tab of its own: Leads opens it with its "Import leads" button and shows a bar for imports still to finish, and `#import` still works.
 
 | You need to… | Do this |

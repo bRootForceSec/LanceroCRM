@@ -63,3 +63,27 @@ test('Settings in sections with a menu, Backups and Export side by side; no Toda
   await page.screenshot({ path: 'test-results/settings-backups-export.png' });
 
 });
+
+test('goal streak: needs all four goals, then a square per day; a day clicked becomes a day off', async ({ page }) => {
+  await page.goto(launchUrl);
+  await page.locator('.topbar nav').getByRole('button', { name: 'Analytics', exact: true }).click();
+  await page.getByRole('tab', { name: 'Streak' }).click();
+  await expect(page.getByText('Set all four daily goals')).toBeVisible();
+  await page.getByRole('button', { name: 'Set your goals' }).click();
+  const goals = page.locator('.settings-grid').locator('span.row', { hasText: 'Dials' }).first();
+  for (const [name, n] of [['Dials', '100'], ['Pickups', '10'], ['Appts set', '2'], ['Presentations', '1']] as const) {
+    const input = goals.locator('span', { hasText: name }).locator('input');
+    await input.fill(n);
+    await input.blur();
+  }
+  await expect(page.locator('.streak-badge')).toContainText('0');
+  await page.locator('.streak-badge').click();
+  const today = page.locator('.streak-day.today');
+  await expect(today).toHaveClass(/g-later/);
+  expect(await page.locator('.streak-grid .streak-day').count()).toBeGreaterThan(150);
+  await today.click();
+  await expect(today).toHaveClass(/g-off/);
+  await page.locator('.streak-card').screenshot({ path: 'test-results/streak.png' });
+  await today.click();
+  await expect(today).toHaveClass(/g-later/);
+});

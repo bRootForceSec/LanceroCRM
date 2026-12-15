@@ -111,6 +111,13 @@ export const CallingSettings = z.object({
       presentations: z.number().int().min(0).max(10000).nullable().default(null),
     })
     .default({ dials: null, contacts: null, appointments: null, presentations: null }),
+  /** Days you don't work, so they don't break your goal streak: weekdays (0 Sunday to 6 Saturday) and dates (YYYY-MM-DD). */
+  days_off: z
+    .object({
+      weekdays: z.array(z.number().int().min(0).max(6)).max(7).default([0, 6]),
+      dates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).max(2000).default([]),
+    })
+    .default({ weekdays: [0, 6], dates: [] }),
   alerts: z
     .object({
       desktop: z.boolean().default(true),
