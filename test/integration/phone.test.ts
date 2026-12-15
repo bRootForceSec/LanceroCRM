@@ -292,13 +292,14 @@ describe('calling from the computer', () => {
     expect(reads()).toBe(before);
   });
 
-  it('lists the caller IDs Twilio lets you call from, and none to filter by without Twilio', async () => {
+  it('lists only the numbers on your Twilio account as caller IDs, not verified ones, and none to filter by without Twilio', async () => {
     expect(await phone.callerIds()).toEqual({ checked: false, e164s: [] });
     await setUpTwilio();
     twilio.verified.push('+15745550125');
     const r = await phone.callerIds();
     expect(r.checked).toBe(true);
-    expect(r.e164s).toContain('+15745550125');
+    expect(r.e164s.length).toBeGreaterThan(0);
+    expect(r.e164s).not.toContain('+15745550125');
     expect(r.e164s).not.toContain('+15745550199');
     const down = new Phone(db, secrets, async () => { throw new Error('offline'); });
     expect(await down.callerIds()).toEqual({ checked: false, e164s: [] });

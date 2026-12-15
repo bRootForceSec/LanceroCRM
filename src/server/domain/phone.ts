@@ -468,22 +468,23 @@ export class Phone {
     return { ok: true };
   }
 
+  private ownRead: { at: number; e164s: string[] } | null = null;
   /**
-   * The numbers you can call from through Twilio, for the caller ID list. `checked` false (Twilio isn't set up, or
-   * couldn't be asked): the list isn't filtered.
+   * The caller ID list when calling from the computer: only the numbers on your Twilio account, not ones you merely
+   * verified there (your cell). `checked` false (Twilio isn't set up, or couldn't be asked): the list isn't filtered.
    */
   async callerIds(now = Date.now()): Promise<{ checked: boolean; e164s: string[] }> {
     const c = this.creds();
     if (this.provider() !== 'twilio' || !c) return { checked: false, e164s: [] };
-    if (!this.callerIdsRead || now - this.callerIdsRead.at >= 10 * 60_000) {
+    if (!this.ownRead || now - this.ownRead.at >= 10 * 60_000) {
       try {
-        this.callerIdsRead = { at: now, ids: await new TwilioApi(c, this.fetcher).callerIds() };
+        this.ownRead = { at: now, e164s: await new TwilioApi(c, this.fetcher).ownNumbers() };
       } catch (e) {
         this.warn(`Couldn't read your Twilio numbers: ${(e as Error).message}`);
         return { checked: false, e164s: [] };
       }
     }
-    return { checked: true, e164s: [...this.callerIdsRead.ids] };
+    return { checked: true, e164s: this.ownRead.e164s };
   }
 
   private async canCallFrom(c: TwilioCreds, e164: string, now: number): Promise<boolean> {
@@ -556,7 +557,8 @@ export class Phone {
     const api = this.api();
     if (this.db.prepare('SELECT 1 FROM caller_number WHERE e164 = ?').get(b.e164)) throw new DomainError('that number is already listed', 409);
     const bought = await api.buyNumber(b.e164, loadPhoneSettings(this.db).incoming_url, b.label || 'LanceroCRM');
-    this.callerIdsRead = null; // the caller ID list shows it at once
+    this.callerIdsRead = null;
+    this.ownRead = null; // the caller ID list shows it at once
     return addBoughtNumber(this.db, { e164: bought.e164, sid: bought.sid, label: b.label || null }, b.replaces_number_id ?? null);
   }
 

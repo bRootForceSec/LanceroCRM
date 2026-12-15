@@ -87,7 +87,7 @@ export function LogCall({
 }: {
   /**
    * Calling from the computer: the outcomes open in a popup when a call to this lead ends (or when you press an
-   * outcome key), dials count themselves, and the caller IDs are only the numbers Twilio lets you call from.
+   * outcome key), dials count themselves, and the caller IDs are only the numbers on your Twilio account.
    */
   popup?: boolean;
   /** Told the caller ID picked, so a call from the computer goes out from it. */

@@ -151,10 +151,16 @@ export class TwilioApi {
    */
   async callerIds(): Promise<Set<string>> {
     const [own, verified] = await Promise.all([
-      this.get<{ incoming_phone_numbers?: { phone_number: string }[] }>('/IncomingPhoneNumbers.json?PageSize=1000'),
+      this.ownNumbers(),
       this.get<{ outgoing_caller_ids?: { phone_number: string }[] }>('/OutgoingCallerIds.json?PageSize=1000'),
     ]);
-    return new Set([...(own.incoming_phone_numbers ?? []), ...(verified.outgoing_caller_ids ?? [])].map((n) => n.phone_number));
+    return new Set([...own, ...(verified.outgoing_caller_ids ?? []).map((n) => n.phone_number)]);
+  }
+
+  /** The numbers on your Twilio account (not ones you only verified, like your cell). */
+  async ownNumbers(): Promise<string[]> {
+    const own = await this.get<{ incoming_phone_numbers?: { phone_number: string }[] }>('/IncomingPhoneNumbers.json?PageSize=1000');
+    return (own.incoming_phone_numbers ?? []).map((n) => n.phone_number);
   }
 
   /** Local numbers Twilio has free in an area code, that can take calls, by town. */
