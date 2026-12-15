@@ -106,34 +106,12 @@ test('call from the computer with the practice phone, redial, hang up, save', as
   const diag = await (await page.request.get(`http://127.0.0.1:${PORT}/api/phone/diagnostics`)).json();
   expect(diag.dials).toEqual([]);
 
-  // The auto-dialer is off until you press Begin autodialer: the next lead is on screen and nothing counts down.
+  // Nothing calls on its own: the next lead is on screen and the bar stays idle.
   const second = (await page.locator('.lead-name').innerText()).trim();
   expect(second).not.toBe(first);
   await expect(bar).toContainText(second);
   await page.waitForTimeout(1000);
   await expect(bar).toHaveClass(/idle/);
-  // Begin calls the lead on screen at once.
-  const begin = page.getByRole('button', { name: 'Begin autodialer' });
-  await page.screenshot({ path: 'test-results/begin-autodialer.png' });
-  await begin.click();
-  await expect(bar).toHaveClass(/live/);
-  await expect(bar).toContainText(second);
-  await page.keyboard.press('h');
-  await page.keyboard.press('1');
-  // Saved: the bar counts down to the next lead, and Stop (P) turns it off until you Begin again.
-  await expect(bar).toHaveClass(/next/);
-  const third = (await page.locator('.lead-name').innerText()).trim();
-  await expect(bar).toContainText(third);
-  await expect(bar.getByRole('timer')).toHaveText(/Calling in [1-5]s/);
-  await expect(bar.getByRole('button', { name: /Call now/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Stop autodialer' }).first()).toBeVisible();
-  await page.waitForTimeout(300);
-  await page.screenshot({ path: 'test-results/call-bar-auto-dial.png' });
-  await page.keyboard.press('p');
-  await expect(begin).toBeVisible();
-  await page.waitForTimeout(5500);
-  await expect(bar).toHaveClass(/idle/);
-  expect(await (await page.request.get(`http://127.0.0.1:${PORT}/api/calls`)).json()).toHaveLength(2);
 
   // A callback: the practice phone rings as if the lead on screen called. Answer opens their lead.
   const caller = (await page.locator('.lead-name').innerText()).trim();

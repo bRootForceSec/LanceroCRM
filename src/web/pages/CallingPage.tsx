@@ -18,8 +18,7 @@ import { bestTimeFirst, bestTimeWords, hourWords, outsideCallingHours, STARTER_B
 import { LIST_ORDERS, type ListOrder } from '../../shared/listOrder';
 import { sheetBlocks, type SheetBlockId } from '../../shared/sheetLayout';
 import { NewNumberDialog } from '../components/NewNumber';
-import { phone, usePhone } from '../phone';
-import { PhoneIcon } from '../components/CallBar';
+import { phone } from '../phone';
 
 const SELECTED_KEY = 'mpcrm.selectedLead';
 /** A lead opened outside the list (looked up for an incoming call, or from Today), and where to go back to. */
@@ -78,8 +77,6 @@ export function CallingPage() {
   const [newNumber, setNewNumber] = useState(false);
   const [bought, setBought] = useState(0);
   const [listDialog, setListDialog] = useState<'clear' | 'load' | 'save_as' | null>(null);
-  /** Begin autodialer pressed: shown as Stop at the top. */
-  const autoOn = usePhone().autoOn;
   const [order, setOrderState] = useState<ListOrder>(() => {
     const o = getStored(ORDER_KEY);
     // "Your order" (sort formulas) is gone: a list kept in it shows as set.
@@ -97,8 +94,7 @@ export function CallingPage() {
   /** The caller ID picked under the buttons, which a call from the computer goes out from. */
   const callerIdRef = useRef<string | null>(null);
   /**
-   * After a save or skip with KDE Connect: the next lead's number goes to your phone once that lead is shown. Calling
-   * from the computer: the auto-dialer counts down to calling it.
+   * After a save or skip with KDE Connect: the next lead's number goes to your phone once that lead is shown.
    */
   const autoSend = useRef<string | null>(null);
 
@@ -260,8 +256,7 @@ export function CallingPage() {
     listRef.current?.querySelector(`[data-lead="${selected}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Once the next lead is loaded, its current number (not a ruled-out one) goes to your phone, or the auto-dialer
-  // starts counting down to call it (the call bar shows it, with Call now and Pause).
+  // Once the next lead is loaded, its current number (not a ruled-out one) goes to your phone.
   useEffect(() => {
     if (!detail || autoSend.current !== detail.lead.id || detail.lead.id !== selected) return;
     autoSend.current = null;
@@ -269,8 +264,7 @@ export function CallingPage() {
     // A never-dial lead is never sent on its own: you dial it yourself, after the question.
     // Nor is one outside your calling hours where they are: the warning shows, and Dial asks first.
     if (!number || !detail.callable || detail.never_dial || lateFor(detail)) return;
-    if (settings?.dial_method === 'computer') phone.countdown(detail.lead.id, settings.auto_dial_seconds);
-    else void dial(number);
+    void dial(number);
   }, [detail]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Shows a lead (looked up for an incoming call, or from Today) without touching your list. */
@@ -332,11 +326,10 @@ export function CallingPage() {
   );
 
   /**
-   * With KDE Connect and "send the next number" on, the next lead's number goes to your phone when it's shown; calling
-   * from the computer with the auto-dialer on, it's called after the countdown.
+   * With KDE Connect and "send the next number" on, the next lead's number goes to your phone when it's shown.
    */
   const queueAutoSend = (n: WorkItem | null | undefined) => {
-    const on = settings?.dial_method === 'kdeconnect' ? settings.auto_send_next !== false : settings?.dial_method === 'computer' && settings.auto_dial_seconds > 0;
+    const on = settings?.dial_method === 'kdeconnect' && settings.auto_send_next !== false;
     autoSend.current = n && on ? n.lead_id : null;
   };
 
@@ -520,7 +513,6 @@ export function CallingPage() {
       else if (act('undo')) { e.preventDefault(); void undo(); }
       else if (act('hangup')) { if (phone.live()) { e.preventDefault(); phone.hangup(); } }
       else if (act('mute')) { if (phone.live()) { e.preventDefault(); phone.toggleMute(); } }
-      else if (act('pause_dial')) { if (computer && settings?.auto_dial_seconds) { e.preventDefault(); phone.toggleAuto(); } }
       else if (act('edit')) { if (detail) { e.preventDefault(); setEditing(true); } }
       else if (act('called_back')) { if (ready && detail) { e.preventDefault(); void toggleCalledBack(detail, toast).then((at) => calledBack(detail.lead.id, at)); } }
       else if (act('copy_tag')) { if (detail) { e.preventDefault(); void copyCalendarTag(detail.lead, toast); } }
@@ -621,17 +613,6 @@ export function CallingPage() {
                 Best time first
               </button>
             </span>
-            {settings?.dial_method === 'computer' && settings.auto_dial_seconds > 0 && (
-              autoOn ? (
-                <button className="btn small auto-dial-btn on" onClick={() => phone.stopAuto()} title={`The next lead is called ${settings.auto_dial_seconds}s after each save or skip`}>
-                  <PhoneIcon /> Stop autodialer
-                </button>
-              ) : (
-                <button className="btn small auto-dial-btn" onClick={() => phone.beginAuto()} title="Call this lead now, and the next one after each save or skip">
-                  <PhoneIcon /> Begin autodialer
-                </button>
-              )
-            )}
           </div>
         </header>
         {listDialog === 'clear' && (

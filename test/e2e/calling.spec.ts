@@ -82,16 +82,9 @@ test('import a sheet, log calls by keyboard, and start an Appt set', async ({ pa
   await page.locator('.topbar nav').getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page).toHaveTitle('LanceroCRM');
   await expect(page.getByRole('heading', { name: 'Version and updates' })).toBeVisible();
-  // Settings → App: the Lancero theme goes on at once, stays after a reload, and Standard brings the usual look back.
-  const html = page.locator('html');
-  await expect(html).toHaveAttribute('data-theme', 'standard');
-  await page.getByRole('radio', { name: /Lancero/ }).check();
-  await expect(html).toHaveAttribute('data-theme', 'lancero');
-  await page.reload();
-  await expect(html).toHaveAttribute('data-theme', 'lancero');
+  // Lancero is the only theme.
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'lancero');
   await expect(page.locator('.topbar .brand')).toHaveText('LanceroCRM');
-  await page.getByRole('radio', { name: /Standard/ }).check();
-  await expect(html).toHaveAttribute('data-theme', 'standard');
   await page.locator('.topbar nav').getByRole('button', { name: 'Calling', exact: true }).click();
   await expect(page.locator('.lead-name')).toHaveText(first);
   await expect(page.getByLabel('Queue').locator('.queue-list li')).toHaveCount(4);
@@ -768,8 +761,6 @@ test('never dial: the tick on a lead keeps it off the list, with Add anyway, a r
 
 test('Lancero theme: a picked outcome stays gold with dark text, so it can be read', async ({ page }) => {
   await page.goto(launchUrl);
-  await page.evaluate(() => localStorage.setItem('mpcrm.theme', 'lancero'));
-  await page.reload();
   await page.getByRole('button', { name: 'Calling', exact: true }).click();
   const appt = page.locator('.outcomes button', { hasText: 'Appt set' });
   await appt.click();
@@ -777,7 +768,6 @@ test('Lancero theme: a picked outcome stays gold with dark text, so it can be re
   await expect(appt).toHaveCSS('background-color', 'rgb(200, 163, 90)');
   await expect(appt).toHaveCSS('color', 'rgb(22, 18, 10)');
   await page.keyboard.press('Escape');
-  await page.evaluate(() => localStorage.removeItem('mpcrm.theme'));
 });
 
 test('calling hours: outside them where the lead is, a warning shows and dialing asks first', async ({ page }) => {

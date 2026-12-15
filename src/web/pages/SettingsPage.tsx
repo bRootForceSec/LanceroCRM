@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ThemeCard } from '../components/ThemeCard';
 import { api, fmtDateTime } from '../api';
 import { useApp } from '../App';
 import { useLeadTypes } from '../leadTypes';
@@ -42,7 +41,7 @@ const SECTIONS: Section[] = [
     id: 'settings-backups', title: 'Backups and export', help: 'Back up now, check a backup restores, export your data, and save or load your setup.',
     cards: () => <><div className="side-by-side"><BackupsCard /><ExportCard /></div><SetupCard /></>,
   },
-  { id: 'settings-app', title: 'App', help: 'Theme, version and updates.', cards: () => <><ThemeCard /><UpdatePanel /></> },
+  { id: 'settings-app', title: 'App', help: 'Version and updates.', cards: () => <UpdatePanel /> },
 ];
 
 export function SettingsPage() {
