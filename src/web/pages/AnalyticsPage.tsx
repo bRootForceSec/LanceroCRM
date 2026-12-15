@@ -270,7 +270,7 @@ function ByType({ r, onSaved }: { r: A; onSaved: () => void }) {
                 <th>Lead type</th><th>Leads called</th><th>Dials</th><th title="Dials it took for each appointment set">Dials per appt</th>
                 <th title="Leads you reached, and the share of leads called">Reached</th><th title="Leads you booked, and the share of leads called">Booked</th>
                 <th title="Of the leads you reached, the share you booked">Booked per pickup</th>
-                <th title="Appointments on days in these dates where you connected with the lead">Appt connect</th><th title="Appt connects out of appt connects plus no-shows">Show rate</th>
+                <th title="Appointments on days in these dates where you connected with the lead">Appt picked up</th><th title="Appts picked up out of appts picked up plus no-shows">Show rate</th>
                 <th>Sales</th><th title="Sales out of sat">Close rate</th><th title="Leads of this type not called yet (any date)">Never called</th>
               </tr>
             </thead>
@@ -282,7 +282,7 @@ function ByType({ r, onSaved }: { r: A; onSaved: () => void }) {
         </div>
       )}
       <p className="help">
-        Calls in these dates count under each lead's type now. Reached and booked count leads; the small % is out of leads called. Appt connect, show rate,
+        Calls in these dates count under each lead's type now. Reached and booked count leads; the small % is out of leads called. Appt picked up, show rate,
         sales and close rate are for appointments on days in these dates. Targets start from the flier: A 4 of 5, A1 and AA 1 of 4, B 1 of 5, C 1 of 8, D 1 of 10.
       </p>
     </div>
@@ -381,7 +381,7 @@ function BestTime({ b, onPick }: { b: BestTimeData; onPick: (key: string, metric
 
 /** How appointments on days in the dates went: overall, by how far ahead they were booked, and by lead type. */
 function Appointments({ a }: { a: A }) {
-  const head = <tr><th /><th>Appointments</th><th>Appt connect</th><th>No-shows</th><th>Show rate</th><th>Presentations</th><th title="Presentations out of appt connects">Presented</th><th>Sales</th><th>Close rate</th><th title="Sales out of presentations">Sales per presentation</th><th title="Sales out of every appointment">Sales per appt</th><th>Rescheduled</th><th>Not updated</th></tr>;
+  const head = <tr><th /><th>Appointments</th><th>Appt picked up</th><th>No-shows</th><th>Show rate</th><th>Presentations</th><th title="Presentations out of appts picked up">Presented</th><th>Sales</th><th>Close rate</th><th title="Sales out of presentations">Sales per presentation</th><th title="Sales out of every appointment">Sales per appt</th><th>Rescheduled</th><th>Not updated</th></tr>;
   const line = (x: A) => (
     <tr key={x.key || 'none'}>
       <td>{x.label}</td><td>{x.appointments}</td><td>{x.sat}</td><td>{x.no_show}</td><td><b>{pct(x.show_rate)}</b></td><td>{x.prezis}</td><td>{pct(x.prezi_rate)}</td><td>{x.sold}</td><td>{pct(x.close_rate)}</td><td>{pct(x.prezi_close_rate)}</td><td>{pct(x.sale_rate)}</td><td>{x.rescheduled}</td><td>{x.pending}</td>
@@ -393,7 +393,7 @@ function Appointments({ a }: { a: A }) {
         <h3>Appointments</h3>
         <div className="summary-tiles">
           <div><b>{a.appointments}</b>Appointments</div>
-          <div><b>{a.sat}</b>Appt connect</div>
+          <div><b>{a.sat}</b>Appt picked up</div>
           <div><b>{a.no_show}</b>No-shows</div>
           <div><b>{pct(a.show_rate)}</b>Show rate</div>
           <div><b>{a.sat_no_sale}</b>Picked up, no presentation</div>
@@ -440,7 +440,7 @@ const SERIES = [
   { key: 'dials', label: 'Dials', kind: 'count', color: 1, value: (s: Sum) => s.dials },
   { key: 'pickups', label: 'Pickups', kind: 'count', color: 2, value: (s: Sum) => s.pickups },
   { key: 'appts_set', label: 'Appts set', kind: 'count', color: 3, value: (s: Sum) => s.appts_set },
-  { key: 'sat', label: 'Appt connect', kind: 'count', color: 4, value: (s: Sum) => s.sat },
+  { key: 'sat', label: 'Appt picked up', kind: 'count', color: 4, value: (s: Sum) => s.sat },
   { key: 'sales', label: 'Sales', kind: 'count', color: 5, value: (s: Sum) => s.sales },
   { key: 'pickup_rate', label: 'Pickup rate', kind: 'rate', color: 2, value: (s: Sum) => (s.calls ? s.pickups / s.calls : null) },
   { key: 'appts_per_pickup', label: 'Appts per pickup', kind: 'rate', color: 3, value: (s: Sum) => (s.pickups ? s.appts_set / s.pickups : null) },
@@ -545,7 +545,7 @@ function Trend({ days, from, to }: { days: Day[]; from: string | null; to: strin
           </>
         )}
       <p className="help">
-        Counts and rates are drawn on separate charts so a big number like dials doesn't flatten the rest. Appt connect, show rate, sales and close rate go by the
+        Counts and rates are drawn on separate charts so a big number like dials doesn't flatten the rest. Appt picked up, show rate, sales and close rate go by the
         appointment's day. A rate with nothing to go on (no calls that {unit}) leaves a gap. Your picks are kept on this computer.
       </p>
     </div>

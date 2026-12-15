@@ -37,7 +37,7 @@ beforeEach(async () => {
 describe('your funnel steps', () => {
   it('start as the seven the CRM keeps', () => {
     expect(loadFunnelSteps(db)).toEqual(STARTER_FUNNEL);
-    expect(STARTER_FUNNEL.map((s) => s.name)).toEqual(['Dials', 'Leads called', 'Pickups', 'Appts set', 'Appt connect', 'Presentations', 'Sales']);
+    expect(STARTER_FUNNEL.map((s) => s.name)).toEqual(['Dials', 'Leads called', 'Pickups', 'Appts set', 'Appt picked up', 'Presentations', 'Sales']);
   });
 
   it('a formula step counts over your leads, with the log only in the period', () => {

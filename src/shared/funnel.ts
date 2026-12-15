@@ -18,7 +18,7 @@ export const FUNNEL_STEPS: readonly { key: FunnelStep; label: string }[] = [
   { key: 'leads_called', label: 'Leads called' },
   { key: 'pickups', label: 'Pickups' },
   { key: 'appts_set', label: 'Appts set' },
-  { key: 'sat', label: 'Appt connect' },
+  { key: 'sat', label: 'Appt picked up' },
   { key: 'prezis', label: 'Presentations' },
   { key: 'sales', label: 'Sales' },
 ];
