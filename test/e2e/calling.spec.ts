@@ -187,14 +187,6 @@ test('dial counter, undo, remapped keys, QR dialing and lead edits', async ({ pa
   await page.keyboard.press('j');
   await expect(nextRow.locator('.keycap').first()).toHaveText('J');
   await expect(page.getByRole('heading', { name: 'Scripts' })).toHaveCount(0);
-  // Counties: the search box narrows the list.
-  const counties = page.locator('.card', { has: page.getByRole('heading', { name: 'Counties and their area codes' }) });
-  const firstCounty = (await counties.locator('tbody tr td').first().innerText()).split(',')[0]!;
-  await counties.getByLabel('Find a county').fill('zzzz');
-  await expect(counties.getByText('No county matches "zzzz".')).toBeVisible();
-  await counties.getByLabel('Find a county').fill(firstCounty.slice(0, 4));
-  await expect(counties.locator('tbody tr').first()).toContainText(firstCounty);
-  await counties.getByLabel('Find a county').fill('');
   await page.locator('.settings-grid').getByText('Dials').locator('input').fill('200');
   await page.locator('.settings-grid').getByText('Dials').locator('input').blur();
   await expect(page.locator('.topbar .stats')).toContainText('/ 200');

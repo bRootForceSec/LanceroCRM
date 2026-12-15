@@ -51,7 +51,7 @@ test('Settings in sections with a menu, Backups and Export side by side; no Toda
   }).toPass({ timeout: 15_000 });
   // Pruned: no Unitrust extension, products and comp, Google Calendar, lead page checker or setup file.
   await expect(page.locator('#google-calendar, #products, #setup-file')).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Leads' }).locator('#counties')).toHaveCount(1);
+  await expect(page.locator('#counties')).toHaveCount(0);
   await page.screenshot({ path: 'test-results/settings-sections.png' });
   // Backups and Export share a section, next to each other on a wide window.
   const backups = page.getByRole('region', { name: 'Backups and export' });

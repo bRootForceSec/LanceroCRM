@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { useApp } from '../App';
 import { useLeadTypes } from '../leadTypes';
@@ -19,20 +19,9 @@ interface AiSettings {
   keys: { anthropic_api_key: boolean; openai_api_key: boolean };
 }
 
-interface County {
-  county_key: string;
-  name: string;
-  state: string;
-  leads: number;
-  workable: number;
-  area_codes: string[];
-  /** Area codes for this county from the built-in table (empty when its state isn't in the table yet). */
-  built_in: string[];
-}
-
 const SECTIONS: Section[] = [
   { id: 'settings-calling', title: 'Calling', help: 'How dialing works, daily goals, alerts and your keyboard keys.', cards: () => <><CallingCard /><PhoneSetup /><ShortcutsCard /></> },
-  { id: 'settings-leads', title: 'Leads', help: 'Lead types and prices, and counties.', cards: () => <><LeadTypesCard /><CountiesCard /></> },
+  { id: 'settings-leads', title: 'Leads', help: 'Lead types and prices.', cards: () => <LeadTypesCard /> },
   { id: 'settings-imports', title: 'Imports', help: 'The AI that reads scanned lead pages.', cards: () => <AiCard /> },
   {
     id: 'settings-backups', title: 'Backups and export', help: 'Back up now, check a backup restores, and export your data.',
@@ -195,82 +184,6 @@ function LeadTypesCard() {
       </table>
     </div>
   );
-}
-
-function CountiesCard() {
-  const { toast } = useApp();
-  const [list, setList] = useState<County[] | null>(null);
-  const [edit, setEdit] = useState<Record<string, string>>({});
-  const [find, setFind] = useState('');
-  const load = useCallback(() => api.get<County[]>('/counties').then(setList).catch(() => setList([])), []);
-  useEffect(() => void load(), [load]);
-  const save = async (c: County, text: string) => {
-    const codes = [...new Set(text.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean))];
-    const bad = codes.filter((x) => !/^\d{3}$/.test(x));
-    if (bad.length) return toast(`Area codes are 3 digits: ${bad.join(', ')}`, 'error');
-    try {
-      await api.put('/counties/area-codes', { county_key: c.county_key, area_codes: codes });
-      setEdit((e) => { const n = { ...e }; delete n[c.county_key]; return n; });
-      await load();
-      toast(`Saved area codes for ${c.name}`);
-    } catch (e: any) {
-      toast(e.message, 'error');
-    }
-  };
-  return (
-    <div className="card" id="counties">
-      <h2>Counties and their area codes</h2>
-      <p className="help">
-        Leads are grouped by the county you bought them for, never by the lead's own phone number. Link each county to the area code(s) you call it under;
-        a county can have more than one (Marion County, IN: 317 and 463). New counties are linked to their usual area codes automatically
-        (Indiana, Michigan and Ohio so far); change them here any time. On the Calling page you can then pick counties, area codes, or both.
-      </p>
-      {!list?.length ? (
-        <p className="muted">Counties appear here after you import leads.</p>
-      ) : (
-        <>
-        <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find a county, state or area code" aria-label="Find a county" style={{ width: 280, marginBottom: 8 }} />
-        {/* A fixed-height box: the list grows with every county you buy leads in, the page doesn't. Busiest first. */}
-        <div className="scroll-box" style={{ maxWidth: 860 }}>
-        <table className="grid">
-          <thead><tr><th>County</th><th>Leads</th><th>Area codes</th><th>Usual codes</th><th></th></tr></thead>
-          <tbody>
-            {list.filter((c) => countyMatches(c, find)).sort((x, y) => y.leads - x.leads || x.name.localeCompare(y.name)).map((c) => {
-              const text = edit[c.county_key] ?? c.area_codes.join(', ');
-              const dirty = edit[c.county_key] !== undefined;
-              return (
-                <tr key={c.county_key}>
-                  <td>{c.name}, {c.state}</td>
-                  <td>{c.leads}{c.workable !== c.leads && <span className="muted"> ({c.workable} to call)</span>}</td>
-                  <td><input value={text} placeholder="e.g. 574" onChange={(e) => setEdit({ ...edit, [c.county_key]: e.target.value })} style={{ width: 140 }} aria-label={`Area codes for ${c.name}`} /></td>
-                  <td>
-                    {c.built_in.filter((code) => !c.area_codes.includes(code)).map((code) => (
-                      <button key={code} className="btn small" title={`${code} normally covers ${c.name} County`}
-                        onClick={() => setEdit({ ...edit, [c.county_key]: [...new Set([...text.split(/[\s,;]+/).filter(Boolean), code])].join(', ') })}>
-                        + {code}
-                      </button>
-                    ))}
-                    {!c.built_in.length && <span className="muted">not in the built-in list yet</span>}
-                  </td>
-                  <td>{dirty && <button className="btn small primary" onClick={() => save(c, text)}>Save</button>}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-        </div>
-        {!list.some((c) => countyMatches(c, find)) && <p className="muted">No county matches "{find}".</p>}
-        </>
-      )}
-    </div>
-  );
-}
-
-/** A county matches when its name or state contains what you typed, or one of its area codes starts with it. */
-function countyMatches(c: County, find: string): boolean {
-  const q = find.trim().toLowerCase();
-  if (!q) return true;
-  return `${c.name} ${c.state}`.toLowerCase().includes(q) || [...c.area_codes, ...c.built_in].some((code) => code.startsWith(q));
 }
 
 /** Twilio's setup shows once the Dial button calls from this computer. */
