@@ -127,7 +127,7 @@ To try changes as you make them, run `npm run try`: it copies your data to a scr
 
 1. **Import** a batch: Import → pick the lead type → choose the PDF or spreadsheet → (spreadsheet: check the column matches → Continue) → check any leads that need a look → set types for mixed orders → Import.
 2. **Numbers**: add your Sideline number once, so each call records which caller ID you used.
-3. **Calling**: the current lead's details are in the middle. Press `C` to dial (copy, QR code or KDE Connect, chosen in Settings), call on your phone, press `→` for each extra dial, then press the outcome key. `1` (No answer) and `4` (Bad number) save and move on by themselves; the others save with `Enter`. Each button shows when its condition is true for the lead: at the start, the appointment buttons show for leads in the smart list **Has an appointment** and the others for everyone else (change either in Automation). `M` shows every button. Every button also tags the lead with its name, taking off the last button's tag, so a smart list can read how the last call went. After Picked up, Appt picked up or Presentation, chips ask what held them back (Price, Spouse, Already covered…): click them or press `Shift`+`1`–`7`, or just press `Enter` to skip.
+3. **Calling**: the current lead's details are in the middle. Press `C` to dial (copy the number, or call from the computer, chosen in Settings), call on your phone, press `→` for each extra dial, then press the outcome key. `1` (No answer) and `4` (Bad number) save and move on by themselves; the others save with `Enter`. Each button shows when its condition is true for the lead: at the start, the appointment buttons show for leads in the smart list **Has an appointment** and the others for everyone else (change either in Automation). `M` shows every button. Every button also tags the lead with its name, taking off the last button's tag, so a smart list can read how the last call went. After Picked up, Appt picked up or Presentation, chips ask what held them back (Price, Spouse, Already covered…): click them or press `Shift`+`1`–`7`, or just press `Enter` to skip.
 
 These are the starting keys. Change any of them in **Settings → Keyboard shortcuts**.
 
@@ -161,8 +161,6 @@ These are the starting keys. Change any of them in **Settings → Keyboard short
 | `Enter` | Save the outcome and go to the next lead |
 | `Esc` | Cancel |
 <!-- keys:end -->
-
-**KDE Connect** (optional): `sudo dnf install kdeconnectd`, install KDE Connect on your phone, pair them, then pick your phone in Settings → Calling. The phone opens its dialer with the number filled in. If the phone asks which app to use, pick Sideline.
 
 Callbacks ask for a day; the time is optional. Appointment set offers the appointment's day and time the same way, and you can leave it blank.
 
