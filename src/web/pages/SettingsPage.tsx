@@ -3,7 +3,7 @@ import { api } from '../api';
 import { useApp } from '../App';
 import { useLeadTypes } from '../leadTypes';
 import { CallingCard, ShortcutsCard } from './CallingSettingsCards';
-import { PhoneCard, PhoneDiagnostics } from './PhoneCard';
+import { PhoneCard } from './PhoneCard';
 import { UpdatePanel } from '../components/UpdateBar';
 import { BackupsCard, ExportCard } from './BackupsCard';
 import { SectionedPage, type Section } from '../components/Sections';
@@ -189,5 +189,5 @@ function LeadTypesCard() {
 /** Twilio's setup shows once the Dial button calls from this computer. */
 function PhoneSetup() {
   const { calling } = useApp();
-  return calling?.settings.dial_method === 'computer' ? <><PhoneCard /><PhoneDiagnostics /></> : null;
+  return calling?.settings.dial_method === 'computer' ? <PhoneCard /> : null;
 }

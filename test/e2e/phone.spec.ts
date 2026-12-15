@@ -157,10 +157,10 @@ test('call from the computer with the practice phone, redial, hang up, save', as
   await expect(page.locator('.lookup-results li').first()).toContainText('No name');
   await page.keyboard.press('Escape');
 
-  // Settings shows the calls to check: none.
+  // Settings has no "Calls to check" list any more.
   await page.locator('.topbar nav').getByRole('button', { name: 'Settings', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Calls to check' })).toBeVisible();
-  await expect(page.getByText('Nothing to check.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Calling from this computer (Twilio)' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Calls to check' })).toHaveCount(0);
 
   // New number (Numbers page, Replace): before Twilio is set up, it says so instead of buying anything.
   await page.locator('.topbar nav').getByRole('button', { name: 'Numbers', exact: true }).click();
