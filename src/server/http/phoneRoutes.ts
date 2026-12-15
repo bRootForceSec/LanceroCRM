@@ -26,6 +26,7 @@ export function registerPhoneRoutes(app: FastifyInstance, deps: { db: DB; phone:
   });
 
   app.post('/api/phone/dials', async (req) => phone.startDial(req.body));
+  app.get('/api/phone/caller-ids', async () => phone.callerIds());
   app.post('/api/phone/dials/:id/events', async (req) => phone.dialEvent(idParam.parse(req.params).id, req.body));
 
   // 3-way calls: the room for a dial (calling the lead into it, who's in it, adding someone, hold, dropping, hanging up).

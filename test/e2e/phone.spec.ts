@@ -83,17 +83,22 @@ test('call from the computer with the practice phone, redial, hang up, save', as
   await page.keyboard.press('h');
   await expect(bar).toContainText('Hung up · rang');
   await expect(bar).toHaveClass(/ended/);
+  // The outcomes pop up when the call ends. No dial counter: calls count themselves.
+  const pop = page.getByRole('dialog', { name: 'How did the call go?' });
+  await expect(pop).toBeVisible();
+  await expect(page.locator('.dial-counter')).toHaveCount(0);
   await expect(bar).toHaveClass(/idle/, { timeout: 5000 });
-  // Redial (the bar's Call button): it answers, you talk, hang up.
+  // Redial (the bar's Call button, above the popup), which closes the popup: it answers, you talk, hang up.
   await bar.getByRole('button', { name: `Call ${first}` }).click();
   await expect(bar).toContainText('On a call:', { timeout: 10_000 });
-  await expect(page.locator('.dial-counter')).toContainText('2 dials');
+  await expect(pop).toHaveCount(0);
   await bar.getByRole('button', { name: 'Keypad' }).click();
   await expect(page.getByLabel('Keypad').getByRole('button', { name: '5' })).toBeVisible();
   await page.screenshot({ path: 'test-results/call-bar-on-call.png' });
   await page.keyboard.press('h');
   await expect(bar).toContainText('You hung up · talked');
   await expect(page.getByLabel('Keypad')).toHaveCount(0);
+  await expect(pop).toContainText('2 dials');
   await page.screenshot({ path: 'test-results/call-bar-ended.png' });
 
   // No answer saves at once, with both dials.

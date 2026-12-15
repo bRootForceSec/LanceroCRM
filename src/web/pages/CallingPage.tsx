@@ -695,7 +695,7 @@ export function CallingPage() {
         <header style={{ borderTop: '1px solid var(--border)', borderBottom: 0 }}>
           <span className="help">
             <kbd>{k('list_up')}</kbd><kbd>{k('list_down')}</kbd> move <kbd>{k('skip')}</kbd> skip to the bottom <kbd>{k('dial')}</kbd> {dialLabel.toLowerCase()} <kbd>{k('dial_alt')}</kbd> other number{' '}
-            <kbd>{k('dials_down')}</kbd><kbd>{k('dials_up')}</kbd> dials <kbd>Enter</kbd> save and next <kbd>{k('undo')}</kbd> undo <kbd>{k('note')}</kbd> note{' '}
+            {settings?.dial_method !== 'computer' && <><kbd>{k('dials_down')}</kbd><kbd>{k('dials_up')}</kbd> dials </>}<kbd>Enter</kbd> save and next <kbd>{k('undo')}</kbd> undo <kbd>{k('note')}</kbd> note{' '}
             <kbd>{k('edit')}</kbd> edit <kbd>{k('switch_mode')}</kbd> every button <kbd>{k('lookup')}</kbd> look up a caller <kbd>{k('called_back')}</kbd> called me back <kbd>{k('copy_tag')}</kbd> copy for calendar <kbd>{k('text')}</kbd> text
           </span>
         </header>
@@ -772,6 +772,7 @@ export function CallingPage() {
                           dialCounter={sheet?.dial_counter ?? true}
                           callerId={sheet?.caller_id ?? true}
                           onCallerId={(id) => { callerIdRef.current = id; }}
+                          popup={settings?.dial_method === 'computer'}
                         />
                       );
                     case 'calls':

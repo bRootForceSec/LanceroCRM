@@ -131,6 +131,12 @@ a { color: var(--accent); }
 
 .log-box { border-top: 1px solid var(--border); margin-top: 8px; padding-top: 10px; }
 .log-box.appointment { border-top: 2px solid var(--good); }
+/* Calling from the computer: the outcomes pop up when the call ends. Not a .modal-back, so the outcome keys still work. */
+.outcome-pop-back { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: flex-start; justify-content: center; padding: 80px 16px; z-index: 30; overflow: auto; }
+.outcome-pop { width: min(760px, 100%); margin: 0; padding: 12px 16px 16px; border-top: 1px solid var(--border); }
+.outcome-pop.appointment { border-top: 2px solid var(--good); }
+.outcome-pop > header { gap: 8px; align-items: center; margin-bottom: 10px; }
+.outcome-pop > header .grow { flex: 1; }
 .log-box .mode-label { font-size: 11px; color: var(--good); text-transform: uppercase; letter-spacing: .04em; font-weight: 600; }
 /* Every button, at the top of the lead section on the Calling screen. */
 .mode-switch { display: inline-flex; align-items: center; gap: 0; }
