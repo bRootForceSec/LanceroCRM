@@ -189,7 +189,8 @@ test('dial counter, undo, remapped keys, QR dialing and lead edits', async ({ pa
   await expect(page.getByRole('heading', { name: 'Scripts' })).toHaveCount(0);
   await page.locator('.settings-grid').getByText('Dials').locator('input').fill('200');
   await page.locator('.settings-grid').getByText('Dials').locator('input').blur();
-  await expect(page.locator('.topbar .stats')).toContainText('/ 200');
+  await expect(page.locator('.topbar .stats .stat', { hasText: 'Dials' }).first()).toHaveAttribute('title', /goal of 200/);
+  await expect(page.locator('.topbar .stats .tier-meter.goal')).toBeVisible();
   await page.screenshot({ path: 'test-results/settings.png', fullPage: true });
 
   await page.getByRole('button', { name: 'Calling', exact: true }).click();

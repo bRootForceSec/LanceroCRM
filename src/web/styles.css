@@ -825,3 +825,5 @@ tr.call-in-row td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .tier-meter.g-4 .fill { background: linear-gradient(90deg, #d9f2ff, #e8d9ff, #c9f7ec); box-shadow: 0 0 5px rgba(190, 225, 255, .8); }
 .tier-meter.done .fill::after { content: ''; position: absolute; inset: 0; background: linear-gradient(115deg, transparent 30%, rgba(255, 255, 255, .9) 45%, transparent 60%); animation: streak-shine 2.2s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .tier-meter.done .fill::after { animation: none; } }
+.tier-meter.goal .fill { background: linear-gradient(90deg, #1f7a3a, #3fb950); }
+.tier-meter.goal.done .fill { box-shadow: 0 0 5px rgba(63, 185, 80, .7); }

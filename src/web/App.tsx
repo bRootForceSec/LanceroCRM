@@ -218,10 +218,17 @@ function TodayStats() {
   /** A number you can click to list today's leads behind it, with its daily goal or next tier when it has one. */
   const Stat = ({ label, n, goal = null, tier = null, measure, title }: { label: string; n: number; goal?: number | null; tier?: ReturnType<typeof tierProgress> | null; measure: TodayMeasure; title?: string }) => {
     const tierWords = tier ? (tier.next ? ` ${tier.at! - n} more for ${tier.next}.` : ' Platinum reached.') : '';
+    const goalWords = goal ? (n >= goal ? ` Goal of ${goal} hit.` : ` ${goal - n} more for your goal of ${goal}.`) : '';
     return (
-      <button type="button" className={`stat${goal && n >= goal ? ' goal-met' : ''}`} title={title ?? `Today's ${label.toLowerCase()}: click to see the leads.${tierWords}`}
+      <button type="button" className={`stat${goal && n >= goal ? ' goal-met' : ''}`} title={title ?? `Today's ${label.toLowerCase()}: click to see the leads.${goalWords}${tierWords}`}
         onClick={() => setOpen({ measure, label })}>
-        {label} <b>{n}</b>{goal ? <span className="muted"> / {goal}</span> : null}
+        {label} <b>{n}</b>
+        {goal ? (
+          // The daily goal as a bar too: fills toward it, full and shining once it's hit.
+          <span className={`tier-meter goal${n >= goal ? ' done' : ''}`} aria-hidden="true">
+            <span className="fill" style={{ width: `${Math.min(100, Math.round((n / goal) * 100))}%` }} />
+          </span>
+        ) : null}
         {tier && (
           // A small medal: the bar fills toward the next tier's color; full and shining at platinum.
           <span className={`tier-meter g-${tier.next ? TIER_NAMES.indexOf(tier.next as (typeof TIER_NAMES)[number]) + 1 : 4}${tier.next ? '' : ' done'}`} aria-hidden="true">
