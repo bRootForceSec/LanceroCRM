@@ -190,6 +190,8 @@ function follow(call: TwilioCall, on: (e: LineEvent) => void) {
     if (!hasEarlyMedia && !quiet) quiet = ringback();
     on({ state: 'ringing', sid: sid() });
   });
+  // Their ringing sometimes arrives after all: once sound comes down the line, our tone stops.
+  call.on('volume', (_mine: number, theirs: number) => { if (quiet && theirs > 0.02) hush(); });
   call.on('accept', () => { hush(); on({ state: 'answered', sid: sid() }); });
   call.on('disconnect', () => { hush(); on({ state: 'ended', sid: sid() }); });
   call.on('cancel', () => { hush(); on({ state: 'ended', sid: sid() }); });
