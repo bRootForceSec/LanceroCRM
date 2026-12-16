@@ -42,7 +42,7 @@ test('Settings in sections with a menu, Backups and Export side by side; no Toda
   const nav = (name: string) => page.locator('.topbar nav').getByRole('button', { name, exact: true }).click();
   await nav('Settings');
   const menu = page.getByRole('navigation', { name: 'Settings sections' });
-  await expect(menu.getByRole('button')).toHaveText(['Calling', 'Leads', 'Imports', 'Backups and export', 'App']);
+  await expect(menu.getByRole('button')).toHaveText(['Calling', 'Leads', 'Imports', 'Backups and export', 'Audio', 'App']);
   await expect(page.locator('.topbar nav').getByRole('button')).toHaveText(['Calling', 'Analytics', 'Leads', 'Call history', 'Numbers', 'Settings']);
   // The cards above load on their own and can grow after the jump on a slow computer, so jump again until it's there.
   await expect(async () => {

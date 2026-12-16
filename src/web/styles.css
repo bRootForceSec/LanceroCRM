@@ -852,3 +852,5 @@ tr.call-in-row td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .notes-panel .note.k-due { border-left-color: var(--accent); }
 .notes-panel .empty { padding: 16px; }
 .notes-panel > header .grow { flex: 1; }
+.mic-meter { display: inline-block; position: relative; overflow: hidden; width: 180px; height: 10px; border-radius: 5px; background: #26262b; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06); }
+.mic-meter .fill { position: absolute; inset: 0 auto 0 0; border-radius: 5px; background: linear-gradient(90deg, #1f7a3a, #3fb950 60%, #e3b341 85%, #f85149); transition: width .05s linear; }

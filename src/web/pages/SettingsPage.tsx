@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { AudioCard } from '../components/AudioCard';
 import { api } from '../api';
 import { useApp } from '../App';
 import { useLeadTypes } from '../leadTypes';
@@ -27,6 +28,7 @@ const SECTIONS: Section[] = [
     id: 'settings-backups', title: 'Backups and export', help: 'Back up now, check a backup restores, and export your data.',
     cards: () => <div className="side-by-side"><BackupsCard /><ExportCard /></div>,
   },
+  { id: 'settings-audio', title: 'Audio', help: 'Your microphone and speaker for calls, and a test.', cards: () => <AudioCard /> },
   { id: 'settings-app', title: 'App', help: 'Version and updates.', cards: () => <UpdatePanel /> },
 ];
 
