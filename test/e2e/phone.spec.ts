@@ -153,7 +153,8 @@ test('call from the computer with the practice phone, redial, hang up, save', as
   await expect(page.locator('.lead-name')).toHaveText('(no name)');
   await page.keyboard.press('c');
   await expect(bar).toContainText('(317) 555-0177');
-  await page.keyboard.press('h');
+  // C again hangs up, like H.
+  await page.keyboard.press('c');
   await expect(bar).toContainText('ung up');
   await page.keyboard.press('1');
   await expect(page.locator('.undo-bar')).toContainText('Saved for this lead: No answer');

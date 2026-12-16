@@ -121,6 +121,11 @@ test('import a sheet, log calls by keyboard, and start an Appt set', async ({ pa
   await expect(page.getByLabel('History').getByText('from Sideline')).toBeVisible();
   await page.keyboard.press('ArrowDown');
   await expect(page.locator('.lead-name')).toHaveText(second);
+  // W and S move too (one hand on the keys).
+  await page.keyboard.press('w');
+  await expect(page.locator('.lead-name')).toHaveText(first);
+  await page.keyboard.press('s');
+  await expect(page.locator('.lead-name')).toHaveText(second);
 
   // Callback has no button any more, so 5 does nothing for a lead with no appointment.
   const firstSide = page.getByRole('group', { name: 'Outcome' }).getByRole('button');

@@ -443,7 +443,8 @@ export function CallingPage() {
       else if (act('search')) { e.preventDefault(); lookupRef.current?.focus(); }
       else if (act('lookup')) { e.preventDefault(); lookupRef.current?.focus(); }
       else if (act('note')) { e.preventDefault(); document.getElementById('note-input')?.focus(); }
-      else if (act('dial')) { e.preventDefault(); void dial(phoneNow); }
+      // C again while on a call hangs up: one key to call and to end it.
+      else if (act('dial')) { e.preventDefault(); if (phone.live()) phone.hangup(); else void dial(phoneNow); }
       else if (act('dial_alt')) {
         e.preventDefault();
         if (otherPhone) void dial(otherPhone);
