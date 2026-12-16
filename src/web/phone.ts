@@ -501,7 +501,10 @@ export const phone = {
                   if (e.state === 'failed') notify(`Call to ${name ?? to} didn't go through: ${e.error ?? 'the call failed'}`, 'call', leadId);
                   return;
                 }
-                const why = `${name ?? fmtPhone(to)}'s line was busy, or their phone company refused calls from ${fmtPhone(from) || 'this number'} (new or flagged numbers get blocked). Try another number.`;
+                // Twilio: "busy" is a busy line or a refusal; "failed" is a number the phone company can't connect (not in service).
+                const why = w.lead_status === 'failed'
+                  ? `${fmtPhone(to) || 'This number'} couldn't be reached: the phone company says it's not in service or can't be connected. If you heard "not in service", mark it Bad number.`
+                  : `${name ?? fmtPhone(to)}'s line was busy, or their phone company refused calls from ${fmtPhone(from) || 'this number'} (new or flagged numbers get blocked). Try another number.`;
                 if (snap.call?.dialId === id) setCall({ state: 'failed', error: why });
                 notify(`Didn't go through: ${why}`, 'call', leadId);
               })
