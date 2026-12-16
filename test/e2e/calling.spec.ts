@@ -274,9 +274,9 @@ test('clear worked leads, add more from Leads, and look up an incoming call with
 
   // Pick leads on the Leads page: everyone talked to before (no appointment), ticked and added to the bottom of the list.
   await page.getByRole('button', { name: 'Leads', exact: true }).click();
-  await page.locator('.status-filter summary').click();
-  await page.locator('.status-filter label', { hasText: 'Picked up, no appt' }).getByRole('checkbox').check();
-  await page.locator('.status-filter summary').click();
+  await page.locator('.tri-filter[data-filter="Status"] summary').click();
+  await page.locator('.tri-filter[data-filter="Status"]').getByRole('button', { name: /^Picked up, no appt/ }).click();
+  await page.locator('.tri-filter[data-filter="Status"] summary').click();
   await page.getByLabel('Tick every lead shown').check();
   const add = page.getByRole('button', { name: /^Add \d+ ticked to call list$/ });
   const n = Number((await add.innerText()).match(/\d+/)![0]);
@@ -399,8 +399,10 @@ test('the funnel button on the Calling screen shows the animated funnel', async 
 test('fix the lead type on every lead in a batch, and see it by lead type in Analytics', async ({ page }) => {
   await page.goto(launchUrl);
   await page.getByRole('button', { name: 'Leads', exact: true }).click();
-  await page.getByLabel('Batch').click();
-  await page.getByRole('dialog', { name: 'Pick a batch' }).locator('.pick-item').nth(1).click();
+  const batchFilter = page.locator('.tri-filter[data-filter="Batch"]');
+  await batchFilter.locator('summary').click();
+  await batchFilter.locator('.tri-row').first().click();
+  await batchFilter.locator('summary').click();
   const count = page.locator('.leads-tools .muted').first();
   await expect(count).not.toHaveText(/^0 leads/);
   const total = Number((await count.innerText()).match(/\d+/)![0]);
@@ -410,7 +412,10 @@ test('fix the lead type on every lead in a batch, and see it by lead type in Ana
   await dialog.getByRole('button', { name: `Change ${total} lead${total === 1 ? '' : 's'}` }).click();
   await expect(page.getByText(/leads? changed to/)).toBeVisible();
   await expect(dialog).toHaveCount(0);
-  await page.getByLabel('Lead type', { exact: true }).selectOption('C');
+  const typeFilter = page.locator('.tri-filter[data-filter="Lead type"]');
+  await typeFilter.locator('summary').click();
+  await typeFilter.getByRole('button', { name: /^C\b/ }).first().click();
+  await typeFilter.locator('summary').click();
   await expect(count).toHaveText(new RegExp(`^${total} lead`));
 
   await page.getByRole('button', { name: 'Analytics', exact: true }).click();
@@ -421,30 +426,37 @@ test('fix the lead type on every lead in a batch, and see it by lead type in Ana
   await page.getByRole('tab', { name: 'Overview' }).click();
 });
 
-test('the Leads Status filter takes several statuses and shows leads in any of them', async ({ page }) => {
+test('Leads ✓ / ✕ filters: ✓ statuses add up, ✕ leaves leads out; states and counties too', async ({ page }) => {
   await page.goto(launchUrl);
   await page.getByRole('button', { name: 'Leads', exact: true }).click();
   const count = page.locator('.leads-tools .muted').first();
-  await expect(count).not.toHaveText(/^0 leads/);
-  const all = Number((await count.innerText()).match(/\d+/)![0]);
-  const filter = page.locator('.status-filter');
+  await expect(count).toHaveText(/^[1-9]\d* leads?/);
+  const filter = page.locator('.tri-filter[data-filter="Status"]');
   await filter.locator('summary').click();
-  // Each status shows how many leads are in it.
-  const box = (name: string) => filter.locator('label', { hasText: name });
+  // Each status shows how many leads are in it. One click ✓, two clicks ✕.
+  const box = (name: string) => filter.getByRole('button', { name: new RegExp(`^${name}`) });
   const inIt = async (name: string) => Number((await box(name).locator('.status-count').innerText()).match(/\d+/)![0]);
   const never = await inIt('Never called');
   const noAnswer = await inIt('No answer');
-  await box('Never called').getByRole('checkbox').check();
+  await box('Never called').click();
   await expect(count).toHaveText(new RegExp(`^${never} lead`));
-  await box('No answer').getByRole('checkbox').check();
+  await box('No answer').click();
   await expect(count).toHaveText(new RegExp(`^${never + noAnswer} lead`));
   await expect(filter.locator('summary')).toHaveText(/Never called, No answer/);
+  // A second click on Never called turns it into ✕: never-called leads are left out of everything else.
+  await box('Never called').click();
+  await expect(box('Never called').locator('.tri-box')).toHaveText('✕');
+  await expect(count).toHaveText(new RegExp(`^${noAnswer} lead`));
+  await expect(filter.locator('summary')).toHaveText(/No answer, not Never called/);
   await page.screenshot({ path: 'test-results/status-filter.png' });
-  // A click elsewhere closes it; Clear filters shows every lead again.
   await page.mouse.click(900, 600);
-  await expect(filter.locator('.status-filter-menu')).toBeHidden();
+  // Counties search by state name too.
+  const counties = page.locator('.tri-filter[data-filter="County"]');
+  await counties.locator('summary').click();
+  await counties.getByLabel('Search county').fill('ohio');
+  await expect(counties.locator('.tri-row').first()).toContainText(', OH');
+  await page.mouse.click(900, 600);
   await page.getByRole('button', { name: 'Clear filters' }).click();
-  await expect(count).toHaveText(new RegExp(`^${all} lead`));
   await expect(filter.locator('summary')).toHaveText(/All statuses/);
 });
 
@@ -546,9 +558,9 @@ test('save the call list, save as, load it back, and replace it from Leads', asy
 
   // Replace it from Leads with every lead talked to before (no appointment). It's saved, so nothing to keep.
   await page.getByRole('button', { name: 'Leads', exact: true }).click();
-  await page.locator('.status-filter summary').click();
-  await page.locator('.status-filter label', { hasText: 'Picked up, no appt' }).getByRole('checkbox').check();
-  await page.locator('.status-filter summary').click();
+  await page.locator('.tri-filter[data-filter="Status"] summary').click();
+  await page.locator('.tri-filter[data-filter="Status"]').getByRole('button', { name: /^Picked up, no appt/ }).click();
+  await page.locator('.tri-filter[data-filter="Status"] summary').click();
   await page.getByLabel(/Replace the call list/).check();
   await page.getByRole('button', { name: /^Replace with all \d+ matching$/ }).click();
   await expect(page.getByRole('alertdialog').getByText('saved as Old area')).toBeVisible();

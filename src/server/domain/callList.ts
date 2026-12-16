@@ -61,6 +61,17 @@ export interface LeadFilter {
   where?: string;
   /** Only leads in any of these statuses of yours (their ids). */
   in_status?: string[];
+  /** The ✓ / ✕ lists (LeadQuery): ✓ any of them, ✕ none of them. */
+  not_status?: string[];
+  states?: string[];
+  not_states?: string[];
+  not_counties?: string[];
+  batch_ids?: string[];
+  not_batch_ids?: string[];
+  lead_types?: string[];
+  not_lead_types?: string[];
+  tags?: string[];
+  not_tags?: string[];
 }
 
 /** The Leads filters as the API (or a rule) gives them, with relative choices worked out now. */
@@ -89,7 +100,27 @@ export function toLeadFilter(q: LeadQuery, now = new Date()): LeadFilter {
     on_list: q.on_list === true || q.on_list === '1' || q.on_list === 'true',
     where: q.where?.trim() || undefined,
     in_status: parseList(q.in_status),
+    not_status: parseList(q.not_status),
+    states: parseList(q.states)?.map((s) => s.toUpperCase()),
+    not_states: parseList(q.not_states)?.map((s) => s.toUpperCase()),
+    not_counties: parseList(q.not_counties),
+    batch_ids: parseList(q.batch_ids),
+    not_batch_ids: parseList(q.not_batch_ids),
+    // "none" is the leads with no lead type, kept as '' to match coalesce(l.lead_type, '').
+    lead_types: parseList(q.lead_types)?.map((t) => (t === 'none' ? '' : t)),
+    not_lead_types: parseList(q.not_lead_types)?.map((t) => (t === 'none' ? '' : t)),
+    tags: parseList(q.tags),
+    not_tags: parseList(q.not_tags),
   };
+}
+
+/** A ✓ / ✕ pair as SQL: `col` in any of `inc` (when there are some) and in none of `exc`. */
+function triWhere(col: string, name: string, inc: string[] | undefined, exc: string[] | undefined) {
+  const params: Record<string, unknown> = {};
+  const parts: string[] = [];
+  if (inc?.length) { parts.push(`${col} IN (SELECT value FROM json_each(@${name}_in))`); params[`${name}_in`] = JSON.stringify(inc); }
+  if (exc?.length) { parts.push(`${col} NOT IN (SELECT value FROM json_each(@${name}_out))`); params[`${name}_out`] = JSON.stringify(exc); }
+  return { sql: parts.join(' AND ') || '1', params };
 }
 
 /** Today on this computer, as an SQL date expression. */
@@ -176,6 +207,15 @@ function whereSql(db: DB, src: string): string {
 /** SQL condition over `lead l JOIN lead_state s` for the Leads page filters. */
 export function leadFilterWhere(db: DB, f: LeadFilter): { sql: string; params: Record<string, unknown> } {
   const group = groupWhere('l.county_key', { counties: f.counties, areaCodes: f.areaCodes });
+  const tris = [
+    triWhere("upper(coalesce(l.state, ''))", 'lf_st', f.states, f.not_states),
+    triWhere("coalesce(l.county_key, '')", 'lf_cty', undefined, f.not_counties),
+    triWhere('l.batch_id', 'lf_bat', f.batch_ids, f.not_batch_ids),
+    triWhere("coalesce(l.lead_type, '')", 'lf_lt', f.lead_types, f.not_lead_types),
+  ];
+  // Tags: a lead has any number, so ✓ is "has any of these" and ✕ "has none of these".
+  const tagIn = f.tags?.length ? 'l.id IN (SELECT lead_id FROM lead_tag WHERE tag_id IN (SELECT value FROM json_each(@lf_tag_in)))' : '1';
+  const tagOut = f.not_tags?.length ? 'l.id NOT IN (SELECT lead_id FROM lead_tag WHERE tag_id IN (SELECT value FROM json_each(@lf_tag_out)))' : '1';
   const search = searchWhere(f.search);
   // "Tried" leads split by how the last call went: not reached (no answer) or talked with no appointment.
   // Leads a no-show or yellow in Unitrust put back to be called have their own tab ("appt_missed"), not these two.
@@ -211,12 +251,17 @@ export function leadFilterWhere(db: DB, f: LeadFilter): { sql: string; params: R
     f.not_on_list ? `l.id NOT IN (SELECT i.lead_id FROM call_list_item i WHERE NOT ${WORKED})` : '1',
     f.where ? whereSql(db, f.where) : '1',
     f.in_status?.length ? `(${f.in_status.map((id) => statusWhere(db, id)).join(' OR ')})` : '1',
+    f.not_status?.length ? `NOT coalesce((${f.not_status.map((id) => statusWhere(db, id)).join(' OR ')}), 0)` : '1',
+    ...tris.map((t) => t.sql),
+    tagIn,
+    tagOut,
     group.sql,
     search.sql,
   ];
   return {
     sql: parts.join(' AND '),
-    params: { lf_status: status, ...(appt ? { lf_appt: appt } : {}), lf_batch: f.batch_id ?? null, lf_type: f.lead_type ?? null, ...(f.bulk_id ? { lf_bulk: f.bulk_id } : {}), lf_before: f.tried_before ?? null, lf_after: f.tried_after ?? null, ...(f.tag ? { lf_tag: f.tag } : {}), ...(f.only_leads ? { lf_only: JSON.stringify(f.only_leads) } : {}), ...(f.custom ? { lf_field: f.custom.field_id, ...(f.custom.value ? { lf_fval: f.custom.value } : {}), ...(f.custom.min != null ? { lf_fmin: f.custom.min } : {}), ...(f.custom.max != null ? { lf_fmax: f.custom.max } : {}) } : {}), ...(f.not_within_min ? { lf_gap: new Date(Date.now() - f.not_within_min * 60_000).toISOString() } : {}), ...group.params, ...search.params },
+    params: { lf_status: status, ...(appt ? { lf_appt: appt } : {}), lf_batch: f.batch_id ?? null, lf_type: f.lead_type ?? null, ...(f.bulk_id ? { lf_bulk: f.bulk_id } : {}), lf_before: f.tried_before ?? null, lf_after: f.tried_after ?? null, ...(f.tag ? { lf_tag: f.tag } : {}), ...(f.only_leads ? { lf_only: JSON.stringify(f.only_leads) } : {}), ...(f.custom ? { lf_field: f.custom.field_id, ...(f.custom.value ? { lf_fval: f.custom.value } : {}), ...(f.custom.min != null ? { lf_fmin: f.custom.min } : {}), ...(f.custom.max != null ? { lf_fmax: f.custom.max } : {}) } : {}), ...(f.not_within_min ? { lf_gap: new Date(Date.now() - f.not_within_min * 60_000).toISOString() } : {}), ...group.params, ...search.params,
+      ...Object.assign({}, ...tris.map((t) => t.params)), ...(f.tags?.length ? { lf_tag_in: JSON.stringify(f.tags) } : {}), ...(f.not_tags?.length ? { lf_tag_out: JSON.stringify(f.not_tags) } : {}) },
   };
 }
 

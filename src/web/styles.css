@@ -866,3 +866,12 @@ tr.call-in-row td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .mic-meter .fill { position: absolute; inset: 0 auto 0 0; border-radius: 5px; background: linear-gradient(90deg, #1f7a3a, #3fb950 60%, #e3b341 85%, #f85149); transition: width .05s linear; }
 .call-bar .from-id { padding: 1px 8px; border-radius: 999px; border: 1px solid var(--gold-soft, var(--border)); color: var(--text); font-size: 12px; }
 .call-bar .call-arrow { color: var(--accent); flex: none; }
+/* ✓ / ✕ filters (components/TriFilter.tsx). */
+.tri-filter .status-filter-menu { max-height: 60vh; overflow: auto; }
+.tri-filter.active > summary { border-color: var(--accent); }
+.tri-row { display: flex; align-items: center; gap: 6px; padding: 3px 4px; border: 0; border-radius: 4px; background: transparent; color: var(--text); cursor: pointer; white-space: nowrap; text-align: left; font: inherit; }
+.tri-row:hover { background: var(--panel-2); }
+.tri-row.exc { color: var(--muted); text-decoration: line-through; }
+.tri-box { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex: none; border: 1px solid var(--border); border-radius: 3px; font-size: 12px; font-weight: 700; line-height: 1; }
+.tri-box.inc { background: var(--good); border-color: var(--good); color: #0b1a10; }
+.tri-box.exc { background: var(--bad); border-color: var(--bad); color: #1c0805; }

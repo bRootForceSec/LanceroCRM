@@ -132,6 +132,21 @@ export const LeadQuery = z.object({
   where: z.string().max(2000).optional(),
   /** Your statuses (their ids, comma-separated): only leads in any of them. */
   in_status: z.string().max(2000).optional(),
+  /**
+   * The ✓ / ✕ filters (comma-separated): ✓ keeps leads in any of the ticked ones, ✕ leaves out leads in any of the
+   * crossed ones, whatever else they match. Statuses by id, states by their two letters, counties by key ("IN|LAPORTE"),
+   * batches by id, lead types by code ("none": no lead type), tags by id.
+   */
+  not_status: z.string().max(2000).optional(),
+  states: z.string().max(400).optional(),
+  not_states: z.string().max(400).optional(),
+  not_counties: z.string().max(4000).optional(),
+  batch_ids: z.string().max(8000).optional(),
+  not_batch_ids: z.string().max(8000).optional(),
+  lead_types: z.string().max(400).optional(),
+  not_lead_types: z.string().max(400).optional(),
+  tags: z.string().max(2000).optional(),
+  not_tags: z.string().max(2000).optional(),
 });
 export type LeadQuery = z.infer<typeof LeadQuery>;
 

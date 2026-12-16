@@ -1,19 +1,20 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, fmtDateTime, fmtLeadAge, fmtMoney, fmtPhone, fullName, type AddResult, type CallListResponse } from '../api';
 import { CALL_LIST_CHANGED, ClearListDialog, suggestListName } from '../components/CallListDialogs';
 import { useApp } from '../App';
 import { LeadViewer } from '../components/LeadViewer';
-import { GroupPicker, useGroups } from '../components/GroupPicker';
+import type { CountyOption } from '../components/GroupPicker';
+import { NO_TRI, TriFilter, triParams, type TriOption, type TriValue } from '../components/TriFilter';
+import { stateName } from '../../shared/states';
+import type { ImportGroup } from '../../shared/batches';
 import { getStored, setStored } from '../storage';
 import { useLeadTypes } from '../leadTypes';
 import { AGE_BANDS } from '../../shared/leadAge';
-import { BatchPicker } from '../components/BatchBrowse';
 import type { LeadType } from '../importTypes';
 import { APPT_DAYS, DIAL_GAPS, IMPORTED_WHEN, LAST_CALL, LEAD_ORDERS, LEAD_PAGE_SIZES, gapLabel, isLeadOrder, type LeadOrder } from '../../shared/leadFilter';
 import { UnmarkedAppointments } from '../components/UnmarkedAppointments';
 import { StatusChips } from '../components/StatusChips';
 import { useStatuses } from '../statuses';
-import type { StatusInfo } from '../../shared/statuses';
 
 // Where you pick who to call: filter the leads, put them in the order you want, tick the ones you want (or take every
 // match), and add them to the bottom of the call list on the Calling page in that order, or put them in place of it.
@@ -45,8 +46,24 @@ export function LeadsPage() {
   const [batch, setBatch] = useState(takeShown);
   const [tried, setTried] = useState('');
   const [notOnList, setNotOnList] = useState(false);
-  /** A lead type code, "none" for leads with no type, or '' for any. */
-  const [leadType, setLeadType] = useState('');
+  /** The ✓ / ✕ filters (components/TriFilter.tsx). Lead types by code, "none" for leads with no type. */
+  const [typeT, setTypeT] = useState<TriValue>(NO_TRI);
+  const [statusT, setStatusT] = useState<TriValue>(NO_TRI);
+  const [stateT, setStateT] = useState<TriValue>(NO_TRI);
+  const [countyT, setCountyT] = useState<TriValue>(NO_TRI);
+  const [batchT, setBatchT] = useState<TriValue>(NO_TRI);
+  const [tagT, setTagT] = useState<TriValue>(NO_TRI);
+  // What the filters offer: counties (and so states), batches and tags.
+  const [counties, setCounties] = useState<CountyOption[]>([]);
+  const [batches, setBatches] = useState<TriOption[]>([]);
+  const [tags, setTags] = useState<TriOption[]>([]);
+  useEffect(() => {
+    const fail = (what: string) => (e: Error) => toast(`Couldn't load ${what}: ${e.message}`, 'error');
+    api.get<CountyOption[]>('/counties').then(setCounties, fail('counties'));
+    api.get<{ groups: ImportGroup[] }>('/imports/browse', { limit: '200' })
+      .then((r) => setBatches(r.groups.flatMap((g) => g.batches).map((b) => ({ id: b.id, name: b.name, hint: fmtDateTime(b.imported_at) }))), fail('batches'));
+    api.get<{ id: string; name: string; leads: number }[]>('/tags').then((t) => setTags(t.map((x) => ({ id: x.id, name: x.name, hint: `(${x.leads})` }))), fail('tags'));
+  }, [toast]);
   /** A lead age band, "unknown" for leads with no call-in date, or '' for any. */
   const [age, setAge] = useState('');
   /** Imported today, yesterday or this week (shared/leadFilter.ts), or '' for any time. */
@@ -56,8 +73,6 @@ export function LeadsPage() {
   /** Leave out leads dialed in the last this many minutes; 0 for no limit. */
   const [gap, setGap] = useState(0);
   const { types } = useLeadTypes();
-  /** The smart lists ticked in the Status filter (their ids); a lead in any of them shows. None ticked is every lead. */
-  const [inStatus, setInStatus] = useState<string[]>([]);
   const { statuses } = useStatuses();
   /** The order the leads are shown in, and go onto the call list in. Starts with the ones called longest ago. */
   const [order, setOrderState] = useState<LeadOrder>(() => {
@@ -81,7 +96,6 @@ export function LeadsPage() {
   });
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<string | null>(null);
-  const [groups, setGroups, groupParams] = useGroups();
   const [callList, setCallList] = useState<CallListResponse | null>(null);
   const [replace, setReplace] = useState(false);
   /** Waiting on "keep the old list?" before replacing it with these leads. */
@@ -105,15 +119,18 @@ export function LeadsPage() {
     bulk_id: batch.startsWith('bulk:') ? batch.slice(5) : undefined,
     last_call: tried || undefined,
     not_on_list: notOnList ? '1' : undefined,
-    lead_type: leadType || undefined,
+    ...triParams(typeT, 'lead_types', 'not_lead_types'),
     age: age || undefined,
     imported: imported || undefined,
     appt_days: apptDays || undefined,
     not_within_min: gap ? String(gap) : undefined,
-    in_status: inStatus.join(',') || undefined,
+    ...triParams(statusT, 'in_status', 'not_status'),
+    ...triParams(stateT, 'states', 'not_states'),
+    ...triParams(countyT, 'counties', 'not_counties'),
+    ...triParams(batchT, 'batch_ids', 'not_batch_ids'),
+    ...triParams(tagT, 'tags', 'not_tags'),
     order,
-    ...groupParams,
-  }), [search, batch, tried, notOnList, leadType, age, imported, apptDays, gap, inStatus, order, groupParams.counties, groupParams.area_codes]); // eslint-disable-line react-hooks/exhaustive-deps
+  }), [search, batch, tried, notOnList, typeT, age, imported, apptDays, gap, statusT, stateT, countyT, batchT, tagT, order]);
 
   const load = useCallback(
     () => api.get<{ rows: any[]; total: number; page: number }>('/leads', { ...filters, page: String(page), per_page: String(perPage) })
@@ -149,18 +166,18 @@ export function LeadsPage() {
     return n;
   });
 
-  const filtered = !!search || !!batch || !!tried || notOnList || !!leadType || !!age || !!imported || !!apptDays || !!gap || inStatus.length > 0;
+  const triOn = [typeT, statusT, stateT, countyT, batchT, tagT].some((t) => t.inc.length || t.exc.length);
+  const filtered = !!search || !!batch || !!tried || notOnList || triOn || !!age || !!imported || !!apptDays || !!gap;
   const clearFilters = () => {
     setSearch('');
     setBatch('');
     setTried('');
     setNotOnList(false);
-    setLeadType('');
+    for (const f of [setTypeT, setStatusT, setStateT, setCountyT, setBatchT, setTagT]) f(NO_TRI);
     setAge('');
     setImported('');
     setApptDays('');
     setGap(0);
-    setInStatus([]);
   };
   const typeLabel = (code: string | null) => (code ? types.find((t) => t.code === code)?.label ?? code : '');
 
@@ -197,15 +214,22 @@ export function LeadsPage() {
       <ImportsToFinish onOpen={() => go('import')} />
       <div className="leads-tools">
         <button className="btn primary" onClick={() => go('import')}>Import leads</button>
-        <StatusFilter statuses={statuses.filter((st) => st.tab)} value={inStatus} onChange={setInStatus} />
+        <TriFilter label="Status" all="All statuses" value={statusT} onChange={setStatusT}
+          options={statuses.filter((st) => st.tab).map((st) => ({ id: st.id, name: st.name, color: st.color, hint: st.leads != null ? `(${st.leads})` : undefined }))} />
         <input placeholder="Search name, county, phone, or area code" value={search} onChange={(e) => setSearch(e.target.value)} title="A 3-digit number finds every county under that area code" />
-        <GroupPicker groups={groups} onChange={setGroups} />
-        <BatchPicker value={batch} onChange={setBatch} />
-        <select value={leadType} onChange={(e) => setLeadType(e.target.value)} aria-label="Lead type">
-          <option value="">All lead types</option>
-          {types.map((t) => <option key={t.code} value={t.code}>{t.label}</option>)}
-          <option value="none">No lead type</option>
-        </select>
+        <TriFilter label="State" all="All states" value={stateT} onChange={setStateT}
+          options={[...new Set(counties.map((c) => c.state))].sort().map((st) => ({ id: st, name: stateName(st) ?? st, hint: st }))} />
+        <TriFilter label="County" all="All counties" search value={countyT} onChange={setCountyT}
+          options={counties.map((c) => ({ id: c.county_key, name: `${c.name}, ${c.state}`, also: stateName(c.state) ?? '' }))} />
+        <TriFilter label="Batch" all="All batches" search value={batchT} onChange={setBatchT} options={batches} />
+        {batch && (
+          <span className="badge" title="The import you opened from import history">
+            {batch.startsWith('bulk:') ? 'One bulk import' : 'One import'} <button type="button" className="link" onClick={() => setBatch('')} aria-label="Show every import">✕</button>
+          </span>
+        )}
+        <TriFilter label="Lead type" all="All lead types" value={typeT} onChange={setTypeT}
+          options={[...types.map((t) => ({ id: t.code, name: t.label })), { id: 'none', name: 'No lead type' }]} />
+        {tags.length > 0 && <TriFilter label="Tags" all="All tags" search value={tagT} onChange={setTagT} options={tags} />}
         <select value={order} onChange={(e) => setOrder(e.target.value as LeadOrder)} aria-label="Order" title="The order leads are listed in. Adding them to the call list keeps this order.">
           {LEAD_ORDERS.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
         </select>
@@ -329,7 +353,7 @@ export function LeadsPage() {
               toast(`${r.changed} lead${r.changed === 1 ? '' : 's'} changed to ${to}${r.matched > r.changed ? `; ${r.matched - r.changed} already were` : ''}`);
               setChangingType(false);
               // The type filter may no longer match, so show where the leads went.
-              if (leadType) setLeadType(code ?? 'none');
+              if (typeT.inc.length || typeT.exc.length) setTypeT({ inc: [code ?? 'none'], exc: [] });
               else await load();
             } catch (e: any) {
               toast(e.message, 'error');
@@ -428,42 +452,6 @@ function Pager(props: { page: number; perPage: number; total: number; onPage: (p
         {LEAD_PAGE_SIZES.map((n) => <option key={n} value={n}>{n} a page</option>)}
       </select>
     </span>
-  );
-}
-
-/**
- * The Status filter: a dropdown with a tick box for each smart list (Never called, No answer, No-shows...) and how many
- * leads are in it. Ticking several shows the leads in any of them; none ticked shows every lead.
- */
-function StatusFilter({ statuses, value, onChange }: { statuses: StatusInfo[]; value: string[]; onChange: (ids: string[]) => void }) {
-  const ref = useRef<HTMLDetailsElement>(null);
-  // Close it on a click anywhere else, like a dropdown.
-  useEffect(() => {
-    const close = (e: MouseEvent) => {
-      if (ref.current?.open && !ref.current.contains(e.target as Node)) ref.current.open = false;
-    };
-    document.addEventListener('mousedown', close);
-    return () => document.removeEventListener('mousedown', close);
-  }, []);
-  const ticked = statuses.filter((st) => value.includes(st.id));
-  const toggle = (id: string) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
-  return (
-    <details className="status-filter" ref={ref}>
-      <summary title="Show only leads in these statuses">
-        {!ticked.length ? 'All statuses' : ticked.length <= 2 ? ticked.map((st) => st.name).join(', ') : `${ticked.length} statuses`}
-      </summary>
-      <div className="status-filter-menu">
-        {statuses.map((st) => (
-          <label key={st.id}>
-            <input type="checkbox" checked={value.includes(st.id)} onChange={() => toggle(st.id)} />
-            <span className={`status-dot c-${st.color}`} />
-            {st.name}
-            {st.leads != null && <span className="status-count">({st.leads})</span>}
-          </label>
-        ))}
-        {value.length > 0 && <button className="btn small" onClick={() => onChange([])}>All statuses</button>}
-      </div>
-    </details>
   );
 }
 
