@@ -154,10 +154,13 @@ const xml = (t: string) => t.replace(/[{}]/g, '').replace(/&/g, '&amp;').replace
  * headset until they answer (answerOnBridge), so ring time is ring time. With 3-way calls on, the outgoing one instead
  * puts you in a private conference room named for the dial (quiet while you wait, gone when you leave), and the CRM
  * calls the lead into it. The incoming one rings the CRM; when nobody answers (or the CRM is closed, or you decline)
- * it reads your greeting and records a voicemail. Twilio asks the same Bin again once the recording ends, now with a
- * RecordingUrl, and the first line hangs up. When you answer, the CRM ends the caller's side as you hang up, so they
+ * it reads your greeting and records a voicemail. When the recording ends, Twilio fetches HANGUP_TWIML (the Record's
+ * action), which hangs up; without an action it would ask this Bin again and ring you once more. When you answer, the CRM ends the caller's side as you hang up, so they
  * never reach the greeting (`Phone.endIncoming`).
  */
+/** Twilio's echo twimlet answering <Hangup/>: where the incoming Bin's Record goes when the voicemail is in. */
+const HANGUP_TWIML = 'https://twimlets.com/echo?Twiml=%3CResponse%3E%3CHangup%2F%3E%3C%2FResponse%3E';
+
 export function twimlBins(identity: string, greeting: string = DEFAULT_GREETING): TwimlBins {
   return {
     outgoing_3way:
@@ -165,10 +168,10 @@ export function twimlBins(identity: string, greeting: string = DEFAULT_GREETING)
     outgoing:
       '<?xml version="1.0" encoding="UTF-8"?>\n<Response>\n  <Dial callerId="{{CallerId}}" answerOnBridge="true" timeout="30">\n    <Number>{{To}}</Number>\n  </Dial>\n</Response>',
     incoming:
-      `<?xml version="1.0" encoding="UTF-8"?>\n<Response>\n  {{#RecordingUrl}}<Hangup/>{{/RecordingUrl}}\n` +
+      `<?xml version="1.0" encoding="UTF-8"?>\n<Response>\n` +
       `  <Dial answerOnBridge="true" timeout="${INCOMING_RING_SECONDS}">\n    <Client>${identity}</Client>\n  </Dial>\n` +
       `  <Say voice="Polly.Matthew">${xml(greeting)}</Say>\n` +
-      `  <Record maxLength="${VOICEMAIL_MAX_SECONDS}" timeout="5" playBeep="true" trim="trim-silence"/>\n</Response>`,
+      `  <Record maxLength="${VOICEMAIL_MAX_SECONDS}" timeout="5" playBeep="true" trim="trim-silence" action="${HANGUP_TWIML}" method="GET"/>\n</Response>`,
   };
 }
 
