@@ -108,7 +108,12 @@ export function readCallRecord(parent: TwilioCall, children: TwilioCall[]): Call
 
 /** Twilio's REST API, signed in with your API key. Tests pass a fake `fetch`. */
 export class TwilioApi {
-  constructor(private creds: TwilioCreds, private fetcher: Fetch = fetch as unknown as Fetch) {}
+  constructor(
+    private creds: TwilioCreds,
+    private fetcher: Fetch = fetch as unknown as Fetch,
+    /** Sends a file (multipart form), for the voicemail greeting. */
+    private uploader: (url: string, init: { method: 'POST'; headers: Record<string, string>; body: FormData }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }> = fetch,
+  ) {}
 
   private async send<T>(method: 'GET' | 'POST' | 'DELETE', url: string, form?: Record<string, string>): Promise<T> {
     const auth = Buffer.from(`${this.creds.api_key_sid}:${this.creds.api_key_secret}`).toString('base64');
@@ -341,6 +346,43 @@ export class TwilioApi {
   async parentOf(callSid: string): Promise<string> {
     if (!/^CA[0-9a-f]{32}$/i.test(callSid)) throw new DomainError('not a Twilio call id');
     return (await this.get<TwilioCall>(`/Calls/${callSid}.json`)).parent_call_sid ?? callSid;
+  }
+
+  /**
+   * Puts your recorded voicemail greeting on your Twilio account (Functions and Assets: a "lancero-crm" service with one
+   * public asset) and returns its address, which stays the same when you record a new one. Twilio's steps: the service,
+   * the asset, a new version of it with the file, a build, and deploying the build to the service's environment.
+   */
+  async uploadGreeting(wav: Uint8Array, pollMs = 1000): Promise<string> {
+    const S = 'https://serverless.twilio.com/v1/Services';
+    const services = await this.send<{ services: { sid: string; unique_name: string }[] }>('GET', `${S}?PageSize=50`);
+    const svc = services.services.find((s) => s.unique_name === 'lancero-crm')
+      ?? (await this.send<{ sid: string }>('POST', S, { UniqueName: 'lancero-crm', FriendlyName: 'LanceroCRM', IncludeCredentials: 'false' }));
+    const assets = await this.send<{ assets: { sid: string; friendly_name: string }[] }>('GET', `${S}/${svc.sid}/Assets?PageSize=50`);
+    const asset = assets.assets.find((a) => a.friendly_name === 'voicemail-greeting')
+      ?? (await this.send<{ sid: string }>('POST', `${S}/${svc.sid}/Assets`, { FriendlyName: 'voicemail-greeting' }));
+    const form = new FormData();
+    form.append('Path', '/voicemail-greeting.wav');
+    form.append('Visibility', 'public');
+    form.append('Content', new Blob([new Uint8Array(wav)], { type: 'audio/wav' }), 'voicemail-greeting.wav');
+    const auth = Buffer.from(`${this.creds.api_key_sid}:${this.creds.api_key_secret}`).toString('base64');
+    const up = await this.uploader(`https://serverless-upload.twilio.com/v1/Services/${svc.sid}/Assets/${asset.sid}/Versions`, {
+      method: 'POST', headers: { authorization: `Basic ${auth}` }, body: form,
+    });
+    if (!up.ok) throw new DomainError(`Twilio didn't take the recording (${up.status})`, 502);
+    const version = (await up.json()) as { sid: string };
+    const build = await this.send<{ sid: string }>('POST', `${S}/${svc.sid}/Builds`, { AssetVersions: version.sid });
+    for (let i = 0; ; i++) {
+      const st = await this.send<{ status: string }>('GET', `${S}/${svc.sid}/Builds/${build.sid}/Status`);
+      if (st.status === 'completed') break;
+      if (st.status === 'failed' || i > 60) throw new DomainError(`Twilio couldn't publish the recording (build ${st.status})`, 502);
+      await new Promise((r) => setTimeout(r, pollMs));
+    }
+    const envs = await this.send<{ environments: { sid: string; unique_name: string; domain_name: string }[] }>('GET', `${S}/${svc.sid}/Environments`);
+    const env = envs.environments.find((e) => e.unique_name === 'production')
+      ?? (await this.send<{ sid: string; domain_name: string }>('POST', `${S}/${svc.sid}/Environments`, { UniqueName: 'production' }));
+    await this.send('POST', `${S}/${svc.sid}/Environments/${env.sid}/Deployments`, { BuildSid: build.sid });
+    return `https://${env.domain_name}/voicemail-greeting.wav`;
   }
 
   /** Which of your numbers a call that rang the CRM was made to: the "to" of the caller's side. */

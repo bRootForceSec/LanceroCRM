@@ -64,6 +64,9 @@ test('call from the computer with the practice phone, redial, hang up, save', as
   await expect(page.getByRole('heading', { name: 'Calling from this computer (Twilio)' })).toBeVisible();
   await expect(page.getByText(/Still needed: your Twilio Account SID and API key and the SID of your TwiML App/)).toBeVisible();
   await expect(page.getByText('<Client>crm</Client>')).toBeVisible();
+  // Your own greeting: record one, or pick a file; until then Twilio reads the text, after a short pause.
+  await expect(page.getByRole('button', { name: '● Record a greeting' })).toBeVisible();
+  await expect(page.getByText('<Pause length="1"/>')).toBeVisible();
   await page.screenshot({ path: 'test-results/phone-settings.png', fullPage: true });
 
   await page.locator('.topbar nav').getByRole('button', { name: 'Calling', exact: true }).click();
@@ -119,6 +122,12 @@ test('call from the computer with the practice phone, redial, hang up, save', as
   await page.keyboard.press('n');
   await expect(page.locator('.lead-name')).not.toHaveText(first);
   const second = (await page.locator('.lead-name').innerText()).trim();
+  // Onspot!: the appointment is set for now and the popup goes straight on to how it went.
+  await page.keyboard.press('o');
+  await expect(page.locator('.undo-bar')).toContainText('Onspot!');
+  await expect(pop.getByRole('group', { name: 'Appointment outcome' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(pop).toHaveCount(0);
   await expect(bar).toContainText(second);
   await page.waitForTimeout(1000);
   await expect(bar).toHaveClass(/idle/);
@@ -150,7 +159,8 @@ test('call from the computer with the practice phone, redial, hang up, save', as
   await expect(page.locator('.lead-name')).toHaveText('(no name)');
   await page.keyboard.press('c');
   await expect(bar).toContainText('(317) 555-0177');
-  await page.keyboard.press('h');
+  // C again hangs up, like H.
+  await page.keyboard.press('c');
   await expect(bar).toContainText('ung up');
   await page.keyboard.press('1');
   await expect(page.locator('.undo-bar')).toContainText('Saved for this lead: No answer');

@@ -91,7 +91,7 @@ export function registerSecurity(
     reply.header(
       'content-security-policy',
       "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
-        "connect-src 'self' https://*.twilio.com wss://*.twilio.com https://huggingface.co https://*.huggingface.co https://*.hf.co; media-src 'self' blob: https://sdk.twilio.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        "connect-src 'self' https://*.twilio.com wss://*.twilio.com https://huggingface.co https://*.huggingface.co https://*.hf.co; media-src 'self' blob: https://sdk.twilio.com https://*.twil.io; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     );
     return payload;
   });

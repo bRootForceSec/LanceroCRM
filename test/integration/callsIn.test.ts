@@ -76,7 +76,9 @@ beforeEach(async () => {
 describe('the incoming Bin', () => {
   it('rings the CRM, then reads the greeting and records, and hangs up once the recording is in', () => {
     const bin = twimlBins('crm', 'Hi, it\'s Al & co. <Leave> a {{message}}').incoming;
-    expect(bin.indexOf('{{#RecordingUrl}}<Hangup/>{{/RecordingUrl}}')).toBeLessThan(bin.indexOf('<Dial'));
+    // Plain TwiML (Twilio refuses text between the verbs): the recording's action hangs up instead of asking the Bin again.
+    expect(bin).not.toContain('{{#');
+    expect(bin).toContain('action="https://twimlets.com/echo?Twiml=%3CResponse%3E%3CHangup%2F%3E%3C%2FResponse%3E" method="GET"');
     expect(bin).toContain('<Client>crm</Client>');
     expect(bin).toContain('<Say voice="Polly.Matthew">Hi, it\'s Al &amp; co. &lt;Leave&gt; a message</Say>');
     expect(bin).toMatch(/<Record maxLength="120"[^>]*\/>\n<\/Response>$/);

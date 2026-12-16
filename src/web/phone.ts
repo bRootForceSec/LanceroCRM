@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { notify } from './notifications';
-import { api, newKey } from './api';
+import { api, fmtPhone, newKey } from './api';
 import { getStored, setStored } from './storage';
 import { INCOMING_RING_SECONDS, legDone, type DialStarted, type DialState, type LegStatus, type PhoneProviderName, type PhoneToken, type RoomStatus } from '../shared/phone';
 
@@ -183,22 +183,56 @@ type TwilioCall = import('@twilio/voice-sdk').Call;
 /** A Twilio call's events, in our words. */
 function follow(call: TwilioCall, on: (e: LineEvent) => void) {
   const sid = () => call.parameters?.CallSid ?? null;
-  call.on('ringing', () => on({ state: 'ringing', sid: sid() }));
-  call.on('accept', () => on({ state: 'answered', sid: sid() }));
-  call.on('disconnect', () => on({ state: 'ended', sid: sid() }));
-  call.on('cancel', () => on({ state: 'ended', sid: sid() }));
-  call.on('reject', () => on({ state: 'ended', sid: sid() }));
-  call.on('error', (e: { message?: string; code?: number }) => on({
+  // The lead's phone company sends its ringing sound only sometimes ("early media"); when it doesn't, ring here.
+  let quiet: (() => void) | null = null;
+  const hush = () => { quiet?.(); quiet = null; };
+  call.on('ringing', (hasEarlyMedia: boolean) => {
+    if (!hasEarlyMedia && !quiet) quiet = ringback();
+    on({ state: 'ringing', sid: sid() });
+  });
+  // Their ringing sometimes arrives after all: once sound comes down the line, our tone stops.
+  call.on('volume', (_mine: number, theirs: number) => { if (quiet && theirs > 0.02) hush(); });
+  call.on('accept', () => { hush(); on({ state: 'answered', sid: sid() }); });
+  call.on('disconnect', () => { hush(); on({ state: 'ended', sid: sid() }); });
+  call.on('cancel', () => { hush(); on({ state: 'ended', sid: sid() }); });
+  call.on('reject', () => { hush(); on({ state: 'ended', sid: sid() }); });
+  call.on('error', (e: { message?: string; code?: number }) => { hush(); on({
     state: 'failed',
     sid: sid(),
     // 31005: Twilio hung up before dialing, and only its own error log says why.
     error: `${e.message ?? 'the call failed'}${e.code === 31005 ? '. Settings → Calling → "Check they work" shows why Twilio hung up.' : ''}`,
-  }));
+  }); });
   return { hangup: () => call.disconnect(), mute: (m: boolean) => call.mute(m), digits: (d: string) => call.sendDigits(d) };
 }
 
 /** A request that never reached the CRM's server says so, rather than the browser's "Failed to fetch". */
 const unreachable = (e: Error) => (e instanceof TypeError ? "Can't reach the CRM server. Is its window still open?" : e.message);
+
+/**
+ * A US ringing tone (440 + 480 Hz, 2 s on, 4 s off) on the speaker you picked, until the returned stop is called. In a
+ * 3-way room you'd hear nothing while the lead's phone rings: the room is quiet and the lead isn't in it yet.
+ */
+function ringback(): () => void {
+  if (typeof AudioContext === 'undefined') return () => {};
+  const ctx = new AudioContext();
+  const sink = snap.output;
+  if (sink && 'setSinkId' in ctx) void (ctx as AudioContext & { setSinkId(id: string): Promise<void> }).setSinkId(sink).catch(() => undefined); // the default speaker still rings
+  const gain = ctx.createGain();
+  gain.gain.value = 0;
+  gain.connect(ctx.destination);
+  for (const f of [440, 480]) {
+    const o = ctx.createOscillator();
+    o.frequency.value = f;
+    o.connect(gain);
+    o.start();
+  }
+  const t0 = ctx.currentTime + 0.05;
+  for (let i = 0; i < 40; i++) {
+    gain.gain.setValueAtTime(0.06, t0 + i * 6);
+    gain.gain.setValueAtTime(0, t0 + i * 6 + 2);
+  }
+  return () => void ctx.close();
+}
 
 /**
  * A 3-way call (shared/phone.ts `outgoing_3way`): your call is in the room as soon as Twilio picks it up, so its own
@@ -212,7 +246,9 @@ function inRoom(call: TwilioCall, dialId: string, on: (e: LineEvent) => void, op
   let over = false;
   let rang = false;
   let answered = false;
-  const stop = () => { if (poll) clearInterval(poll); poll = null; };
+  let quiet: (() => void) | null = null;
+  const hush = () => { quiet?.(); quiet = null; };
+  const stop = () => { if (poll) clearInterval(poll); poll = null; hush(); };
   const finish = (e: LineEvent) => {
     if (over) return;
     over = true;
@@ -223,8 +259,12 @@ function inRoom(call: TwilioCall, dialId: string, on: (e: LineEvent) => void, op
     opts.onRoom(r);
     const lead = r.lead;
     if (!lead || over) return;
-    if (!rang && (lead.status === 'ringing' || lead.status === 'in-progress')) { rang = true; on({ state: 'ringing' }); }
-    if (!answered && lead.status === 'in-progress') { answered = true; on({ state: 'answered' }); }
+    if (!rang && (lead.status === 'ringing' || lead.status === 'in-progress')) {
+      rang = true;
+      on({ state: 'ringing' });
+      if (lead.status === 'ringing') quiet = ringback();
+    }
+    if (!answered && lead.status === 'in-progress') { answered = true; hush(); on({ state: 'answered' }); }
     if (legDone(lead.status) && !r.others.some((o) => !legDone(o.status))) {
       finish({ state: 'ended', cause: lead.status });
       call.disconnect();
@@ -449,8 +489,28 @@ export const phone = {
       if (e.state === 'ringing') setCall({ state: 'ringing' });
       else if (e.state === 'answered') setCall({ state: 'answered', answeredAt: Date.now() });
       else if (snap.call.state !== 'ended' && snap.call.state !== 'failed') {
+        const quick = !snap.call.answeredAt && !snap.call.byYou && Date.now() - snap.call.startedAt < 10_000;
         setCall({ state: e.state, endedAt: Date.now(), error: e.error ?? null, cause: e.cause ?? null });
-        if (e.state === 'failed') notify(`Call to ${name ?? to} didn't go through: ${e.error ?? 'the call failed'}`, 'call', leadId);
+        // Ended at once, nobody answered: ask Twilio how the lead's side ended, to say why in words, not "31005".
+        if (quick && e.sid) {
+          const from = started.from_e164;
+          setTimeout(() => {
+            api.get<{ lead_status: string | null; seconds: number | null }>('/phone/why-ended', { call_sid: e.sid! })
+              .then((w) => {
+                if (w.lead_status !== 'busy' && w.lead_status !== 'failed') {
+                  if (e.state === 'failed') notify(`Call to ${name ?? to} didn't go through: ${e.error ?? 'the call failed'}`, 'call', leadId);
+                  return;
+                }
+                // Twilio: "busy" is a busy line or a refusal; "failed" is a number the phone company can't connect (not in service).
+                const why = w.lead_status === 'failed'
+                  ? `${fmtPhone(to) || 'This number'} couldn't be reached: the phone company says it's not in service or can't be connected. If you heard "not in service", mark it Bad number.`
+                  : `${name ?? fmtPhone(to)}'s line was busy, or their phone company refused calls from ${fmtPhone(from) || 'this number'} (new or flagged numbers get blocked). Try another number.`;
+                if (snap.call?.dialId === id) setCall({ state: 'failed', error: why });
+                notify(`Didn't go through: ${why}`, 'call', leadId);
+              })
+              .catch(() => { if (e.state === 'failed') notify(`Call to ${name ?? to} didn't go through: ${e.error ?? 'the call failed'}`, 'call', leadId); }); // the plain reason is still noted
+          }, 1500);
+        } else if (e.state === 'failed') notify(`Call to ${name ?? to} didn't go through: ${e.error ?? 'the call failed'}`, 'call', leadId);
       }
       report(id, e);
     };

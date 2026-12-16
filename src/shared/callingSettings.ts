@@ -10,14 +10,14 @@ import { STARTER_TEXTS, TextTemplates } from './texts.js';
 
 /** Actions that have keyboard shortcuts. Outcome keys are set per outcome. */
 export const SHORTCUT_ACTIONS = {
-  dial: { label: 'Dial / copy the number and start the timer', keys: ['c'] },
+  dial: { label: 'Dial / copy the number; on a call from the computer, hang up', keys: ['c'] },
   dial_alt: { label: 'Dial the lead\'s other number', keys: ['x'] },
   dials_up: { label: 'One more dial', keys: ['ArrowRight', '>', '.'] },
   dials_down: { label: 'One less dial', keys: ['ArrowLeft', '<', ','] },
-  list_down: { label: 'Move down the list', keys: ['ArrowDown'] },
-  list_up: { label: 'Move up the list', keys: ['ArrowUp'] },
+  list_down: { label: 'Move down the list', keys: ['ArrowDown', 's'] },
+  list_up: { label: 'Move up the list', keys: ['ArrowUp', 'w'] },
   next: { label: 'Next lead you haven\'t worked yet', keys: ['n'] },
-  skip: { label: 'Skip this lead', keys: ['s'] },
+  skip: { label: 'Skip this lead', keys: ['q'] },
   undo: { label: 'Undo the last saved call (10 seconds)', keys: ['z'] },
   note: { label: 'Write a note', keys: ['a'] },
   search: { label: 'Search', keys: ['/'] },

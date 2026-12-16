@@ -134,14 +134,14 @@ These are the starting keys. Change any of them in **Settings → Keyboard short
 <!-- keys:start (written by test/unit/readmeKeys.test.ts) -->
 | Key | Action |
 |---|---|
-| `C` | Dial / copy the number and start the timer |
+| `C` | Dial / copy the number; on a call from the computer, hang up |
 | `X` | Dial the lead's other number |
 | `→` `>` `.` | One more dial |
 | `←` `<` `,` | One less dial |
-| `↓` | Move down the list |
-| `↑` | Move up the list |
+| `↓` `S` | Move down the list |
+| `↑` `W` | Move up the list |
 | `N` | Next lead you haven't worked yet |
-| `S` | Skip this lead |
+| `Q` | Skip this lead |
 | `Z` | Undo the last saved call (10 seconds) |
 | `A` | Write a note |
 | `/` | Search |
