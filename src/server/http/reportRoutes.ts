@@ -3,11 +3,14 @@ import * as z from 'zod/v4';
 import type { DB } from '../db/connection.js';
 import { DomainError } from '../core/errors.js';
 import { parseList } from '../domain/groupFilter.js';
-import { analytics, buildReport, drill, DrillSpec, loadTargets, reportCalls, reportJson, reportSheets, saveTargets, type ReportFilter, TODAY_MEASURES, todayLeads, todayStats } from '../domain/reports.js';
+import { analytics, buildReport, drill, DrillSpec, loadTargets, reportCalls, reportJson, reportSheets, saveTargets, type ReportFilter, TODAY_MEASURES, todayLeads, todayStats, goalDays } from '../domain/reports.js';
 import { toCsv, toXlsx } from '../domain/exporter.js';
 import { unmarkedAppointments } from '../domain/unitrustAppointments.js';
 import { loadFunnelSteps, saveFunnelSteps } from '../domain/funnel.js';
 import { isApptDays, type ApptDays } from '../../shared/leadFilter.js';
+
+/** An IANA time zone this computer knows. */
+const validTimeZone = (tz: string) => { try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true; } catch { return false; } };
 
 const filterQuery = z.object({
   from: z.string().max(40),
@@ -89,6 +92,14 @@ export function registerReportRoutes(app: FastifyInstance, deps: { db: DB }) {
     const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
     const q = z.object({ from: z.string().max(40), to: z.string().max(40), day: ymd.optional(), from_day: ymd.optional(), to_day: ymd.optional() }).parse(req.query);
     return todayStats(db, q.from, q.to, q.day, q.from_day && q.to_day ? { from: q.from_day, to: q.to_day } : undefined);
+  });
+
+  // The goal streak: each day's numbers against your goals (Analytics → Streak, and the top bar's streak).
+  app.get('/api/stats/streak', async (req) => {
+    const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+    const q = z.object({ from_day: ymd, to_day: ymd, tz: z.string().max(64).refine(validTimeZone, 'unknown time zone') }).parse(req.query);
+    if (q.to_day < q.from_day || Date.parse(q.to_day) - Date.parse(q.from_day) > 400 * 86_400_000) throw new DomainError('pick up to 400 days');
+    return goalDays(db, q.from_day, q.to_day, q.tz);
   });
 
   // The leads behind one number in the top bar (click it).

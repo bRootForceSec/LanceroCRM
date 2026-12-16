@@ -68,6 +68,8 @@ export interface AvailableNumber {
   /** Where `town` came from: the rate center is the town the number is billed from, so it's close but not exact. */
   town_from: 'locality' | 'rate_center' | null;
   region: string | null;
+  /** About how far from the town you searched near, when you searched near one. */
+  miles?: number | null;
 }
 
 /** The short forms used in rate center names (LERG keeps them to 10 capital letters). */

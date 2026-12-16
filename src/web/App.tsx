@@ -1,6 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { notify } from './notifications';
+import { NotificationsBell } from './components/Notifications';
 import knight from './assets/lancero-knight.png';
 import { api, ApiError, type AddResult, type Meta, type SkippedLead } from './api';
+import { StreakBadge } from './components/Streak';
+import { TIER_NAMES, tierProgress, type Tiers } from '../shared/streak';
 import { CALL_LIST_CHANGED, SkippedDialog } from './components/CallListDialogs';
 import { CallingPage, OPENED_KEY } from './pages/CallingPage';
 import { ImportPage } from './pages/ImportPage';
@@ -80,6 +84,8 @@ export function App() {
 
   const toast = useCallback((msg: string, kind: 'ok' | 'error' = 'ok', action?: ToastAction) => {
     setToast({ msg, kind, action });
+    // Error messages vanish after a few seconds: the bell keeps them.
+    if (kind === 'error') notify(msg, 'error');
     window.setTimeout(() => setToast((t) => (t?.msg === msg ? null : t)), action ? 10000 : kind === 'error' ? 6000 : 2500);
   }, []);
   const reportAdded = useCallback((r: AddResult, what?: string) => {
@@ -148,14 +154,6 @@ export function App() {
         </div>
         <CallBar />
         <UpdateBar />
-        {!!meta?.products_need_rules && page !== 'settings' && (
-          <div className="update-bar" role="note">
-            <span className="warn">
-              {meta.products_need_rules} product{meta.products_need_rules === 1 ? '' : 's'} from Unitrust need{meta.products_need_rules === 1 ? 's' : ''} comp rules, so profit can't count {meta.products_need_rules === 1 ? 'its' : 'their'} policies yet.
-            </span>
-            <button className="btn small" onClick={() => { go('settings'); setTimeout(() => document.getElementById('products')?.scrollIntoView(), 300); }}>Set comp rules</button>
-          </div>
-        )}
         <div className="page" style={page === 'calling' ? { padding: 0, overflow: 'hidden' } : undefined}>
           {page === 'calling' && <CallingPage />}
           {page === 'analytics' && <AnalyticsPage />}
@@ -185,7 +183,9 @@ interface Stats {
   human_contacts: number;
   appointments: number;
   callbacks: number;
-  goals: { dials: number | null; contacts: number | null; appointments: number | null };
+  goals: { dials: number | null };
+  /** Streak tiers: bronze to platinum minimums for pickups, appts set and presentations. */
+  tiers?: Tiers;
   /** How today's Unitrust appointments went (null until the extension has sent any). */
   appts: { appointments: number; sat: number; prezis: number; sold: number; no_show: number; rescheduled: number; pending: number } | null;
   /** Your funnel steps, in your order, and what your formula steps counted today (by step id). */
@@ -194,7 +194,8 @@ interface Stats {
 }
 
 /** The counts on appointments (on their day), shown only on days that have some. */
-const APPT_MEASURES: ReadonlySet<FunnelStep> = new Set(['sat', 'prezis', 'sales']);
+// Presentations always show (with the next tier); sat and sales only on days with appointments.
+const APPT_MEASURES: ReadonlySet<FunnelStep> = new Set(['sat', 'sales']);
 
 type TodayMeasure = 'dials' | 'leads_called' | 'pickups' | 'appts_set' | 'sat' | 'prezis' | 'sales' | 'no_show';
 interface TodayLead { lead_id: string; name: string; lead_type: string | null; phone_e164: string | null; what: string | null; at: string | null; calls: number; dials: number }
@@ -212,14 +213,35 @@ function TodayStats() {
     return () => clearInterval(t);
   }, [statsVersion, calling]);
   if (!s) return null;
-  const g = s.goals ?? { dials: null, contacts: null, appointments: null };
-  /** A number you can click to list today's leads behind it, with its daily goal when it has one. */
-  const Stat = ({ label, n, goal = null, measure, title }: { label: string; n: number; goal?: number | null; measure: TodayMeasure; title?: string }) => (
-    <button type="button" className={`stat${goal && n >= goal ? ' goal-met' : ''}`} title={title ?? `Today's ${label.toLowerCase()}: click to see the leads`}
-      onClick={() => setOpen({ measure, label })}>
-      {label} <b>{n}</b>{goal ? <span className="muted"> / {goal}</span> : null}
-    </button>
-  );
+  const g = s.goals ?? { dials: null };
+  /** Where a number stands on its streak tiers today (null when none are set). */
+  const tierNote = (n: number, key: keyof Tiers) => {
+    const mins = s.tiers?.[key];
+    return mins?.some((x) => x != null) ? tierProgress(n, mins) : null;
+  };
+  /** A number you can click to list today's leads behind it, with its daily goal or next tier when it has one. */
+  const Stat = ({ label, n, goal = null, tier = null, measure, title }: { label: string; n: number; goal?: number | null; tier?: ReturnType<typeof tierProgress> | null; measure: TodayMeasure; title?: string }) => {
+    const tierWords = tier ? (tier.next ? ` ${tier.at! - n} more for ${tier.next}.` : ' Platinum reached.') : '';
+    const goalWords = goal ? (n >= goal ? ` Goal of ${goal} hit.` : ` ${goal - n} more for your goal of ${goal}.`) : '';
+    return (
+      <button type="button" className={`stat${goal && n >= goal ? ' goal-met' : ''}`} title={title ?? `Today's ${label.toLowerCase()}: click to see the leads.${goalWords}${tierWords}`}
+        onClick={() => setOpen({ measure, label })}>
+        {label} <b>{n}</b>
+        {goal ? (
+          // The daily goal as a bar too: fills toward it, full and shining once it's hit.
+          <span className={`tier-meter goal${n >= goal ? ' done' : ''}`} aria-hidden="true">
+            <span className="fill" style={{ width: `${Math.min(100, Math.round((n / goal) * 100))}%` }} />
+          </span>
+        ) : null}
+        {tier && (
+          // A small medal: the bar fills toward the next tier's color; full and shining at platinum.
+          <span className={`tier-meter g-${tier.next ? TIER_NAMES.indexOf(tier.next as (typeof TIER_NAMES)[number]) + 1 : 4}${tier.next ? '' : ' done'}`} aria-hidden="true">
+            <span className="fill" style={{ width: `${Math.round(tier.pct * 100)}%` }} />
+          </span>
+        )}
+      </button>
+    );
+  };
   const a = s.appts;
   /** One step's number today. */
   const show = (st: FunnelStepDef) => {
@@ -227,10 +249,10 @@ function TodayStats() {
     switch (st.count.measure) {
       case 'dials': return <Stat key={st.id} label={st.name} n={s.dials} goal={g.dials} measure="dials" />;
       case 'leads_called': return <Stat key={st.id} label={st.name} n={s.unique_leads} measure="leads_called" title="People called (one lead can get several dials): click to see them" />;
-      case 'pickups': return <Stat key={st.id} label={st.name} n={s.human_contacts} goal={g.contacts} measure="pickups" />;
-      case 'appts_set': return <Stat key={st.id} label={st.name} n={s.appointments} goal={g.appointments} measure="appts_set" />;
+      case 'pickups': return <Stat key={st.id} label={st.name} n={s.human_contacts} tier={tierNote(s.human_contacts, 'pickups')} measure="pickups" />;
+      case 'appts_set': return <Stat key={st.id} label={st.name} n={s.appointments} tier={tierNote(s.appointments, 'appts')} measure="appts_set" />;
       case 'sat': return <Stat key={st.id} label={st.name} n={a?.sat ?? 0} measure="sat" />;
-      case 'prezis': return <Stat key={st.id} label={st.name} n={a?.prezis ?? 0} measure="prezis" />;
+      case 'prezis': return <Stat key={st.id} label={st.name} n={a?.prezis ?? 0} tier={tierNote(a?.prezis ?? 0, 'prezis')} measure="prezis" />;
       case 'sales': return <Stat key={st.id} label={st.name} n={a?.sold ?? 0} measure="sales" />;
     }
   };
@@ -240,6 +262,8 @@ function TodayStats() {
     <div className="stats" title="Today, from your logged calls. Click a number to see its leads. Set daily goals in Settings → Calling.">
       {/* The same steps as the funnel on the Calling screen. */}
       {s.steps.filter((st) => !onAppts(st)).map(show)}
+      <StreakBadge />
+      <NotificationsBell />
       {/* Only on days with appointments, so it takes no room on a short screen otherwise. */}
       {a && a.appointments > 0 && (
         <span

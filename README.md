@@ -127,7 +127,7 @@ To try changes as you make them, run `npm run try`: it copies your data to a scr
 
 1. **Import** a batch: Import → pick the lead type → choose the PDF or spreadsheet → (spreadsheet: check the column matches → Continue) → check any leads that need a look → set types for mixed orders → Import.
 2. **Numbers**: add your Sideline number once, so each call records which caller ID you used.
-3. **Calling**: the current lead's details are in the middle. Press `C` to dial (copy, QR code or KDE Connect, chosen in Settings), call on your phone, press `→` for each extra dial, then press the outcome key. `1` (No answer) and `4` (Bad number) save and move on by themselves; the others save with `Enter`. Each button shows when its condition is true for the lead: at the start, the appointment buttons show for leads in the smart list **Has an appointment** and the others for everyone else (change either in Automation). `M` shows every button. Every button also tags the lead with its name, taking off the last button's tag, so a smart list can read how the last call went. After Picked up, Appt picked up or Presentation, chips ask what held them back (Price, Spouse, Already covered…): click them or press `Shift`+`1`–`7`, or just press `Enter` to skip.
+3. **Calling**: the current lead's details are in the middle. Press `C` to dial (copy the number, or call from the computer, chosen in Settings), call on your phone, press `→` for each extra dial, then press the outcome key. `1` (No answer) and `4` (Bad number) save and move on by themselves; the others save with `Enter`. Each button shows when its condition is true for the lead: at the start, the appointment buttons show for leads in the smart list **Has an appointment** and the others for everyone else (change either in Automation). `M` shows every button. Every button also tags the lead with its name, taking off the last button's tag, so a smart list can read how the last call went. After Picked up, Appt picked up or Presentation, chips ask what held them back (Price, Spouse, Already covered…): click them or press `Shift`+`1`–`7`, or just press `Enter` to skip.
 
 These are the starting keys. Change any of them in **Settings → Keyboard shortcuts**.
 
@@ -153,19 +153,13 @@ These are the starting keys. Change any of them in **Settings → Keyboard short
 | `V` | Tick (or untick) "Left voicemail" for this call |
 | `O` | Onspot!: set the appointment for right now, then log how it went |
 | `M` | Show every button, not only the ones for this lead |
-| `T` | Text this lead: pick a text with 1-9 to show it as a QR code for your phone |
 | `H` | Hang up (calling from the computer) |
 | `U` | Mute or unmute your microphone (calling from the computer) |
-| `P` | Begin or stop the auto-dialer (calling from the computer) |
 | `1`–`4` | First call outcome: `1` No answer, `2` Picked up, `3` Appt set, `4` Bad number (No answer and Bad number save straight away, unless you change it in Settings) |
 | `1`–`5` | Appointment outcome: `1` No show, `2` Appt picked up, `3` Presentation, `4` Sale, `5` Rescheduled (No show saves straight away, unless you change it in Settings) |
-| `Enter` | Save the outcome and go to the next lead |
+| `Enter` | Save the outcome (you stay on the lead; `N` moves on) |
 | `Esc` | Cancel |
 <!-- keys:end -->
-
-**Auto-dialer** (calling from the computer): it's off each time the CRM opens. Press the green **Begin autodialer** button at the top of the Calling screen (or `P`): it calls the lead on screen, and after each outcome you save or skip, the call bar counts down 5 seconds and then calls the next lead. **Call now** (or `C`) calls straight away; **Stop autodialer** (or `P`) turns it off until you press Begin again. A call coming in (even while you're on another call) turns it off too, so you have time to call them back. Change the seconds, or set 0 to turn it off, in Settings → Calling. It never calls on its own a lead marked never dial or one outside your calling hours.
-
-**KDE Connect** (optional): `sudo dnf install kdeconnectd`, install KDE Connect on your phone, pair them, then pick your phone in Settings → Calling. The phone opens its dialer with the number filled in. If the phone asks which app to use, pick Sideline.
 
 Callbacks ask for a day; the time is optional. Appointment set offers the appointment's day and time the same way, and you can leave it blank.
 

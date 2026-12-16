@@ -6,32 +6,20 @@ import { useApp } from '../App';
 import { ApptBadge, LeadSummary, CallHistory, Notes, copyCalendarTag, toggleCalledBack } from '../components/LeadDetails';
 import { EditLead } from '../components/EditLead';
 import { SourcePage } from '../components/SourcePage';
-import { DialQr } from '../components/DialQr';
-import { TextPicker } from '../components/TextPicker';
 import { FunnelButton } from '../components/Funnel';
 import { CALL_LIST_CHANGED, ClearListDialog, LoadListDialog, SaveAsDialog, suggestListName } from '../components/CallListDialogs';
 import { isAction, isTyping, keyLabel, type KeyMap } from '../shortcuts';
 import { getStored, getStoredJson, setStored, setStoredJson } from '../storage';
 import { LogCall, type Attempt, type FormValues, type Saved } from './LogCall';
 import { CallerLookup, EveryButton, Recent, UNDO_MS, UndoBar, otherNumber } from './CallingPanels';
-import { bestTimeFirst, bestTimeWords, hourWords, outsideCallingHours, STARTER_BEST_TIME } from '../../shared/bestTime';
-import { LIST_ORDERS, type ListOrder } from '../../shared/listOrder';
+import { hourWords, outsideCallingHours, STARTER_BEST_TIME } from '../../shared/bestTime';
 import { sheetBlocks, type SheetBlockId } from '../../shared/sheetLayout';
 import { NewNumberDialog } from '../components/NewNumber';
-import { phone, usePhone } from '../phone';
-import { PhoneIcon } from '../components/CallBar';
+import { phone } from '../phone';
 
 const SELECTED_KEY = 'mpcrm.selectedLead';
 /** A lead opened outside the list (looked up for an incoming call, or from Today), and where to go back to. */
 export const OPENED_KEY = 'mpcrm.openedLead';
-/** The order the list is shown and worked in: as set (by hand, or as added), or best time first. */
-const ORDER_KEY = 'mpcrm.list.order';
-
-/** The list in the order it's shown and worked in. */
-function inOrder(l: CallListResponse, o: ListOrder): CallListItem[] {
-  if (o === 'best_time') return bestTimeFirst(l.items, l.best_times, new Date(), l.best_time);
-  return l.items;
-}
 
 const freshAttempt = (): Attempt => ({ dials: 1, timerStart: null, dialedAt: null, to: null, shownAt: Date.now(), dialIds: [] });
 
@@ -71,24 +59,11 @@ export function CallingPage() {
   const [restore, setRestore] = useState<{ leadId: string; values: FormValues; n: number } | null>(null);
   const [saved, setSaved] = useState<Saved | null>(null);
   const [editing, setEditing] = useState(false);
-  const [qr, setQr] = useState<string | null>(null);
   /** Picking a text for the lead on screen (T). */
-  const [texting, setTexting] = useState(false);
   /** New number open; `bought` counts numbers bought here, so the buttons start again on the new caller ID. */
   const [newNumber, setNewNumber] = useState(false);
   const [bought, setBought] = useState(0);
   const [listDialog, setListDialog] = useState<'clear' | 'load' | 'save_as' | null>(null);
-  /** Begin autodialer pressed: shown as Stop at the top. */
-  const autoOn = usePhone().autoOn;
-  const [order, setOrderState] = useState<ListOrder>(() => {
-    const o = getStored(ORDER_KEY);
-    // "Your order" (sort formulas) is gone: a list kept in it shows as set.
-    return o && o !== 'yours' && Object.hasOwn(LIST_ORDERS, o) ? (o as ListOrder) : 'set';
-  });
-  const setOrder = (o: ListOrder) => {
-    setOrderState(o);
-    setStored(ORDER_KEY, o);
-  };
   // "Every button" for this lead: the ones whose condition is false for it show too.
   const [allFor, setAllFor] = useState<string | null>(null);
   const showAll = !!detail && allFor === detail.lead.id;
@@ -96,11 +71,6 @@ export function CallingPage() {
   const listRef = useRef<HTMLUListElement>(null);
   /** The caller ID picked under the buttons, which a call from the computer goes out from. */
   const callerIdRef = useRef<string | null>(null);
-  /**
-   * After a save or skip with KDE Connect: the next lead's number goes to your phone once that lead is shown. Calling
-   * from the computer: the auto-dialer counts down to calling it.
-   */
-  const autoSend = useRef<string | null>(null);
 
   /** Local change shown at once (a lead just worked), until the list comes back from the app. */
   const updateList = useCallback((f: (items: WorkItem[]) => WorkItem[]) => {
@@ -144,13 +114,12 @@ export function CallingPage() {
   };
 
   /** After the whole list changed (cleared or a saved list loaded): start again at the top. */
-  const afterSwap = async (o = order) => {
+  const afterSwap = async () => {
     setListDialog(null);
     setOpened(null);
     const l = await api.get<CallListResponse>('/call-list', { tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
     setListState(l);
-    const ordered = inOrder(l, o);
-    select(ordered.find((i) => !i.done)?.lead_id ?? ordered[0]?.lead_id ?? null);
+    select(l.items.find((i) => !i.done)?.lead_id ?? l.items[0]?.lead_id ?? null);
   };
 
   const clearList = async (saveAs: string | null) => {
@@ -260,19 +229,6 @@ export function CallingPage() {
     listRef.current?.querySelector(`[data-lead="${selected}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Once the next lead is loaded, its current number (not a ruled-out one) goes to your phone, or the auto-dialer
-  // starts counting down to call it (the call bar shows it, with Call now and Pause).
-  useEffect(() => {
-    if (!detail || autoSend.current !== detail.lead.id || detail.lead.id !== selected) return;
-    autoSend.current = null;
-    const number = detail.state?.active_phone_e164 ?? detail.lead.phone_e164;
-    // A never-dial lead is never sent on its own: you dial it yourself, after the question.
-    // Nor is one outside your calling hours where they are: the warning shows, and Dial asks first.
-    if (!number || !detail.callable || detail.never_dial || lateFor(detail)) return;
-    if (settings?.dial_method === 'computer') phone.countdown(detail.lead.id, settings.auto_dial_seconds);
-    else void dial(number);
-  }, [detail]); // eslint-disable-line react-hooks/exhaustive-deps
-
   /** Shows a lead (looked up for an incoming call, or from Today) without touching your list. */
   const openOutside = useCallback((id: string) => {
     setOpenedState((o) => {
@@ -295,7 +251,7 @@ export function CallingPage() {
   }, [openOutside]);
 
   // Best time first and your order are worked in that order too: "next" and the start of the list follow it.
-  const items = useMemo(() => (list ? inOrder(list, order) : []), [list, order]);
+  const items = useMemo(() => list?.items ?? [], [list]);
   const idx = items.findIndex((i) => i.lead_id === selected);
   /** The lead on screen was opened on purpose outside the list (or is a looked-up lead that is also in it). */
   const outside = !!selected && opened?.leadId === selected;
@@ -331,18 +287,8 @@ export function CallingPage() {
     [items, idx],
   );
 
-  /**
-   * With KDE Connect and "send the next number" on, the next lead's number goes to your phone when it's shown; calling
-   * from the computer with the auto-dialer on, it's called after the countdown.
-   */
-  const queueAutoSend = (n: WorkItem | null | undefined) => {
-    const on = settings?.dial_method === 'kdeconnect' ? settings.auto_send_next !== false : settings?.dial_method === 'computer' && settings.auto_dial_seconds > 0;
-    autoSend.current = n && on ? n.lead_id : null;
-  };
-
-  const goNext = useCallback((send = false) => {
+  const goNext = useCallback(() => {
     const n = nextUnworked();
-    if (send) queueAutoSend(n);
     if (n) pick(n.lead_id);
     else toast('You\'ve worked the whole list. Clear the worked leads, or add more from Leads.');
   }, [nextUnworked, toast, settings, opened]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -370,7 +316,6 @@ export function CallingPage() {
       toast(`Couldn't skip: ${e.message}`, 'error');
       return;
     }
-    queueAutoSend(n);
     if (n && n.lead_id !== selected) pick(n.lead_id);
     await loadList();
   }, [selected, idx, nextUnworked, toast, loadList]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -405,7 +350,7 @@ export function CallingPage() {
         }
         return;
       }
-      setAttempt((a) => ({ ...a, to: e164, dialedAt: a.dialedAt ?? Date.now(), timerStart: a.timerStart ?? (settings?.use_timer === false ? null : Date.now()) }));
+      setAttempt((a) => ({ ...a, to: e164, dialedAt: a.dialedAt ?? Date.now() }));
       const copy = async () => {
         try {
           await navigator.clipboard.writeText(e164.replace(/^\+1/, ''));
@@ -414,17 +359,6 @@ export function CallingPage() {
           toast('Could not copy; select the number instead', 'error');
         }
       };
-      if (method === 'qr') return setQr(e164);
-      if (method === 'kdeconnect') {
-        try {
-          await api.post('/dial', { to_e164: e164 });
-          toast(`Sent ${fmtPhone(e164)} to your phone`);
-        } catch (e: any) {
-          toast(`${e.message}. The number was copied instead.`, 'error');
-          await copy();
-        }
-        return;
-      }
       await copy();
     },
     [settings, toast, detail, lateFor, hours],
@@ -476,7 +410,7 @@ export function CallingPage() {
     }
   }, [saved, toast, bumpStats, loadDetail, items, selected, keys]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const modalOpen = editing || !!qr || !!listDialog || texting || newNumber;
+  const modalOpen = editing || !!listDialog || newNumber;
   /** The lead on screen is the one selected. Just after you move on, keys that act on a lead wait for it to load. */
   const ready = !!detail && detail.lead.id === selected;
   const phoneNow = detail ? detail.state?.active_phone_e164 ?? detail.lead.phone_e164 : null;
@@ -500,7 +434,7 @@ export function CallingPage() {
     const onKey = (e: KeyboardEvent) => {
       if (modalOpen || isTyping(e) || e.ctrlKey || e.metaKey || e.altKey) return;
       const act = (a: Parameters<typeof isAction>[1]) => isAction(keys, a, e);
-      const leadKey = ['dial', 'dial_alt', 'dials_up', 'dials_down', 'note', 'edit', 'skip', 'text'].some((a) => act(a as Parameters<typeof isAction>[1]));
+      const leadKey = ['dial', 'dial_alt', 'dials_up', 'dials_down', 'note', 'edit', 'skip'].some((a) => act(a as Parameters<typeof isAction>[1]));
       if (leadKey && !ready) { e.preventDefault(); return; }
       if (act('list_down')) { e.preventDefault(); move(1); }
       else if (act('list_up')) { e.preventDefault(); move(-1); }
@@ -520,11 +454,9 @@ export function CallingPage() {
       else if (act('undo')) { e.preventDefault(); void undo(); }
       else if (act('hangup')) { if (phone.live()) { e.preventDefault(); phone.hangup(); } }
       else if (act('mute')) { if (phone.live()) { e.preventDefault(); phone.toggleMute(); } }
-      else if (act('pause_dial')) { if (computer && settings?.auto_dial_seconds) { e.preventDefault(); phone.toggleAuto(); } }
       else if (act('edit')) { if (detail) { e.preventDefault(); setEditing(true); } }
       else if (act('called_back')) { if (ready && detail) { e.preventDefault(); void toggleCalledBack(detail, toast).then((at) => calledBack(detail.lead.id, at)); } }
       else if (act('copy_tag')) { if (detail) { e.preventDefault(); void copyCalendarTag(detail.lead, toast); } }
-      else if (act('text')) { e.preventDefault(); setTexting(true); }
       else if (act('switch_mode')) { if (ready && detail) { e.preventDefault(); toggleAll(); } }
     };
     window.addEventListener('keydown', onKey);
@@ -541,7 +473,7 @@ export function CallingPage() {
     // Run it now: same lead (its appointment buttons show now it has one), timer started again for the presentation.
     if (s.onTheSpot) {
       setRestore(null);
-      setAttempt((a) => ({ ...freshAttempt(), to: a.to, timerStart: settings?.use_timer === false ? null : Date.now() }));
+      setAttempt((a) => ({ ...freshAttempt(), to: a.to }));
       bumpStats();
       markDone(s.leadId, { label: s.label, dials: s.dials });
       await refreshDetail();
@@ -558,17 +490,14 @@ export function CallingPage() {
       void loadList();
       return;
     }
-    const n = items.slice(Math.max(0, items.findIndex((i) => i.lead_id === s.leadId)) + 1).find((i) => !i.done && i.lead_id !== s.leadId)
-      ?? items.find((i) => !i.done && i.lead_id !== s.leadId);
-    queueAutoSend(n);
-    if (n) select(n.lead_id);
-    else await refreshDetail();
+    // You stay on the lead after saving (N or the list moves you on).
+    await refreshDetail();
     void loadList();
   };
 
   const current = { count: items.length, savedName: list?.saved_list_id ? list.name : null, unsaved: !!list?.unsaved };
   const k = (a: keyof KeyMap['actions']) => keyLabel(keys.actions[a]?.[0] ?? '');
-  const dialLabel = settings?.dial_method === 'computer' ? 'Call' : settings?.dial_method === 'qr' ? 'Show QR' : settings?.dial_method === 'kdeconnect' ? 'Dial on phone' : 'Copy number';
+  const dialLabel = settings?.dial_method === 'computer' ? 'Call' : 'Copy number';
 
   return (
     <div className="calling">
@@ -612,26 +541,6 @@ export function CallingPage() {
                 </button>
               )}
             </span>
-          </div>
-          <div className="row list-head">
-            <span className="row" style={{ gap: 4 }} role="group" aria-label="Order">
-              <button className={`btn small ${order === 'set' ? 'primary' : ''}`} aria-pressed={order === 'set'} onClick={() => setOrder('set')} title="The order you set, or the order leads were added">As set</button>
-              <button className={`btn small ${order === 'best_time' ? 'primary' : ''}`} aria-pressed={order === 'best_time'} onClick={() => setOrder('best_time')}
-                title={bestTimeWords(list?.best_time)}>
-                Best time first
-              </button>
-            </span>
-            {settings?.dial_method === 'computer' && settings.auto_dial_seconds > 0 && (
-              autoOn ? (
-                <button className="btn small auto-dial-btn on" onClick={() => phone.stopAuto()} title={`The next lead is called ${settings.auto_dial_seconds}s after each save or skip`}>
-                  <PhoneIcon /> Stop autodialer
-                </button>
-              ) : (
-                <button className="btn small auto-dial-btn" onClick={() => phone.beginAuto()} title="Call this lead now, and the next one after each save or skip">
-                  <PhoneIcon /> Begin autodialer
-                </button>
-              )
-            )}
           </div>
         </header>
         {listDialog === 'clear' && (
@@ -689,7 +598,7 @@ export function CallingPage() {
                     {!i.done && i.appt_result && i.appt_result !== 'not_set' && <ApptBadge result={i.appt_result} />}
                     {i.called_back_at && <span className="badge called-back" title={`Called you back ${fmtDateTime(i.called_back_at)}`}>✓ called back</span>}
                     {i.done ? (
-                      <span className="badge done">{i.done.label}{i.done.dials > 1 ? ` · ${i.done.dials} dials` : ''}</span>
+                      <span className="badge done" title={`${i.done.label}, ${i.done.dials} dial${i.done.dials === 1 ? '' : 's'}`}>{i.done.label}, {i.done.dials}x</span>
                     ) : i.status === 'callback' ? (
                       <span className="badge callback" title="A callback you set for this lead">{i.callback_due_at ? `callback ${fmtDateTime(i.callback_due_at)}` : 'callback'}</span>
                     ) : i.attempts_total === 0 ? (
@@ -714,8 +623,8 @@ export function CallingPage() {
         <header style={{ borderTop: '1px solid var(--border)', borderBottom: 0 }}>
           <span className="help">
             <kbd>{k('list_up')}</kbd><kbd>{k('list_down')}</kbd> move <kbd>{k('skip')}</kbd> skip to the bottom <kbd>{k('dial')}</kbd> {dialLabel.toLowerCase()} <kbd>{k('dial_alt')}</kbd> other number{' '}
-            <kbd>{k('dials_down')}</kbd><kbd>{k('dials_up')}</kbd> dials <kbd>Enter</kbd> save and next <kbd>{k('undo')}</kbd> undo <kbd>{k('note')}</kbd> note{' '}
-            <kbd>{k('edit')}</kbd> edit <kbd>{k('switch_mode')}</kbd> every button <kbd>{k('lookup')}</kbd> look up a caller <kbd>{k('called_back')}</kbd> called me back <kbd>{k('copy_tag')}</kbd> copy for calendar <kbd>{k('text')}</kbd> text
+            {settings?.dial_method !== 'computer' && <><kbd>{k('dials_down')}</kbd><kbd>{k('dials_up')}</kbd> dials </>}<kbd>Enter</kbd> save <kbd>{k('undo')}</kbd> undo <kbd>{k('note')}</kbd> note{' '}
+            <kbd>{k('edit')}</kbd> edit <kbd>{k('switch_mode')}</kbd> every button <kbd>{k('lookup')}</kbd> look up a caller <kbd>{k('called_back')}</kbd> called me back <kbd>{k('copy_tag')}</kbd> copy for calendar
           </span>
         </header>
       </section>
@@ -723,11 +632,6 @@ export function CallingPage() {
       <section className="panel lead-panel" aria-label="Current lead">
         <header>
           <CallerLookup inputRef={lookupRef} hotkey={k('lookup')} onOpen={openOutside} />
-          {detail && (
-            <button className="btn small" onClick={() => setTexting(true)} title="Pick one of your texts, filled in for this lead, and scan it with your phone">
-              Text <kbd>{k('text')}</kbd>
-            </button>
-          )}
           {detail && <EveryButton on={showAll} onChange={toggleAll} hotkey={k('switch_mode')} />}
         </header>
         <div className="body">
@@ -791,6 +695,7 @@ export function CallingPage() {
                           dialCounter={sheet?.dial_counter ?? true}
                           callerId={sheet?.caller_id ?? true}
                           onCallerId={(id) => { callerIdRef.current = id; }}
+                          popup={settings?.dial_method === 'computer'}
                         />
                       );
                     case 'calls':
@@ -808,11 +713,6 @@ export function CallingPage() {
 
       {detail ? <SourcePage d={detail} /> : <section className="panel lead-page" aria-label="Lead page" />}
       {editing && detail && <EditLead d={detail} onClose={() => setEditing(false)} onSaved={async () => { setEditing(false); await refreshDetail(); }} />}
-      {qr && <DialQr e164={qr} onClose={() => setQr(null)} />}
-      {texting && detail && (
-        <TextPicker leadId={detail.lead.id} who={[detail.lead.first_name, detail.lead.last_name].filter(Boolean).join(' ') || 'this lead'}
-          onClose={() => { setTexting(false); void loadDetail(detail.lead.id); }} />
-      )}
     </div>
   );
 }

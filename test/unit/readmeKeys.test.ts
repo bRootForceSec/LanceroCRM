@@ -30,7 +30,7 @@ function keyTable(): string {
     ...Object.values(SHORTCUT_ACTIONS).map((a) => `| ${keys(a.keys)} | ${a.label} |`),
     outcomeRow('First call', 'first_call'),
     outcomeRow('Appointment', 'appointment'),
-    '| `Enter` | Save the outcome and go to the next lead |',
+    '| `Enter` | Save the outcome (you stay on the lead; `N` moves on) |',
     '| `Esc` | Cancel |',
   ].join('\n');
 }

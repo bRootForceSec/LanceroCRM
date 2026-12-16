@@ -17,6 +17,7 @@ import { callsAskingObjections, objectionCounts } from './objections.js';
 import { textSection } from './texts.js';
 import { appointmentCounts, appointmentsOnDays, hasAppointments, type ApptRow } from './unitrustAppointments.js';
 import { APPT_RESULTS } from '../../shared/appointments.js';
+import type { GoalDay } from '../../shared/streak.js';
 import { commissionByLead, hasPolicies, listPolicies, productsNeedingRules, type PolicyView } from './policies.js';
 import { hasRules, policyStage } from '../../shared/policies.js';
 
@@ -1035,6 +1036,55 @@ export function reportSheets(r: ReturnType<typeof buildReport>, calls: ReturnTyp
   ];
 }
 
+/** The first calls (not appointment calls) the top bar counts, from @from to @to, for leads matching `leadSql`. */
+function firstCalls(leadSql: string) {
+  return `SELECT c.id, c.lead_id, c.requested_at, c.dial_count, oc.counts_as_human_contact h, o.outcome_code
+         FROM call c LEFT JOIN call_outcome o ON o.call_id = c.id
+           AND ${CURRENT_OUTCOME}
+         LEFT JOIN outcome_code oc ON oc.code = o.outcome_code
+         WHERE c.requested_at >= @from AND c.requested_at < @to AND c.initiation_result = 'accepted' AND c.voided_at IS NULL
+           -- First calls only: appointment calls are counted below as sat, prezis and sales.
+           AND coalesce(oc.kind, 'first_call') = 'first_call'
+           -- Calls from a spreadsheet's history have a date but no real time, so they aren't today's work (same as Reports).
+           AND c.time_known <> 0
+           AND c.lead_id IN (SELECT l.id FROM lead l WHERE ${leadSql})`;
+}
+
+/**
+ * The goal streak: each day from `fromDay` to `toDay` (days where you are, `tz`) with the top bar's dials, pickups,
+ * appointments set and presentations, plus your goals and days off. Same counting as `todayStats`, day by day.
+ */
+export function goalDays(db: DB, fromDay: string, toDay: string, tz: string) {
+  const dayOf = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' });
+  const days = new Map<string, GoalDay>();
+  for (let t = Date.parse(`${fromDay}T12:00:00Z`); ; t += 86_400_000) {
+    const day = new Date(t).toISOString().slice(0, 10);
+    if (day > toDay) break;
+    days.set(day, { day, dials: 0, pickups: 0, appts: 0, prezis: 0 });
+  }
+  // A day either side, so every local day is covered whatever the time zone.
+  const from = new Date(Date.parse(`${fromDay}T00:00:00Z`) - 86_400_000).toISOString();
+  const to = new Date(Date.parse(`${toDay}T00:00:00Z`) + 2 * 86_400_000).toISOString();
+  const rows = db.prepare(firstCalls('1')).all({ from, to }) as { id: string; requested_at: string; dial_count: number | null; h: number | null; outcome_code: string | null }[];
+  const seen = new Set<string>();
+  for (const r of rows) {
+    if (seen.has(r.id)) continue;
+    seen.add(r.id);
+    const d = days.get(dayOf.format(new Date(r.requested_at)));
+    if (!d) continue;
+    d.dials += r.dial_count ?? 0;
+    if (r.h === 1) d.pickups++;
+    if (outcomeDef(r.outcome_code)?.apptSet) d.appts++;
+  }
+  for (const a of appointmentsOnDays(db, fromDay, toDay)) {
+    const d = days.get(a.day);
+    if (d && a.outcome !== 'pending' && APPT_RESULTS[a.outcome].funnel.includes('prezis')) d.prezis++;
+  }
+  const s = loadCallingSettings(db);
+  const first = db.prepare('SELECT min(requested_at) at FROM call WHERE voided_at IS NULL AND time_known <> 0').get() as { at: string | null };
+  return { goals: s.goals, tiers: s.tiers, days_off: s.days_off, since: first.at ? dayOf.format(new Date(first.at)) : null, days: [...days.values()] };
+}
+
 /**
  * The top bar's numbers for today (or any range), with the daily goals. With `day` (YYYY-MM-DD), also how that day's
  * Unitrust appointments went, once the extension has sent any.
@@ -1049,17 +1099,7 @@ export function todayStats(db: DB, from: string, to: string, day?: string, days?
   const g = groupWhere('l.county_key', group);
   const row = db
     .prepare(
-      `WITH cur AS (
-         SELECT c.id, c.lead_id, oc.counts_as_human_contact h, o.outcome_code
-         FROM call c LEFT JOIN call_outcome o ON o.call_id = c.id
-           AND ${CURRENT_OUTCOME}
-         LEFT JOIN outcome_code oc ON oc.code = o.outcome_code
-         WHERE c.requested_at >= @from AND c.requested_at < @to AND c.initiation_result = 'accepted' AND c.voided_at IS NULL
-           -- First calls only: appointment calls are counted below as sat, prezis and sales.
-           AND coalesce(oc.kind, 'first_call') = 'first_call'
-           -- Calls from a spreadsheet's history have a date but no real time, so they aren't today's work (same as Reports).
-           AND c.time_known <> 0
-           AND c.lead_id IN (SELECT l.id FROM lead l WHERE ${g.sql}))
+      `WITH cur AS (${firstCalls(g.sql)})
        SELECT COUNT(DISTINCT id) attempts, COUNT(DISTINCT lead_id) unique_leads,
               (SELECT coalesce(SUM(dial_count), 0) FROM call WHERE id IN (SELECT id FROM cur)) dials,
               COUNT(DISTINCT CASE WHEN h = 1 THEN id END) human_contacts,
@@ -1076,7 +1116,8 @@ export function todayStats(db: DB, from: string, to: string, day?: string, days?
     ? { on_the_day: inRange.appointments - inRange.rescheduled, sat: inRange.sat, prezis: inRange.prezis, sales: inRange.sold }
     : null;
   const steps = loadFunnelSteps(db);
-  return { ...row, goals: loadCallingSettings(db).goals, appts, funnel, steps, formula_counts: funnelFormulaCounts(db, from, to, steps, g) };
+  const cs = loadCallingSettings(db);
+  return { ...row, goals: cs.goals, tiers: cs.tiers, appts, funnel, steps, formula_counts: funnelFormulaCounts(db, from, to, steps, g) };
 }
 
 /** What a number in the top bar counts, for the list of leads behind it. */

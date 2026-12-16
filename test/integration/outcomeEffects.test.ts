@@ -5,7 +5,7 @@ import { suggestMapping } from '../../src/server/domain/mapping.js';
 import { commitImport } from '../../src/server/domain/importer.js';
 import { logManualCall } from '../../src/server/domain/calls.js';
 import { addToCallList, leadFilterWhere } from '../../src/server/domain/callList.js';
-import { buildReport, todayStats } from '../../src/server/domain/reports.js';
+import { buildReport, goalDays, todayStats } from '../../src/server/domain/reports.js';
 import { rebuildLeadState, verifyLeadState } from '../../src/server/domain/leadState.js';
 import { addNumber, numberStats } from '../../src/server/domain/numbers.js';
 import type { DB } from '../../src/server/db/connection.js';
@@ -112,6 +112,18 @@ describe('what one call with each outcome does', () => {
     ['sat_no_sale', { status: 'appointment_set', tabs: ['appointment_set'], callable: false, top_bar: first(1, 1), report: report(1, 1) }],
     ['sold', { status: 'appointment_set', tabs: ['appointment_set'], callable: false, top_bar: first(1, 1), report: report(1, 1) }],
   ];
+
+  it('the goal streak counts each day like the top bar: dials, pickups, appointments set and presentations', () => {
+    effects('appointment');
+    effects('appt_prezi');
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const r = goalDays(db, today, today, tz);
+    expect(r.days).toEqual([{ day: today, dials: 2, pickups: 1, appts: 1, prezis: 1 }]);
+    const t = todayStats(db, range.from, range.to, undefined, { from: today, to: today });
+    expect([t.dials, t.human_contacts, t.appointments, t.funnel?.prezis]).toEqual([2, 1, 1, 1]);
+    expect(r.days_off.weekdays).toEqual([0, 6]);
+    expect(r.since).toBe(today);
+  });
 
   it('covers every outcome there is', () => {
     const codes = (db.prepare('SELECT code FROM outcome_code').all() as { code: string }[]).map((r) => r.code).sort();

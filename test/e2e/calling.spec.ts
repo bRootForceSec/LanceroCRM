@@ -82,22 +82,15 @@ test('import a sheet, log calls by keyboard, and start an Appt set', async ({ pa
   await page.locator('.topbar nav').getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page).toHaveTitle('LanceroCRM');
   await expect(page.getByRole('heading', { name: 'Version and updates' })).toBeVisible();
-  // Settings → App: the Lancero theme goes on at once, stays after a reload, and Standard brings the usual look back.
-  const html = page.locator('html');
-  await expect(html).toHaveAttribute('data-theme', 'standard');
-  await page.getByRole('radio', { name: /Lancero/ }).check();
-  await expect(html).toHaveAttribute('data-theme', 'lancero');
-  await page.reload();
-  await expect(html).toHaveAttribute('data-theme', 'lancero');
+  // Lancero is the only theme.
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'lancero');
   await expect(page.locator('.topbar .brand')).toHaveText('LanceroCRM');
-  await page.getByRole('radio', { name: /Standard/ }).check();
-  await expect(html).toHaveAttribute('data-theme', 'standard');
   await page.locator('.topbar nav').getByRole('button', { name: 'Calling', exact: true }).click();
   await expect(page.locator('.lead-name')).toHaveText(first);
   await expect(page.getByLabel('Queue').locator('.queue-list li')).toHaveCount(4);
   await page.screenshot({ path: 'test-results/calling.png', fullPage: true });
 
-  // Picked up: press 2, then Shift+1 for the Price objection (optional), then Enter. Enter saves and moves straight on to the next lead.
+  // Picked up: press 2, then Shift+1 for the Price objection (optional), then Enter. Enter saves and you stay on the lead; N moves on.
   await page.keyboard.press('2');
   const objections = page.getByRole('group', { name: 'Objections' });
   await expect(objections.getByRole('button')).toHaveText([/Price/, /Spouse/, /Already covered/, /Think about it/, /Health/, /Trust/, /Other/]);
@@ -106,6 +99,13 @@ test('import a sheet, log calls by keyboard, and start an Appt set', async ({ pa
   await page.keyboard.press('Enter');
   await expect(page.locator('.undo-bar')).toContainText(`Saved for ${first}`);
   await expect(page.locator('.undo-bar')).toContainText('Picked up');
+  await expect(page.locator('.lead-name')).toHaveText(first);
+  // Still on it, but crossed out in the list with the outcome and how many dials.
+  const worked = page.getByLabel('Queue').locator('.queue-list li.done.selected');
+  await expect(worked.locator('.badge.done')).toHaveText('Picked up, 1x');
+  await expect(worked.locator('.name')).toHaveCSS('text-decoration-line', 'line-through');
+  await page.getByLabel('Queue').screenshot({ path: 'test-results/queue-worked.png' });
+  await page.keyboard.press('n');
   await expect(page.locator('.lead-name')).not.toHaveText(first);
   const second = await page.locator('.lead-name').innerText();
   await expect(page.locator('.topbar .stats')).toContainText('Leads called 1');
@@ -135,6 +135,8 @@ test('import a sheet, log calls by keyboard, and start an Appt set', async ({ pa
   await page.locator('#callback-day').blur();
   await page.keyboard.press('1');
   await expect(page.locator('.undo-bar')).toContainText('No answer');
+  await expect(page.locator('.lead-name')).toHaveText(second);
+  await page.keyboard.press('n');
   await expect(page.locator('.lead-name')).not.toHaveText(second);
   await expect(page.getByLabel('Queue')).toContainText('2 to call · 2 done');
   const current = await page.locator('.lead-name').innerText();
@@ -165,6 +167,8 @@ test('dial counter, undo, remapped keys, QR dialing and lead edits', async ({ pa
   // No answer saves on its own key, without Enter.
   await page.keyboard.press('1');
   await expect(page.locator('.undo-bar')).toContainText('No answer · 2 dials');
+  await expect(page.locator('.lead-name')).toHaveText(lead);
+  await page.keyboard.press('n');
   await expect(page.locator('.lead-name')).not.toHaveText(lead);
   await expect(page.locator('.topbar .stats')).toContainText('Dials 4');
 
@@ -183,39 +187,31 @@ test('dial counter, undo, remapped keys, QR dialing and lead edits', async ({ pa
   await page.getByLabel(/^At \(optional/).fill('2');
   await page.keyboard.press('Enter');
   await expect(page.locator('.undo-bar')).toContainText('Appt set · 2 dials');
+  await expect(page.locator('.lead-name')).toHaveText(lead);
+  await page.keyboard.press('n');
   await expect(page.locator('.lead-name')).not.toHaveText(lead);
   const next = await page.locator('.lead-name').innerText();
 
-  // Settings: "next" moves to J, dialing shows a QR code, and a daily goal. No scripts or recording any more.
+  // Settings: "next" moves to J, and a daily goal. No scripts or recording any more.
   await page.getByRole('button', { name: 'Settings' }).click();
   const nextRow = page.locator('table.shortcuts tr', { hasText: 'Next lead' });
   await nextRow.locator('.keycap').first().click();
   await expect(nextRow).toContainText('press a key');
   await page.keyboard.press('j');
   await expect(nextRow.locator('.keycap').first()).toHaveText('J');
-  await page.getByText('Show a QR code').click();
   await expect(page.getByRole('heading', { name: 'Scripts' })).toHaveCount(0);
-  // Counties: the search box narrows the list.
-  const counties = page.locator('.card', { has: page.getByRole('heading', { name: 'Counties and their area codes' }) });
-  const firstCounty = (await counties.locator('tbody tr td').first().innerText()).split(',')[0]!;
-  await counties.getByLabel('Find a county').fill('zzzz');
-  await expect(counties.getByText('No county matches "zzzz".')).toBeVisible();
-  await counties.getByLabel('Find a county').fill(firstCounty.slice(0, 4));
-  await expect(counties.locator('tbody tr').first()).toContainText(firstCounty);
-  await counties.getByLabel('Find a county').fill('');
   await page.locator('.settings-grid').getByText('Dials').locator('input').fill('200');
   await page.locator('.settings-grid').getByText('Dials').locator('input').blur();
-  await expect(page.locator('.topbar .stats')).toContainText('/ 200');
+  await expect(page.locator('.topbar .stats .stat', { hasText: 'Dials' }).first()).toHaveAttribute('title', /goal of 200/);
+  await expect(page.locator('.topbar .stats .tier-meter.goal')).toBeVisible();
   await page.screenshot({ path: 'test-results/settings.png', fullPage: true });
 
   await page.getByRole('button', { name: 'Calling', exact: true }).click();
   await expect(page.locator('.lead-name')).toHaveText(next);
+  // Dialing copies the number; there's no call timer any more.
   await page.keyboard.press('c');
-  await expect(page.getByRole('dialog', { name: 'Scan to dial' }).locator('canvas')).toBeVisible();
-  await page.screenshot({ path: 'test-results/qr.png' });
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.locator('.timer')).toBeVisible();
+  await expect(page.getByText(/^Copied /)).toBeVisible();
+  await expect(page.locator('.timer')).toHaveCount(0);
 
   // X dials the lead's other number; this one has none.
   await page.keyboard.press('x');
@@ -602,9 +598,7 @@ test('Do not call is a tick beside the outcome, toggled with D', async ({ page }
   await page.keyboard.press('2');
   await page.keyboard.press('Enter');
   await expect(page.locator('.undo-bar')).toContainText('Picked up, do not call');
-  await expect(page.getByLabel('Do not call')).not.toBeChecked();
-  await expect(page.locator('.lead-name')).not.toHaveText(lead);
-  await page.keyboard.press('ArrowUp');
+  // You stay on the lead, now in the dead pile.
   await expect(page.locator('.lead-name')).toHaveText(lead);
   await expect(page.getByText('Asked not to be called again. This lead is in the dead pile.')).toBeVisible();
   await expect(page.getByLabel('History').getByText('do not call')).toBeVisible();
@@ -691,22 +685,6 @@ test('narrow windows: the lead and its outcome buttons come first, nothing runs 
   expect((await box('.lead-panel')).y).toBeLessThan((await box('.queue-panel')).y);
 });
 
-test('best time first: the list can be shown and worked in that order, and it stays chosen', async ({ page }) => {
-  await page.goto(launchUrl);
-  await page.getByRole('button', { name: 'Calling', exact: true }).click();
-  const order = page.getByRole('group', { name: 'Order' });
-  const queue = page.getByLabel('Queue');
-  await expect(queue.locator('.queue-list li').first()).toBeVisible();
-  const n = await queue.locator('.queue-list li').count();
-  await order.getByRole('button', { name: 'Best time first' }).click();
-  await expect(order.getByRole('button', { name: 'Best time first' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(queue.locator('.queue-list li')).toHaveCount(n);
-  await page.screenshot({ path: 'test-results/best-time-first.png' });
-  await page.reload();
-  await expect(page.getByRole('group', { name: 'Order' }).getByRole('button', { name: 'Best time first' })).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('group', { name: 'Order' }).getByRole('button', { name: 'As set' }).click();
-});
-
 test('Onspot!: one press saves the Appt set for now and switches to the appointment buttons, ticked Onspot', async ({ page }) => {
   await page.goto(launchUrl);
   await page.getByRole('button', { name: 'Calling', exact: true }).click();
@@ -718,7 +696,6 @@ test('Onspot!: one press saves the Appt set for now and switches to the appointm
   await expect(page.locator('.lead-name')).toHaveText(lead);
   await expect(page.getByRole('group', { name: 'Appointment outcome' })).toBeVisible();
   await expect(page.locator('.onspot-ticket')).toHaveText('✓ Onspot');
-  await expect(page.locator('.timer')).toBeVisible();
   await page.screenshot({ path: 'test-results/on-the-spot.png', fullPage: true });
   // When it's done: 4, Enter logs the sale and moves on.
   await page.keyboard.press('4');
@@ -762,14 +739,12 @@ test('never dial: the tick on a lead keeps it off the list, with Add anyway, a r
   await page.screenshot({ path: 'test-results/never-dial-banner.png', fullPage: true });
   let asked = '';
   page.once('dialog', (d) => { asked = d.message(); void d.dismiss(); });
-  await page.locator('.lead-panel').getByRole('button', { name: /^(Copy number|Show QR|Dial on phone)/ }).first().click();
+  await page.locator('.lead-panel').getByRole('button', { name: /^Copy number/ }).first().click();
   await expect.poll(() => asked).toBe(`${who.name} is marked never dial (Never dial). Dial anyway?`);
 });
 
 test('Lancero theme: a picked outcome stays gold with dark text, so it can be read', async ({ page }) => {
   await page.goto(launchUrl);
-  await page.evaluate(() => localStorage.setItem('mpcrm.theme', 'lancero'));
-  await page.reload();
   await page.getByRole('button', { name: 'Calling', exact: true }).click();
   const appt = page.locator('.outcomes button', { hasText: 'Appt set' });
   await appt.click();
@@ -777,7 +752,6 @@ test('Lancero theme: a picked outcome stays gold with dark text, so it can be re
   await expect(appt).toHaveCSS('background-color', 'rgb(200, 163, 90)');
   await expect(appt).toHaveCSS('color', 'rgb(22, 18, 10)');
   await page.keyboard.press('Escape');
-  await page.evaluate(() => localStorage.removeItem('mpcrm.theme'));
 });
 
 test('calling hours: outside them where the lead is, a warning shows and dialing asks first', async ({ page }) => {
@@ -792,7 +766,7 @@ test('calling hours: outside them where the lead is, a warning shows and dialing
     await expect(page.getByRole('alert').filter({ hasText: 'outside your calling hours' })).toBeVisible();
     const asked: string[] = [];
     page.on('dialog', (d) => { asked.push(d.message()); void d.dismiss(); });
-    await page.locator('.phones').getByRole('button', { name: /^(Copy number|Show QR|Dial on phone|Call)/ }).first().click();
+    await page.locator('.phones').getByRole('button', { name: /^(Copy number|Call)/ }).first().click();
     await expect.poll(() => asked.length).toBeGreaterThan(0);
     expect(asked[0]).toContain('outside your calling hours');
   } finally {

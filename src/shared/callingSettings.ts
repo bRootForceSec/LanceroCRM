@@ -29,10 +29,8 @@ export const SHORTCUT_ACTIONS = {
   voicemail: { label: 'Tick (or untick) "Left voicemail" for this call', keys: ['v'] },
   onspot: { label: 'Onspot!: set the appointment for right now, then log how it went', keys: ['o'] },
   switch_mode: { label: 'Show every button, not only the ones for this lead', keys: ['m'] },
-  text: { label: 'Text this lead: pick a text with 1-9 to show it as a QR code for your phone', keys: ['t'] },
   hangup: { label: 'Hang up (calling from the computer)', keys: ['h'] },
   mute: { label: 'Mute or unmute your microphone (calling from the computer)', keys: ['u'] },
-  pause_dial: { label: 'Begin or stop the auto-dialer (calling from the computer)', keys: ['p'] },
 } as const;
 export type ShortcutAction = keyof typeof SHORTCUT_ACTIONS;
 
@@ -44,6 +42,13 @@ const key = z.string().min(1).max(20);
  */
 export const STARTER_CALLABLE = 'status != "appointment_set"';
 const plan = z.array(z.string().refine(isStep, 'not a follow-up step')).max(10).default([]);
+
+/** Bronze, silver, gold, platinum minimums, each higher than the one before. */
+const Tier = z
+  .array(z.number().int().min(0).max(100000).nullable())
+  .length(4)
+  .refine((t) => t.every((n, i) => n == null || t.slice(0, i).every((m) => m == null || m < n)), 'each tier needs a higher number than the one before')
+  .default([null, null, null, null]);
 
 export const CallingSettings = z.object({
   /** A condition (Python syntax) for the leads that can be called; blank means every lead with a good number, not dead. */
@@ -69,10 +74,10 @@ export const CallingSettings = z.object({
   /** From this hour on, a new appointment or callback defaults to tomorrow morning instead of today. */
   late_cutoff_hour: z.number().int().min(0).max(24).default(21),
   /**
-   * How "dial" works: copy the number, show a QR code for your phone, send it to your phone with KDE Connect, or call
-   * from this computer with your headset (Twilio; shared/phone.ts).
+   * How "dial" works: copy the number, or call from this computer with your headset (Twilio; shared/phone.ts). QR code
+   * and KDE Connect dialing were removed: a saved one reads as copy.
    */
-  dial_method: z.enum(['copy', 'qr', 'kdeconnect', 'computer']).default('copy'),
+  dial_method: z.preprocess((v) => (v === 'qr' || v === 'kdeconnect' ? 'copy' : v), z.enum(['copy', 'computer']).default('copy')),
   kdeconnect_device: z.string().max(100).nullable().default(null),
   /** Fill talk minutes from the timer when you save. */
   use_timer: z.boolean().default(true),
@@ -82,13 +87,6 @@ export const CallingSettings = z.object({
   missed_appts_first: z.boolean().default(true),
   /** Which outcomes save without Enter (outcome code -> on/off). Outcomes not listed keep their default: those with nothing more to fill in. */
   instant_outcomes: z.record(z.string(), z.boolean()).default({}),
-  /** With KDE Connect, send the next lead's number to your phone as soon as you save or skip. */
-  auto_send_next: z.boolean().default(true),
-  /**
-   * Calling from the computer: seconds after you save or skip before the next lead is called on its own, with Call now
-   * and Pause on the call bar while it counts. 0 turns the auto-dialer off.
-   */
-  auto_dial_seconds: z.number().int().min(0).max(60).default(5),
   shortcuts: z
     .object({
       actions: z.record(z.string(), z.array(key).max(5)).default({}),
@@ -117,8 +115,23 @@ export const CallingSettings = z.object({
       dials: z.number().int().min(0).max(100000).nullable().default(null),
       contacts: z.number().int().min(0).max(100000).nullable().default(null),
       appointments: z.number().int().min(0).max(10000).nullable().default(null),
+      presentations: z.number().int().min(0).max(10000).nullable().default(null),
     })
-    .default({ dials: null, contacts: null, appointments: null }),
+    .default({ dials: null, contacts: null, appointments: null, presentations: null }),
+  /**
+   * Streak tiers: bronze, silver, gold and platinum minimums for pickups, appts set and presentations. A day you hit
+   * the dial goal gets the lowest tier all three reach (see streak.ts). null: no minimum set.
+   */
+  tiers: z
+    .object({ pickups: Tier, appts: Tier, prezis: Tier })
+    .default({ pickups: [null, null, null, null], appts: [null, null, null, null], prezis: [null, null, null, null] }),
+  /** Days you don't work, so they don't break your goal streak: weekdays (0 Sunday to 6 Saturday) and dates (YYYY-MM-DD). */
+  days_off: z
+    .object({
+      weekdays: z.array(z.number().int().min(0).max(6)).max(7).default([0, 6]),
+      dates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).max(2000).default([]),
+    })
+    .default({ weekdays: [0, 6], dates: [] }),
   alerts: z
     .object({
       desktop: z.boolean().default(true),

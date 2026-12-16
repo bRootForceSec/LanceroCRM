@@ -4,6 +4,7 @@ import type { DB } from '../db/connection.js';
 import { phoneDiagnostics, type Phone } from '../domain/phone.js';
 import { keepNumber } from '../domain/numbers.js';
 import { callsInBetween, markCallInSeen, setTranscript, unseenCallsIn } from '../domain/callsIn.js';
+import { searchTowns } from '../domain/towns.js';
 
 // Calling from the computer (domain/phone.ts): your Twilio keys and TwiML App, the browser phone's token, each dial
 // placed and what happened on it, and Diagnostics. Nothing here is reachable from outside: Twilio is only ever
@@ -26,6 +27,7 @@ export function registerPhoneRoutes(app: FastifyInstance, deps: { db: DB; phone:
   });
 
   app.post('/api/phone/dials', async (req) => phone.startDial(req.body));
+  app.get('/api/phone/caller-ids', async () => phone.callerIds());
   app.post('/api/phone/dials/:id/events', async (req) => phone.dialEvent(idParam.parse(req.params).id, req.body));
 
   // 3-way calls: the room for a dial (calling the lead into it, who's in it, adding someone, hold, dropping, hanging up).
@@ -38,9 +40,14 @@ export function registerPhoneRoutes(app: FastifyInstance, deps: { db: DB; phone:
 
   // New number: what Twilio has in an area code, and buying the one you picked.
   app.get('/api/phone/numbers/available', async (req) => {
-    const q = z.object({ area_code: z.string().regex(/^\d{3}$/, 'type a 3-digit area code') }).parse(req.query);
-    return phone.availableNumbers(q.area_code);
+    const q = z.union([
+      z.object({ area_code: z.string().regex(/^\d{3}$/, 'type a 3-digit area code') }),
+      z.object({ lat: z.coerce.number().min(-90).max(90), lng: z.coerce.number().min(-180).max(180), miles: z.coerce.number().int().min(1).max(500, "Twilio searches up to 500 miles from a town") }),
+    ]).parse(req.query);
+    return phone.availableNumbers('area_code' in q ? q.area_code : q);
   });
+  // Towns to search near, as you type (spelling forgiven).
+  app.get('/api/phone/towns', async (req) => searchTowns(db, z.object({ q: z.string().max(80) }).parse(req.query).q));
   app.post('/api/phone/numbers', async (req) => phone.buyNumber(req.body));
   app.post('/api/phone/numbers/:id/keep', async (req) => {
     keepNumber(db, idParam.parse(req.params).id);
@@ -49,6 +56,7 @@ export function registerPhoneRoutes(app: FastifyInstance, deps: { db: DB; phone:
 
   // Calls to your numbers: answered, missed, voicemails (read from Twilio every minute), and hanging up on one.
   app.post('/api/phone/incoming/end', async (req) => phone.endIncoming(req.body));
+  app.get('/api/phone/incoming/to', async (req) => phone.incomingTo(req.query));
   app.get('/api/phone/calls-in', async (req) => {
     const q = z.object({ from: z.string().max(40), to: z.string().max(40) }).parse(req.query);
     return callsInBetween(db, q.from, q.to);

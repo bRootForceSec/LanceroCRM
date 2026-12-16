@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { notify } from '../notifications';
 import { api, fmtDateTime, fmtDuration, fmtPhone } from '../api';
 import { useApp } from '../App';
 import { chime } from './CallbackAlerts';
@@ -80,6 +81,7 @@ export function useMissedCalls(on: boolean) {
     const fresh = rows.filter((r) => !told.current!.has(r.id));
     for (const r of fresh) told.current.add(r.id);
     if (!fresh.length) return;
+    for (const r of fresh) notify(`${CALL_IN_LABEL[r.result]}: ${r.lead_name || fmtPhone(r.from_e164)} · ${fmtDateTime(r.started_at)}`, 'missed', r.lead_id);
     if (alerts?.sound) chime();
     if (alerts?.desktop && 'Notification' in window && Notification.permission === 'granted') {
       for (const r of fresh) {

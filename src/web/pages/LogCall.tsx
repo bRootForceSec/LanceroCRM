@@ -9,6 +9,8 @@ import { getStored, setStored } from '../storage';
 import { outcomeDef, savesInstantly } from '../../shared/outcomes';
 import { buttonClass, type ButtonInfo } from '../../shared/buttons';
 import { CustomFieldInput } from '../components/CustomFieldInput';
+import { usePhone } from '../phone';
+import { endedWords } from '../components/CallBar';
 
 // The "log the call" form on the Calling screen: number used, outcome, callback time, minutes and note.
 // It shows the first-call buttons, or the appointment buttons once the lead has an appointment, or every button.
@@ -81,8 +83,13 @@ function Timer({ start, onReset }: { start: number; onReset: () => void }) {
  * Phase 2 replaces "log" with "call" but keeps this outcome panel.
  */
 export function LogCall({
-  d, showAll, attempt, setDials, resetTimer, restore, active, onSaved, onRefresh, dialCounter = true, callerId = true, onCallerId,
+  d, showAll, attempt, setDials, resetTimer, restore, active, onSaved, onRefresh, dialCounter = true, callerId = true, onCallerId, popup = false,
 }: {
+  /**
+   * Calling from the computer: the outcomes open in a popup when a call to this lead ends (or when you press an
+   * outcome key), dials count themselves, and the caller IDs are only the numbers on your Twilio account.
+   */
+  popup?: boolean;
   /** Told the caller ID picked, so a call from the computer goes out from it. */
   onCallerId?: (numberId: string | null) => void;
   d: LeadDetail;
@@ -102,7 +109,14 @@ export function LogCall({
   onRefresh: () => Promise<void>;
 }) {
   const { meta, toast, keys, calling } = useApp();
-  const activeNumbers = useMemo(() => (meta?.numbers ?? []).filter((n) => n.status !== 'retired'), [meta]);
+  const [twilioIds, setTwilioIds] = useState<{ checked: boolean; e164s: string[] } | null>(null);
+  useEffect(() => {
+    if (popup) api.get<{ checked: boolean; e164s: string[] }>('/phone/caller-ids').then(setTwilioIds, (e: Error) => toast(`Couldn't check your Twilio numbers: ${e.message}`, 'error'));
+  }, [popup]); // eslint-disable-line react-hooks/exhaustive-deps
+  const activeNumbers = useMemo(
+    () => (meta?.numbers ?? []).filter((n) => n.status !== 'retired' && (!twilioIds?.checked || twilioIds.e164s.includes(n.e164))),
+    [meta, twilioIds],
+  );
   const defaultNumber = useMemo(() => {
     const pref = d.state?.preferred_number_id;
     if (pref && activeNumbers.some((n) => n.id === pref)) {
@@ -128,6 +142,13 @@ export function LogCall({
   const [saving, setSaving] = useState(false);
   const [key, setKey] = useState(newKey());
   const dayRef = useRef<HTMLInputElement>(null);
+  // The popup: opens when a call to this lead ends, closes when you call again, save, or press Esc.
+  const call = usePhone().call;
+  const [open, setOpen] = useState(!!restore?.button);
+  const endedAt = call?.leadId === d.lead.id && call.endedAt && call.endedAt > attempt.shownAt ? call.endedAt : null;
+  useEffect(() => { if (popup && endedAt) setOpen(true); }, [popup, endedAt]);
+  const onCall = call?.leadId === d.lead.id && !call.endedAt;
+  useEffect(() => { if (onCall) setOpen(false); }, [onCall]);
 
   useEffect(() => {
     if (!numberId && defaultNumber.id) setNumberId(defaultNumber.id);
@@ -231,6 +252,7 @@ export function LogCall({
       });
       if (numberId) setStored(LAST_NUMBER_KEY, numberId);
       setButton(null);
+      setOpen(false);
       setDay('');
       setTime('');
       setMinutes('');
@@ -264,7 +286,11 @@ export function LogCall({
         return;
       }
       if (isTyping(e) || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key === 'Escape') return setButton(null);
+      if (e.key === 'Escape') {
+        if (button) setButton(null);
+        else setOpen(false);
+        return;
+      }
       // Shift + 1-9 picks an objection while the chips are showing.
       const digit = /^Digit([1-9])$/.exec(e.code);
       if (e.shiftKey && digit && asksObjections) {
@@ -308,58 +334,9 @@ export function LogCall({
   if (d.state?.status === 'dead') return <RestoreBox d={d} onSaved={onRefresh} label={d.state.block_reason ? `${d.state.block_reason}.` : askedNotToCall(d) ? 'Asked not to be called again. This lead is in the dead pile.' : 'This lead is in the dead pile.'} />;
 
   const k = (a: keyof KeyMap['actions']) => keyLabel(keys.actions[a]?.[0] ?? '');
-  return (
-    <div className={`log-box${apptOnly ? ' appointment' : ''}`}>
-      <div className="row">
-        {dialCounter && <div className="dial-counter" aria-label="Dials this attempt">
-          <button className="btn small" onClick={() => setDials(attempt.dials - 1)} disabled={attempt.dials <= 1} aria-label="One less dial">− <kbd>{k('dials_down')}</kbd></button>
-          <b>{attempt.dials}</b> dial{attempt.dials === 1 ? '' : 's'}
-          <button className="btn small" onClick={() => setDials(attempt.dials + 1)} aria-label="One more dial">+ <kbd>{k('dials_up')}</kbd></button>
-        </div>}
-        {dialCounter && attempt.timerStart && <Timer start={attempt.timerStart} onReset={resetTimer} />}
-        {attempt.to && attempt.to !== d.lead.phone_e164 && <span className="warn">Dialing {fmtPhone(attempt.to)}</span>}
-      </div>
-      {callerId && <div className="row">
-        <label className="field">
-          <span>Caller ID used {defaultNumber.why && !changed && <em>({defaultNumber.why})</em>}</span>
-          <select value={numberId} onChange={(e) => setNumberId(e.target.value)} style={changed && defaultNumber.known ? { borderColor: 'var(--warn)' } : undefined}>
-            <option value="">Not recorded</option>
-            {activeNumbers.map((n) => (
-              <option key={n.id} value={n.id}>{n.label ? `${n.label} · ` : ''}{fmtPhone(n.e164)}{n.reputation_status === 'flagged' ? ' (flagged)' : ''}</option>
-            ))}
-          </select>
-        </label>
-        {changed && defaultNumber.known && (() => {
-          // Only worth a warning when this lead already knows you by another number.
-          const n = activeNumbers.find((x) => x.id === defaultNumber.id);
-          const shown = n ? `${n.label ? `${n.label}, ` : ''}${fmtPhone(n.e164)}` : 'another number';
-          return (
-            <span className="warn">
-              {d.state?.status === 'appointment_set'
-                ? `This lead's appointment was set from ${shown}. They may not pick up a number they don't know.`
-                : `You've reached this lead before from ${shown}. They may not pick up a number they don't know.`}
-            </span>
-          );
-        })()}
-        {!(changed && defaultNumber.known) && (() => {
-          // You call leads from a number in their county's area code. Say so when this one isn't, and offer one that is.
-          const codes = d.county_area_codes ?? [];
-          const chosen = activeNumbers.find((x) => x.id === numberId);
-          if (!codes.length || !chosen || codes.includes(chosen.e164.slice(2, 5))) return null;
-          const local = activeNumbers.find((x) => codes.includes(x.e164.slice(2, 5)) && x.reputation_status !== 'flagged');
-          return (
-            <span className="warn">
-              {d.lead.county ?? 'This county'} uses {codes.join('/')}; this number is {chosen.e164.slice(2, 5)}.{' '}
-              {local && (
-                <button className="btn small" onClick={() => setNumberId(local.id)}>
-                  Use {local.label ? `${local.label}, ` : ''}{fmtPhone(local.e164)}
-                </button>
-              )}
-            </span>
-          );
-        })()}
-        {activeNumbers.length === 0 && <span className="help">Add your numbers on the Numbers page to record which one you used.</span>}
-      </div>}
+  const counter = dialCounter && !popup;
+  const outcomeArea = (
+    <>
       {apptOnly && (
         <div className="mode-label">
           How the appointment went
@@ -451,8 +428,81 @@ export function LogCall({
       {!button && (
         <p className="help">
           {saveHelp(apptOnly, calling?.settings.instant_save !== false ? buttons.filter((b) => { const o = outcomeOf(b); return !!o && savesInstantly(o, calling?.settings.instant_outcomes); }) : [], buttons.length)}{' '}
-          Dialed more than once? Press <kbd>{k('dials_up')}</kbd> for each extra dial first.
+          {!popup && <>Dialed more than once? Press <kbd>{k('dials_up')}</kbd> for each extra dial first.</>}
         </p>
+      )}
+    </>
+  );
+  return (
+    <div className={`log-box${apptOnly ? ' appointment' : ''}`}>
+      <div className="row">
+        {counter && <div className="dial-counter" aria-label="Dials this attempt">
+          <button className="btn small" onClick={() => setDials(attempt.dials - 1)} disabled={attempt.dials <= 1} aria-label="One less dial">− <kbd>{k('dials_down')}</kbd></button>
+          <b>{attempt.dials}</b> dial{attempt.dials === 1 ? '' : 's'}
+          <button className="btn small" onClick={() => setDials(attempt.dials + 1)} aria-label="One more dial">+ <kbd>{k('dials_up')}</kbd></button>
+        </div>}
+        {counter && attempt.timerStart && <Timer start={attempt.timerStart} onReset={resetTimer} />}
+        {attempt.to && attempt.to !== d.lead.phone_e164 && <span className="warn">Dialing {fmtPhone(attempt.to)}</span>}
+      </div>
+      {callerId && <div className="row">
+        <label className="field">
+          <span>Caller ID used {defaultNumber.why && !changed && <em>({defaultNumber.why})</em>}</span>
+          <select value={numberId} onChange={(e) => setNumberId(e.target.value)} style={changed && defaultNumber.known ? { borderColor: 'var(--warn)' } : undefined}>
+            <option value="">Not recorded</option>
+            {activeNumbers.map((n) => (
+              <option key={n.id} value={n.id}>{n.label ? `${n.label} · ` : ''}{fmtPhone(n.e164)}{n.reputation_status === 'flagged' ? ' (flagged)' : ''}</option>
+            ))}
+          </select>
+        </label>
+        {changed && defaultNumber.known && (() => {
+          // Only worth a warning when this lead already knows you by another number.
+          const n = activeNumbers.find((x) => x.id === defaultNumber.id);
+          const shown = n ? `${n.label ? `${n.label}, ` : ''}${fmtPhone(n.e164)}` : 'another number';
+          return (
+            <span className="warn">
+              {d.state?.status === 'appointment_set'
+                ? `This lead's appointment was set from ${shown}. They may not pick up a number they don't know.`
+                : `You've reached this lead before from ${shown}. They may not pick up a number they don't know.`}
+            </span>
+          );
+        })()}
+        {!(changed && defaultNumber.known) && (() => {
+          // You call leads from a number in their county's area code. Say so when this one isn't, and offer one that is.
+          const codes = d.county_area_codes ?? [];
+          const chosen = activeNumbers.find((x) => x.id === numberId);
+          if (!codes.length || !chosen || codes.includes(chosen.e164.slice(2, 5))) return null;
+          const local = activeNumbers.find((x) => codes.includes(x.e164.slice(2, 5)) && x.reputation_status !== 'flagged');
+          return (
+            <span className="warn">
+              {d.lead.county ?? 'This county'} uses {codes.join('/')}; this number is {chosen.e164.slice(2, 5)}.{' '}
+              {local && (
+                <button className="btn small" onClick={() => setNumberId(local.id)}>
+                  Use {local.label ? `${local.label}, ` : ''}{fmtPhone(local.e164)}
+                </button>
+              )}
+            </span>
+          );
+        })()}
+        {activeNumbers.length === 0 && <span className="help">Add your numbers on the Numbers page to record which one you used.</span>}
+      </div>}
+      {!popup ? outcomeArea : open || button ? (
+        <div className="outcome-pop-back">
+          <div className={`modal outcome-pop log-box${apptOnly ? ' appointment' : ''}`} role="dialog" aria-label="How did the call go?">
+            <header className="row">
+              <b>{[d.lead.first_name, d.lead.last_name].filter(Boolean).join(' ') || 'This lead'}</b>
+              {call?.leadId === d.lead.id && call.endedAt && <span className="muted">{endedWords(call)}</span>}
+              {attempt.dials > 1 && <span className="muted">· {attempt.dials} dials</span>}
+              <span className="grow" />
+              <button className="btn small" onClick={() => { setButton(null); setOpen(false); }}>Close <kbd>Esc</kbd></button>
+            </header>
+            {outcomeArea}
+          </div>
+        </div>
+      ) : (
+        <div className="row">
+          <button className="btn" onClick={() => setOpen(true)}>Log an outcome</button>
+          <span className="help">The outcomes open when the call ends, or press an outcome key.</span>
+        </div>
       )}
       {d.state?.status === 'invalid' && <RestoreBox d={d} onSaved={onRefresh} label={d.state.block_reason ? `${d.state.block_reason}.` : 'Marked as a bad number.'} />}
     </div>

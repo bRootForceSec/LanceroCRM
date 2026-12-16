@@ -148,7 +148,7 @@ export async function startServer(opts: StartOptions = {}): Promise<RunningServe
   const rules = new RuleRunner(db, (m) => app.log.warn(m));
   rules.start();
   // Appointments onto Google Calendar, every 15 minutes and soon after a call or a Unitrust read (Settings → Google Calendar).
-  calendar.start();
+  // Google Calendar sync is off (removed from Settings); calendar.start() would turn it back on.
   // Twilio's record of each call from the computer (ring and talk time), soon after it ends.
   phone.start();
   // One time: turn upright the sideways or upside-down pages of leads imported before imports did it.

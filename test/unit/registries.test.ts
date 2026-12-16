@@ -54,7 +54,7 @@ describe('appointment results', () => {
 
 describe('the funnel', () => {
   it('steps, top to bottom', () => {
-    expect(FUNNEL_STEPS.map((s) => s.label)).toEqual(['Dials', 'Leads called', 'Pickups', 'Appts set', 'Sat', 'Presentations', 'Sales']);
+    expect(FUNNEL_STEPS.map((s) => s.label)).toEqual(['Dials', 'Leads called', 'Pickups', 'Appts set', 'Appt picked up', 'Presentations', 'Sales']);
   });
 
   it('which steps one call with each outcome reaches', () => {

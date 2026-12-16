@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { notify } from './notifications';
 import { api, newKey } from './api';
 import { getStored, setStored } from './storage';
 import { INCOMING_RING_SECONDS, legDone, type DialStarted, type DialState, type LegStatus, type PhoneProviderName, type PhoneToken, type RoomStatus } from '../shared/phone';
@@ -60,16 +61,9 @@ export interface PhoneSnapshot {
   /** The call on now, or the last one (until the next dial). */
   call: LiveCall | null;
   /** Someone calling you, not answered yet: their number, and the lead it's from if one has it. */
-  incoming: { from: string; leadId: string | null; name: string | null; since: number } | null;
+  incoming: { from: string; leadId: string | null; name: string | null; since: number; to?: string | null } | null;
   /** The lead the Call button calls, while the Calling screen shows one. */
   target: CallTarget | null;
-  /** The auto-dialer is counting down to call this lead (the target) at this time. */
-  autoDial: { leadId: string; at: number } | null;
-  /**
-   * You pressed Begin autodialer: after each save or skip the next lead is called after the countdown. Off each time
-   * the app opens, and turned off by Stop or by a call coming in.
-   */
-  autoOn: boolean;
   inputs: AudioDevice[];
   outputs: AudioDevice[];
   input: string;
@@ -104,6 +98,8 @@ interface DialOpts {
 /** A call ringing in, as a backend gives it. */
 interface Ring {
   from: string;
+  /** Twilio's id for this leg, to look up which of your numbers they called. */
+  callSid?: string;
   accept(on: (e: LineEvent) => void): Line;
   reject(): void;
   /** The caller gave up (or the call was taken elsewhere) before you answered. */
@@ -291,6 +287,7 @@ async function twilioBackend(token: Extract<PhoneToken, { provider: 'twilio' }>,
   device.on('incoming', (call: TwilioCall) => {
     incoming({
       from: call.parameters?.From ?? '',
+      callSid: call.parameters?.CallSid,
       accept(on) {
         const line = follow(call, on);
         call.accept();
@@ -339,8 +336,6 @@ let snap: PhoneSnapshot = {
   call: null,
   incoming: null,
   target: null,
-  autoDial: null,
-  autoOn: false,
   inputs: [],
   outputs: [],
   input: getStored(INPUT_KEY) ?? '',
@@ -349,6 +344,8 @@ let snap: PhoneSnapshot = {
 };
 const subs = new Set<() => void>();
 function set(patch: Partial<PhoneSnapshot>) {
+  // A phone problem goes in the notifications too: the call bar has room for one line of it.
+  if (patch.error && patch.error !== snap.error) notify(patch.error, 'call');
   snap = { ...snap, ...patch };
   for (const f of subs) f();
 }
@@ -360,43 +357,18 @@ let backend: Backend | null = null;
 let starting: Promise<Backend> | null = null;
 let line: Line | null = null;
 let ringing: Ring | null = null;
-let autoTimer: ReturnType<typeof setTimeout> | null = null;
-/** Saved while still on the call: the countdown starts when it ends. */
-let autoAfterCall: { leadId: string; seconds: number } | null = null;
-
-function stopCountdown() {
-  if (autoTimer) clearTimeout(autoTimer);
-  autoTimer = null;
-  if (snap.autoDial) set({ autoDial: null });
-}
-
-/** The countdown ran out (or Call now): calls the lead it was for, if that's still the lead on screen. */
-function autoCall() {
-  const due = snap.autoDial;
-  stopCountdown();
-  if (!due) return;
-  // A callback rang or was answered meanwhile: don't call over it. Off, so you call them first and Begin again after.
-  if (phone.live() || snap.incoming) return autoOff();
-  const t = snap.target;
-  if (t?.leadId === due.leadId) t.call();
-}
-
-/** The auto-dialer stops: no countdown now, none after the call that's on, and none after the next save. */
-function autoOff() {
-  stopCountdown();
-  autoAfterCall = null;
-  if (snap.autoOn) set({ autoOn: false });
-}
-
 /** Someone is calling: it rings until you answer or decline (or they give up). Busy on a call: they're turned away. */
 function onRing(r: Ring) {
-  // Someone calling you beats the next lead, even while you're on a call: the auto-dialer turns off, so there's
-  // time to call them back. Begin autodialer starts it again.
-  autoOff();
   if (phone.live() || ringing) return r.reject();
   ringing = r;
   const since = Date.now();
   set({ incoming: { from: r.from, leadId: null, name: null, since } });
+  // Which of your numbers they called (Twilio says so only on the caller's side of the call).
+  if (r.callSid) {
+    api.get<{ to_e164: string | null }>('/phone/incoming/to', { call_sid: r.callSid })
+      .then(({ to_e164 }) => { if (ringing === r && snap.incoming) set({ incoming: { ...snap.incoming, to: to_e164 } }); })
+      .catch((e: Error) => notify(`Couldn't tell which of your numbers they called: ${e.message}`, 'call'));
+  }
   r.onGone(() => {
     if (ringing !== r) return;
     ringing = null;
@@ -407,7 +379,7 @@ function onRing(r: Ring) {
   api.get<{ rows: { id: string; first_name: string | null; last_name: string | null }[] }>('/leads', { search: digits })
     .then(({ rows }) => {
       const l = rows[0];
-      if (l && ringing === r) set({ incoming: { from: r.from, leadId: l.id, name: [l.first_name, l.last_name].filter(Boolean).join(' ') || null, since } });
+      if (l && ringing === r && snap.incoming) set({ incoming: { ...snap.incoming, leadId: l.id, name: [l.first_name, l.last_name].filter(Boolean).join(' ') || null } });
     })
     .catch((e: Error) => set({ error: `Couldn't look up who's calling: ${e.message}` }));
 }
@@ -466,9 +438,6 @@ export const phone = {
    * Returns the dial's id, for the call you save after.
    */
   async dial(leadId: string, to: string, fromNumberId: string | null, name: string | null = null): Promise<string> {
-    // Calling by hand never turns the auto-dialer on: only Begin autodialer does.
-    stopCountdown();
-    autoAfterCall = null;
     if (phone.live()) phone.hangup();
     const started = await api.post<DialStarted>('/phone/dials', { lead_id: leadId, to_e164: to, from_number_id: fromNumberId, idempotency_key: newKey() })
       .catch((e: Error) => { throw new Error(unreachable(e)); });
@@ -481,9 +450,7 @@ export const phone = {
       else if (e.state === 'answered') setCall({ state: 'answered', answeredAt: Date.now() });
       else if (snap.call.state !== 'ended' && snap.call.state !== 'failed') {
         setCall({ state: e.state, endedAt: Date.now(), error: e.error ?? null, cause: e.cause ?? null });
-        const after = autoAfterCall;
-        autoAfterCall = null;
-        if (after && snap.target?.leadId === after.leadId) phone.countdown(after.leadId, after.seconds);
+        if (e.state === 'failed') notify(`Call to ${name ?? to} didn't go through: ${e.error ?? 'the call failed'}`, 'call', leadId);
       }
       report(id, e);
     };
@@ -542,43 +509,6 @@ export const phone = {
   /** The Calling screen says which lead the call bar's Call button calls (null when it shows none). */
   setTarget(target: CallTarget | null) {
     set({ target });
-    // Moved to another lead (or off the Calling screen): the countdown was for the one before.
-    if (snap.autoDial && snap.autoDial.leadId !== target?.leadId) stopCountdown();
-  },
-
-  /**
-   * The auto-dialer: calls this lead (the Call button's, once it's on screen) after `seconds`, unless you pause first.
-   * Does nothing unless you pressed Begin autodialer, or while a call is ringing in.
-   */
-  countdown(leadId: string, seconds: number) {
-    stopCountdown();
-    autoAfterCall = null;
-    if (seconds <= 0 || !snap.autoOn || snap.incoming) return;
-    if (phone.live()) {
-      if (snap.call?.direction === 'out') autoAfterCall = { leadId, seconds };
-      return;
-    }
-    set({ autoDial: { leadId, at: Date.now() + seconds * 1000 } });
-    autoTimer = setTimeout(autoCall, seconds * 1000);
-  },
-
-  /** Call now: the lead the countdown is for, without waiting. */
-  callNow: () => autoCall(),
-
-  /** Begin autodialer: calls the lead on screen now, and the next one after each save or skip. */
-  beginAuto() {
-    set({ autoOn: true });
-    const t = snap.target;
-    if (t && !phone.live() && !snap.incoming) t.call();
-  },
-
-  /** Stop autodialer: nothing is called on its own until you press Begin again. */
-  stopAuto: () => autoOff(),
-
-  /** The Begin / Stop key. */
-  toggleAuto() {
-    if (snap.autoOn) phone.stopAuto();
-    else phone.beginAuto();
   },
 
   /** Closes the message on the call bar. */
@@ -594,7 +524,7 @@ export const phone = {
     ringing = null;
     if (phone.live()) phone.hangup();
     const at = Date.now();
-    set({ incoming: null, error: null, call: { dialId: null, leadId: who.leadId, name: who.name, direction: 'in', to: who.from, from: null, state: 'answered', startedAt: at, answeredAt: at, endedAt: null, muted: false, error: null, byYou: false, cause: null, room: null } });
+    set({ incoming: null, error: null, call: { dialId: null, leadId: who.leadId, name: who.name, direction: 'in', to: who.from, from: who.to ?? null, state: 'answered', startedAt: at, answeredAt: at, endedAt: null, muted: false, error: null, byYou: false, cause: null, room: null } });
     line = r.accept((e) => {
       if (snap.call?.direction !== 'in' || snap.call.startedAt !== at) return;
       if ((e.state === 'ended' || e.state === 'failed') && snap.call?.state === 'answered') setCall({ state: e.state, endedAt: Date.now(), error: e.error ?? null });

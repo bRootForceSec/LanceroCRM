@@ -83,17 +83,25 @@ test('call from the computer with the practice phone, redial, hang up, save', as
   await page.keyboard.press('h');
   await expect(bar).toContainText('Hung up · rang');
   await expect(bar).toHaveClass(/ended/);
+  // The outcomes pop up when the call ends. No dial counter: calls count themselves.
+  const pop = page.getByRole('dialog', { name: 'How did the call go?' });
+  await expect(pop).toBeVisible();
+  await expect(page.locator('.dial-counter')).toHaveCount(0);
   await expect(bar).toHaveClass(/idle/, { timeout: 5000 });
-  // Redial (the bar's Call button): it answers, you talk, hang up.
+  // Redial (the bar's Call button, above the popup), which closes the popup: it answers, you talk, hang up.
   await bar.getByRole('button', { name: `Call ${first}` }).click();
   await expect(bar).toContainText('On a call:', { timeout: 10_000 });
-  await expect(page.locator('.dial-counter')).toContainText('2 dials');
+  // Your caller ID, an arrow, then who you're calling.
+  await expect(bar.locator('.from-id')).toContainText('(614) 555-0199');
+  await expect(bar.locator('.call-arrow')).toBeVisible();
+  await expect(pop).toHaveCount(0);
   await bar.getByRole('button', { name: 'Keypad' }).click();
   await expect(page.getByLabel('Keypad').getByRole('button', { name: '5' })).toBeVisible();
   await page.screenshot({ path: 'test-results/call-bar-on-call.png' });
   await page.keyboard.press('h');
   await expect(bar).toContainText('You hung up · talked');
   await expect(page.getByLabel('Keypad')).toHaveCount(0);
+  await expect(pop).toContainText('2 dials');
   await page.screenshot({ path: 'test-results/call-bar-ended.png' });
 
   // No answer saves at once, with both dials.
@@ -106,34 +114,14 @@ test('call from the computer with the practice phone, redial, hang up, save', as
   const diag = await (await page.request.get(`http://127.0.0.1:${PORT}/api/phone/diagnostics`)).json();
   expect(diag.dials).toEqual([]);
 
-  // The auto-dialer is off until you press Begin autodialer: the next lead is on screen and nothing counts down.
+  // You stay on the lead after saving; N moves on, and nothing calls on its own: the bar stays idle.
+  await expect(page.locator('.lead-name')).toHaveText(first);
+  await page.keyboard.press('n');
+  await expect(page.locator('.lead-name')).not.toHaveText(first);
   const second = (await page.locator('.lead-name').innerText()).trim();
-  expect(second).not.toBe(first);
   await expect(bar).toContainText(second);
   await page.waitForTimeout(1000);
   await expect(bar).toHaveClass(/idle/);
-  // Begin calls the lead on screen at once.
-  const begin = page.getByRole('button', { name: 'Begin autodialer' });
-  await page.screenshot({ path: 'test-results/begin-autodialer.png' });
-  await begin.click();
-  await expect(bar).toHaveClass(/live/);
-  await expect(bar).toContainText(second);
-  await page.keyboard.press('h');
-  await page.keyboard.press('1');
-  // Saved: the bar counts down to the next lead, and Stop (P) turns it off until you Begin again.
-  await expect(bar).toHaveClass(/next/);
-  const third = (await page.locator('.lead-name').innerText()).trim();
-  await expect(bar).toContainText(third);
-  await expect(bar.getByRole('timer')).toHaveText(/Calling in [1-5]s/);
-  await expect(bar.getByRole('button', { name: /Call now/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Stop autodialer' }).first()).toBeVisible();
-  await page.waitForTimeout(300);
-  await page.screenshot({ path: 'test-results/call-bar-auto-dial.png' });
-  await page.keyboard.press('p');
-  await expect(begin).toBeVisible();
-  await page.waitForTimeout(5500);
-  await expect(bar).toHaveClass(/idle/);
-  expect(await (await page.request.get(`http://127.0.0.1:${PORT}/api/calls`)).json()).toHaveLength(2);
 
   // A callback: the practice phone rings as if the lead on screen called. Answer opens their lead.
   const caller = (await page.locator('.lead-name').innerText()).trim();
@@ -174,10 +162,10 @@ test('call from the computer with the practice phone, redial, hang up, save', as
   await expect(page.locator('.lookup-results li').first()).toContainText('No name');
   await page.keyboard.press('Escape');
 
-  // Settings shows the calls to check: none.
+  // Settings has no "Calls to check" list any more.
   await page.locator('.topbar nav').getByRole('button', { name: 'Settings', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Calls to check' })).toBeVisible();
-  await expect(page.getByText('Nothing to check.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Calling from this computer (Twilio)' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Calls to check' })).toHaveCount(0);
 
   // New number (Numbers page, Replace): before Twilio is set up, it says so instead of buying anything.
   await page.locator('.topbar nav').getByRole('button', { name: 'Numbers', exact: true }).click();
@@ -187,8 +175,25 @@ test('call from the computer with the practice phone, redial, hang up, save', as
   await expect(dlg.getByLabel('Area code')).toHaveValue('614');
   await expect(page.locator('.toast')).toContainText('save your Twilio Account SID and API key first');
   await page.screenshot({ path: 'test-results/phone-new-number.png', fullPage: true });
+  // Near a town: spelling is forgiven, and you pick from the towns it finds.
+  await dlg.getByLabel('Town or ZIP').fill('laporte');
+  const towns = dlg.getByRole('listbox', { name: 'Towns' });
+  await expect(towns.getByRole('button', { name: /^La Porte, IN/ })).toBeVisible();
+  await dlg.screenshot({ path: 'test-results/new-number-town.png' });
+  await towns.getByRole('button', { name: /^La Porte, IN/ }).click();
+  await expect(dlg.getByLabel('Town or ZIP')).toHaveValue('La Porte, IN');
+  // Any distance, up to Twilio's 500 miles.
+  await dlg.getByLabel('Miles').fill('900');
+  await dlg.getByLabel('Miles').press('Enter');
+  await expect(dlg.getByLabel('Miles')).toHaveValue('500');
   await dlg.getByRole('button', { name: 'Close' }).click();
   await expect(page.getByRole('cell', { name: '(614) 555-0199' })).toBeVisible();
+  // Rename a number right in the list.
+  const label = page.getByLabel('Label for (614) 555-0199');
+  await label.fill('Columbus line');
+  await label.press('Enter');
+  await page.reload();
+  await expect(page.getByLabel('Label for (614) 555-0199')).toHaveValue('Columbus line');
 });
 
 test('3-way calls with the practice phone: add a caller, hold the lead, hang up on them', async ({ page }) => {

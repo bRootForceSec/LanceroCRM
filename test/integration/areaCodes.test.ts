@@ -38,12 +38,14 @@ beforeEach(async () => {
 const names = (rows: any[]) => rows.map((r) => String(r.first_name ?? r.lead_name ?? r.name).split(' ')[0]).sort();
 
 describe('built-in county area codes', () => {
-  it('covers Indiana, Michigan and Ohio', () => {
-    expect(builtInStates()).toEqual(expect.arrayContaining(['IN', 'MI', 'OH']));
+  it('covers every state: Indiana, Michigan and Ohio checked by hand, the rest from ZIP codes', () => {
+    expect(builtInStates().length).toBeGreaterThanOrEqual(51);
     expect(builtInAreaCodes('IN|ALLEN')).toEqual(['260']);
     expect(builtInAreaCodes('OH|FRANKLIN')).toContain('614');
     expect(builtInAreaCodes('MI|WAYNE')).toContain('313');
-    expect(builtInAreaCodes('TX|HARRIS')).toEqual([]);
+    expect(builtInAreaCodes('TX|HARRIS')).toEqual(expect.arrayContaining(['713', '281', '832']));
+    expect(builtInAreaCodes('IL|COOK')).toEqual(expect.arrayContaining(['312', '773']));
+    expect(builtInAreaCodes('ZZ|NOWHERE')).toEqual([]);
   });
 
   it('links each county once, and leaves your own changes alone', () => {

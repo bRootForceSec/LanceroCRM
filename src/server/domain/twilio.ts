@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { DomainError } from '../core/errors.js';
 import type { Fetch } from './googleCalendar.js';
+import { milesBetween } from './towns.js';
 import { outgoingUrlFor, townFromRateCenter, type AvailableNumber, type LegStatus, type PhoneCheck, type PhoneSettings, type TwilioAlert } from '../../shared/phone.js';
 
 // Twilio, for calling from the computer (domain/phone.ts). Two things only, both with Node's own crypto and fetch:
@@ -151,18 +152,36 @@ export class TwilioApi {
    */
   async callerIds(): Promise<Set<string>> {
     const [own, verified] = await Promise.all([
-      this.get<{ incoming_phone_numbers?: { phone_number: string }[] }>('/IncomingPhoneNumbers.json?PageSize=1000'),
+      this.ownNumbers(),
       this.get<{ outgoing_caller_ids?: { phone_number: string }[] }>('/OutgoingCallerIds.json?PageSize=1000'),
     ]);
-    return new Set([...(own.incoming_phone_numbers ?? []), ...(verified.outgoing_caller_ids ?? [])].map((n) => n.phone_number));
+    return new Set([...own, ...(verified.outgoing_caller_ids ?? []).map((n) => n.phone_number)]);
+  }
+
+  /** The numbers on your Twilio account (not ones you only verified, like your cell). */
+  async ownNumbers(): Promise<string[]> {
+    const own = await this.get<{ incoming_phone_numbers?: { phone_number: string }[] }>('/IncomingPhoneNumbers.json?PageSize=1000');
+    return (own.incoming_phone_numbers ?? []).map((n) => n.phone_number);
   }
 
   /** Local numbers Twilio has free in an area code, that can take calls, by town. */
   async availableNumbers(areaCode: string): Promise<AvailableNumber[]> {
     if (!/^[2-9]\d{2}$/.test(areaCode)) throw new DomainError('type a 3-digit area code');
-    const r = await this.get<{ available_phone_numbers?: { phone_number: string; locality?: string | null; region?: string | null; rate_center?: string | null }[] }>(
-      `/AvailablePhoneNumbers/US/Local.json?AreaCode=${areaCode}&VoiceEnabled=true&PageSize=8`,
+    return this.findNumbers(`AreaCode=${areaCode}`);
+  }
+
+  /** Local numbers Twilio has free within `miles` of a point (its rate centers' locations), nearest first. */
+  async availableNumbersNear(near: { lat: number; lng: number }, miles: number): Promise<AvailableNumber[]> {
+    const found = await this.findNumbers(`NearLatLong=${near.lat.toFixed(4)},${near.lng.toFixed(4)}&Distance=${Math.round(miles)}`, 12);
+    return found.sort((a, b) => (a.miles ?? Infinity) - (b.miles ?? Infinity) || a.e164.localeCompare(b.e164));
+  }
+
+  private async findNumbers(filter: string, size = 8): Promise<AvailableNumber[]> {
+    const r = await this.get<{ available_phone_numbers?: { phone_number: string; locality?: string | null; region?: string | null; rate_center?: string | null; latitude?: string | null; longitude?: string | null }[] }>(
+      `/AvailablePhoneNumbers/US/Local.json?${filter}&VoiceEnabled=true&PageSize=${size}`,
     );
+    const at = /NearLatLong=([-\d.]+),([-\d.]+)/.exec(filter);
+    const from = at ? { lat: Number(at[1]), lng: Number(at[2]) } : null;
     return (r.available_phone_numbers ?? [])
       .map((n): AvailableNumber => {
         // Twilio often leaves the locality out; the rate center is still the town the number belongs to.
@@ -173,6 +192,7 @@ export class TwilioApi {
           town: locality ?? fromRate,
           town_from: locality ? 'locality' : fromRate ? 'rate_center' : null,
           region: n.region ?? null,
+          miles: from && n.latitude && n.longitude ? Math.round(milesBetween(from, { lat: Number(n.latitude), lng: Number(n.longitude) })) : null,
         };
       })
       .sort((a, b) => (a.town ?? '\uffff').localeCompare(b.town ?? '\uffff') || a.e164.localeCompare(b.e164));
@@ -321,6 +341,12 @@ export class TwilioApi {
   async parentOf(callSid: string): Promise<string> {
     if (!/^CA[0-9a-f]{32}$/i.test(callSid)) throw new DomainError('not a Twilio call id');
     return (await this.get<TwilioCall>(`/Calls/${callSid}.json`)).parent_call_sid ?? callSid;
+  }
+
+  /** Which of your numbers a call that rang the CRM was made to: the "to" of the caller's side. */
+  async calledNumber(callSid: string): Promise<string | null> {
+    const parent = await this.parentOf(callSid);
+    return (await this.get<TwilioCall>(`/Calls/${parent}.json`)).to ?? null;
   }
 
   // ---------- 3-way calls: a conference room per dial, named for the dial ----------

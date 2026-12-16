@@ -10,8 +10,8 @@ import { INCOMING_RING_SECONDS, legDone, type LegStatus, type RoomStatus } from 
 // while nothing is happening (the Call button for the lead on the Calling screen, mic and speaker), green while a call
 // rings out, rings in or is on (who, their number, the time, Mute, Keypad, Hang up, and with 3-way calls on, Hold and
 // Add a caller; Answer and Decline with a countdown
-// for a callback), and red for a moment when a call ends, saying why. With the auto-dialer on, it counts down to calling
-// the next lead after you save, with Call now and Pause. It's always the same height, so the page under it never moves
+// for a callback), and red for a moment when a call ends, saying why.
+// It's always the same height, so the page under it never moves
 // when a call comes in. Missed calls and voicemails wait behind its "missed" button until you open or dismiss each one
 // (CallsIn.tsx).
 
@@ -40,15 +40,25 @@ export function endedWords(c: LiveCall): string {
 const legWords = (s: LegStatus, hold: boolean) =>
   hold && s === 'in-progress' ? 'on hold' : s === 'in-progress' ? 'on the call' : s === 'ringing' ? 'ringing' : s === 'queued' || s === 'initiated' ? 'calling' : s === 'busy' ? 'busy' : s === 'no-answer' ? 'no answer' : s === 'failed' ? "didn't go through" : 'hung up';
 
-type Look = 'idle' | 'live' | 'ringing-in' | 'next' | 'ended' | 'error';
+type Look = 'idle' | 'live' | 'ringing-in' | 'ended' | 'error';
 
 function lookOf(p: PhoneSnapshot, now: number): Look {
   if (p.incoming) return 'ringing-in';
   if (phone.live()) return 'live';
-  if (p.autoDial && p.target?.leadId === p.autoDial.leadId) return 'next';
   if (p.call?.endedAt && now - p.call.endedAt < ENDED_MS) return 'ended';
   if (p.error) return 'error';
   return 'idle';
+}
+
+/** One of your numbers on the call bar: its label from the Numbers page, and the number. */
+function YourNumber({ e164, title }: { e164: string; title: string }) {
+  const { meta } = useApp();
+  const mine = meta?.numbers.find((n) => n.e164 === e164);
+  return <span className="from-id" title={title}>{mine?.label ? `${mine.label} — ` : ''}{fmtPhone(e164)}</span>;
+}
+
+function CallArrow() {
+  return <svg className="call-arrow" viewBox="0 0 28 12" width="28" height="12" aria-label="to"><path d="M1 6h22M18 1.5 25 6l-7 4.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 }
 
 function Who({ name, number, leadId }: { name: string | null; number: string; leadId: string | null }) {
@@ -81,7 +91,7 @@ export function CallBar() {
   useEffect(() => { if (look !== 'live' && (panel === 'keypad' || panel === 'three')) setPanel('none'); }, [look, panel]);
   if (!computer) return null;
 
-  const k = (a: 'hangup' | 'mute' | 'dial' | 'pause_dial') => keyLabel(keys.actions[a]?.[0] ?? '');
+  const k = (a: 'hangup' | 'mute' | 'dial') => keyLabel(keys.actions[a]?.[0] ?? '');
   const c = p.call;
   const answer = () => {
     const leadId = phone.answer();
@@ -97,10 +107,11 @@ export function CallBar() {
       <>
         <span className="what">{p.incoming.name ? 'Calling you:' : 'Incoming call:'}</span>
         <Who name={p.incoming.name} number={p.incoming.from} leadId={p.incoming.leadId} />
+        {p.incoming.to && <><CallArrow /><YourNumber e164={p.incoming.to} title="The number of yours they called" /></>}
         {!p.incoming.leadId && <span className="muted">no lead has this number</span>}
         <span className={`countdown${left <= 5 ? ' late' : ''}`} role="timer">{left > 0 ? `Answer within ${left}s` : 'Missed'}</span>
         <span className="grow" />
-        <button className="btn primary small" onClick={answer}>Answer</button>
+        <button className="btn good small" onClick={answer}>Answer</button>
         <button className="btn danger small" onClick={() => phone.decline()}>Decline</button>
       </>
     );
@@ -112,7 +123,10 @@ export function CallBar() {
     body = (
       <>
         <span className="what">{c.direction === 'in' ? 'They called:' : c.state === 'answered' ? 'On a call:' : 'Calling:'}</span>
+        {/* Your number and theirs, the arrow pointing the way the call goes. */}
+        {c.direction === 'out' && c.from && <><YourNumber e164={c.from} title="The number you're calling from" /><CallArrow /></>}
         <Who name={c.name} number={c.to} leadId={c.leadId} />
+        {c.direction === 'in' && c.from && <><CallArrow /><YourNumber e164={c.from} title="The number of yours they called" /></>}
         <span className="num">{timer}</span>
         {c.muted && <span className="badge">Muted</span>}
         {lead?.hold && <span className="badge">Lead on hold</span>}
@@ -134,23 +148,10 @@ export function CallBar() {
         <button className="btn danger small" onClick={() => phone.hangup()}>Hang up <kbd>{k('hangup')}</kbd></button>
       </>
     );
-  } else if (look === 'next' && p.autoDial && t) {
-    // Date.now(), not `now`: the first frame of a new countdown comes before the clock ticks.
-    const left = Math.max(0, Math.ceil((p.autoDial.at - Date.now()) / 1000));
-    body = (
-      <>
-        <span className="what">Next:</span>
-        <Who name={t.name} number={t.number} leadId={t.leadId} />
-        <span className="countdown" role="timer">Calling in {left}s</span>
-        <span className="grow" />
-        <button className="btn primary small call-btn" onClick={() => phone.callNow()}><PhoneIcon /> Call now <kbd>{k('dial')}</kbd></button>
-        <button className="btn small" onClick={() => phone.stopAuto()}>Stop autodialer <kbd>{k('pause_dial')}</kbd></button>
-      </>
-    );
   } else if (look === 'ended' && c) {
     body = (
       <>
-        <span className="what">{endedWords(c)}</span>
+        <span className="what" title={endedWords(c)}>{endedWords(c)}</span>
         {c.name && <span className="muted">{c.name}</span>}
         <span className="grow" />
       </>
@@ -159,11 +160,10 @@ export function CallBar() {
     body = (
       <>
         {look === 'error' ? (
-          <span className="what" role="alert">{p.error}</span>
+          <span className="what" role="alert" title={`${p.error} (all of it is in the notifications bell)`}>{p.error}</span>
         ) : (
           <span className="what">{p.provider === 'fake' ? 'Practice phone' : p.provider ? 'Phone ready' : 'Phone starting…'}</span>
         )}
-        {p.autoOn && look === 'idle' && <span className="badge" title={`The next lead is called after each save or skip (${k('pause_dial')} stops it)`}>Autodialer on</span>}
         {p.provider === 'fake' && look === 'idle' && <span className="muted" title="Save your Twilio keys in Settings → Calling to make real calls">Twilio isn't set up yet</span>}
         <span className="grow" />
         {look === 'error' && <button className="btn small" onClick={() => phone.clearError()}>Close</button>}
