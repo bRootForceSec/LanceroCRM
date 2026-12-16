@@ -52,10 +52,9 @@ function Checklist({ n }: { n: CallerNumber }) {
 }
 
 export function NumbersPage() {
-  const { meta, reloadMeta, toast, calling } = useApp();
+  const { meta, reloadMeta, toast } = useApp();
   /** New number: open, replacing this number (or none). */
   const [buying, setBuying] = useState<{ replaces: CallerNumber | null } | null>(null);
-  const computer = calling?.settings.dial_method === 'computer';
   const [number, setNumber] = useState('');
   const [label, setLabel] = useState('');
   const [stats, setStats] = useState<Map<string, Stats>>(new Map());
@@ -132,7 +131,7 @@ export function NumbersPage() {
                     if (reason !== null) void update(n, { status: 'retired', retire_reason: reason });
                   }}>Retire</button>
                 )}
-                {computer && n.status !== 'retired' && <button className="btn small" onClick={() => setBuying({ replaces: n })} title="Buy a new number and retire this one as burned">Replace</button>}
+                {n.status !== 'retired' && <button className="btn small" onClick={() => setBuying({ replaces: n })} title="Buy a new number and retire this one as burned">Replace</button>}
                 <button className="btn small" onClick={() => setOpen(open === n.id ? null : n.id)} aria-expanded={open === n.id}>Checklist</button>
                 {n.retire_reason && n.status === 'retired' && <div className="muted small">{n.retire_reason}</div>}
               </td>
@@ -153,14 +152,14 @@ export function NumbersPage() {
         <h2>Your caller ID numbers</h2>
         <p className="help">
           The numbers you call from. Each call records which one you used. "Checklist" keeps the dates of the reputation checks you do by hand.
-          {computer && ' New number buys one on Twilio; "Replace" on a number buys one and retires that number as burned (a Twilio number keeps ringing here for 14 days, then goes back to Twilio).'}
+          {' New number buys one on Twilio; "Replace" on a number buys one and retires that number as burned (a Twilio number keeps ringing here for 14 days, then goes back to Twilio).'}
         </p>
         {buying && <NewNumberDialog replaces={buying.replaces} onDone={() => setBuying(null)} onClose={() => setBuying(null)} />}
         <div className="row" style={{ alignItems: 'flex-end' }}>
           <label className="field"><span>Number</span><input value={number} onChange={(e) => setNumber(e.target.value)} placeholder="(614) 555-0199" /></label>
           <label className="field"><span>Label</span><input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Sideline" /></label>
           <button className="btn primary" onClick={add} disabled={!number.trim()}>Add number</button>
-          {computer && <button className="btn" onClick={() => setBuying({ replaces: null })}>New number</button>}
+          <button className="btn" onClick={() => setBuying({ replaces: null })}>New number</button>
         </div>
       </div>
       {numbersTable(current)}
