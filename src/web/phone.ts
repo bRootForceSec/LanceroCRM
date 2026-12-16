@@ -183,29 +183,29 @@ type TwilioCall = import('@twilio/voice-sdk').Call;
 /** A Twilio call's events, in our words. */
 function follow(call: TwilioCall, on: (e: LineEvent) => void) {
   const sid = () => call.parameters?.CallSid ?? null;
-  call.on('ringing', () => on({ state: 'ringing', sid: sid() }));
-  call.on('accept', () => on({ state: 'answered', sid: sid() }));
-  call.on('disconnect', () => on({ state: 'ended', sid: sid() }));
-  call.on('cancel', () => on({ state: 'ended', sid: sid() }));
-  call.on('reject', () => on({ state: 'ended', sid: sid() }));
-  call.on('error', (e: { message?: string; code?: number }) => on({
+  // The lead's phone company sends its ringing sound only sometimes ("early media"); when it doesn't, ring here.
+  let quiet: (() => void) | null = null;
+  const hush = () => { quiet?.(); quiet = null; };
+  call.on('ringing', (hasEarlyMedia: boolean) => {
+    if (!hasEarlyMedia && !quiet) quiet = ringback();
+    on({ state: 'ringing', sid: sid() });
+  });
+  call.on('accept', () => { hush(); on({ state: 'answered', sid: sid() }); });
+  call.on('disconnect', () => { hush(); on({ state: 'ended', sid: sid() }); });
+  call.on('cancel', () => { hush(); on({ state: 'ended', sid: sid() }); });
+  call.on('reject', () => { hush(); on({ state: 'ended', sid: sid() }); });
+  call.on('error', (e: { message?: string; code?: number }) => { hush(); on({
     state: 'failed',
     sid: sid(),
     // 31005: Twilio hung up before dialing, and only its own error log says why.
     error: `${e.message ?? 'the call failed'}${e.code === 31005 ? '. Settings → Calling → "Check they work" shows why Twilio hung up.' : ''}`,
-  }));
+  }); });
   return { hangup: () => call.disconnect(), mute: (m: boolean) => call.mute(m), digits: (d: string) => call.sendDigits(d) };
 }
 
 /** A request that never reached the CRM's server says so, rather than the browser's "Failed to fetch". */
 const unreachable = (e: Error) => (e instanceof TypeError ? "Can't reach the CRM server. Is its window still open?" : e.message);
 
-/**
- * A 3-way call (shared/phone.ts `outgoing_3way`): your call is in the room as soon as Twilio picks it up, so its own
- * "accept" isn't the lead answering. The server calls the lead into the room, and the lead's call, checked every
- * second, says ringing, answered and how it ended. When the lead hangs up and nobody you added is still on, your call
- * ends too. With the old 1-to-1 Bin still on the TwiML App, the call goes on as a 1-to-1 call and says so.
- */
 /**
  * A US ringing tone (440 + 480 Hz, 2 s on, 4 s off) on the speaker you picked, until the returned stop is called. In a
  * 3-way room you'd hear nothing while the lead's phone rings: the room is quiet and the lead isn't in it yet.
@@ -232,6 +232,12 @@ function ringback(): () => void {
   return () => void ctx.close();
 }
 
+/**
+ * A 3-way call (shared/phone.ts `outgoing_3way`): your call is in the room as soon as Twilio picks it up, so its own
+ * "accept" isn't the lead answering. The server calls the lead into the room, and the lead's call, checked every
+ * second, says ringing, answered and how it ended. When the lead hangs up and nobody you added is still on, your call
+ * ends too. With the old 1-to-1 Bin still on the TwiML App, the call goes on as a 1-to-1 call and says so.
+ */
 function inRoom(call: TwilioCall, dialId: string, on: (e: LineEvent) => void, opts: DialOpts): Line {
   const base = `/phone/dials/${dialId}`;
   let poll: ReturnType<typeof setInterval> | null = null;
