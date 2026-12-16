@@ -122,6 +122,12 @@ test('call from the computer with the practice phone, redial, hang up, save', as
   await page.keyboard.press('n');
   await expect(page.locator('.lead-name')).not.toHaveText(first);
   const second = (await page.locator('.lead-name').innerText()).trim();
+  // Onspot!: the appointment is set for now and the popup goes straight on to how it went.
+  await page.keyboard.press('o');
+  await expect(page.locator('.undo-bar')).toContainText('Onspot!');
+  await expect(pop.getByRole('group', { name: 'Appointment outcome' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(pop).toHaveCount(0);
   await expect(bar).toContainText(second);
   await page.waitForTimeout(1000);
   await expect(bar).toHaveClass(/idle/);

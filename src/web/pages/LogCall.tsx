@@ -252,7 +252,8 @@ export function LogCall({
       });
       if (numberId) setStored(LAST_NUMBER_KEY, numberId);
       setButton(null);
-      setOpen(false);
+      // Onspot!: straight on to how the appointment went, so the popup stays open with the appointment buttons.
+      setOpen(spot);
       setDay('');
       setTime('');
       setMinutes('');
