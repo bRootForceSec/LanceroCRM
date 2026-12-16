@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { notify } from './notifications';
-import { api, newKey } from './api';
+import { api, fmtPhone, newKey } from './api';
 import { getStored, setStored } from './storage';
 import { INCOMING_RING_SECONDS, legDone, type DialStarted, type DialState, type LegStatus, type PhoneProviderName, type PhoneToken, type RoomStatus } from '../shared/phone';
 
@@ -489,8 +489,25 @@ export const phone = {
       if (e.state === 'ringing') setCall({ state: 'ringing' });
       else if (e.state === 'answered') setCall({ state: 'answered', answeredAt: Date.now() });
       else if (snap.call.state !== 'ended' && snap.call.state !== 'failed') {
+        const quick = !snap.call.answeredAt && !snap.call.byYou && Date.now() - snap.call.startedAt < 10_000;
         setCall({ state: e.state, endedAt: Date.now(), error: e.error ?? null, cause: e.cause ?? null });
-        if (e.state === 'failed') notify(`Call to ${name ?? to} didn't go through: ${e.error ?? 'the call failed'}`, 'call', leadId);
+        // Ended at once, nobody answered: ask Twilio how the lead's side ended, to say why in words, not "31005".
+        if (quick && e.sid) {
+          const from = started.from_e164;
+          setTimeout(() => {
+            api.get<{ lead_status: string | null; seconds: number | null }>('/phone/why-ended', { call_sid: e.sid! })
+              .then((w) => {
+                if (w.lead_status !== 'busy' && w.lead_status !== 'failed') {
+                  if (e.state === 'failed') notify(`Call to ${name ?? to} didn't go through: ${e.error ?? 'the call failed'}`, 'call', leadId);
+                  return;
+                }
+                const why = `${name ?? fmtPhone(to)}'s line was busy, or their phone company refused calls from ${fmtPhone(from) || 'this number'} (new or flagged numbers get blocked). Try another number.`;
+                if (snap.call?.dialId === id) setCall({ state: 'failed', error: why });
+                notify(`Didn't go through: ${why}`, 'call', leadId);
+              })
+              .catch(() => { if (e.state === 'failed') notify(`Call to ${name ?? to} didn't go through: ${e.error ?? 'the call failed'}`, 'call', leadId); }); // the plain reason is still noted
+          }, 1500);
+        } else if (e.state === 'failed') notify(`Call to ${name ?? to} didn't go through: ${e.error ?? 'the call failed'}`, 'call', leadId);
       }
       report(id, e);
     };

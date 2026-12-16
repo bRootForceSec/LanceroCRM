@@ -604,6 +604,16 @@ export class Phone {
    * You hung up on someone who called you: ends their side of the call too. Otherwise Twilio carries on with the
    * "incoming" Bin and reads them your voicemail greeting.
    */
+  /**
+   * Why a call ended before anyone answered: how Twilio's call to the lead ended. "busy" or "failed" at 0 seconds,
+   * right away, is almost always their phone company refusing your caller ID (Twilio can't tell a real busy line apart).
+   */
+  async whyEnded(input: unknown): Promise<{ lead_status: string | null; seconds: number | null }> {
+    const { call_sid } = z.object({ call_sid: z.string().regex(/^CA[0-9a-f]{32}$/i, 'not a Twilio call id') }).parse(input);
+    const leg = (await this.api().childCalls(call_sid)).sort((a, b) => (Date.parse(b.start_time ?? '') || 0) - (Date.parse(a.start_time ?? '') || 0))[0];
+    return { lead_status: leg?.status ?? null, seconds: leg?.duration != null ? Number(leg.duration) : null };
+  }
+
   /** Your recorded voicemail greeting (a WAV file): put on your Twilio account, then played by the incoming Bin. */
   async saveGreeting(wav: Buffer): Promise<PhoneStatus> {
     if (wav.length < 1000 || wav.length > 8 * 1024 * 1024 || wav.toString('ascii', 0, 4) !== 'RIFF' || wav.toString('ascii', 8, 12) !== 'WAVE') {

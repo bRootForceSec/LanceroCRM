@@ -298,6 +298,13 @@ describe('calling from the computer', () => {
     expect(reads()).toBe(before);
   });
 
+  it('says how the lead\'s side of a call ended, for a call refused at once', async () => {
+    await setUpTwilio();
+    twilio.calls.set(sid(7), { parent: { sid: sid(7), status: 'completed' }, children: [{ sid: 'CAchild7', status: 'busy', start_time: t(0), end_time: t(0), duration: '0' }] });
+    expect(await phone.whyEnded({ call_sid: sid(7) })).toEqual({ lead_status: 'busy', seconds: 0 });
+    await expect(phone.whyEnded({ call_sid: 'nope' })).rejects.toThrow();
+  });
+
   it('lists only the numbers on your Twilio account as caller IDs, not verified ones, and none to filter by without Twilio', async () => {
     expect(await phone.callerIds()).toEqual({ checked: false, e164s: [] });
     await setUpTwilio();

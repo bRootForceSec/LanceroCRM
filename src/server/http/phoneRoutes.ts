@@ -39,6 +39,7 @@ export function registerPhoneRoutes(app: FastifyInstance, deps: { db: DB; phone:
   // 3-way calls: the room for a dial (calling the lead into it, who's in it, adding someone, hold, dropping, hanging up).
   app.post('/api/phone/dials/:id/lead', async (req) => phone.callLead(idParam.parse(req.params).id, req.body));
   app.get('/api/phone/dials/:id/room', async (req) => phone.room(idParam.parse(req.params).id));
+  app.get('/api/phone/why-ended', async (req) => phone.whyEnded(req.query));
   app.post('/api/phone/dials/:id/room/add', async (req) => phone.addCaller(idParam.parse(req.params).id, req.body));
   app.post('/api/phone/dials/:id/room/hold', async (req) => phone.hold(idParam.parse(req.params).id, req.body));
   app.post('/api/phone/dials/:id/room/drop', async (req) => phone.drop(idParam.parse(req.params).id, req.body));
