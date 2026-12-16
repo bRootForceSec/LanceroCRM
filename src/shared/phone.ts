@@ -171,9 +171,10 @@ export function twimlBins(identity: string, greeting: string = DEFAULT_GREETING,
       '<?xml version="1.0" encoding="UTF-8"?>\n<Response>\n  <Dial callerId="{{CallerId}}" answerOnBridge="true" timeout="30">\n    <Number>{{To}}</Number>\n  </Dial>\n</Response>',
     incoming:
       `<?xml version="1.0" encoding="UTF-8"?>\n<Response>\n` +
-      `  <Dial answerOnBridge="true" timeout="${INCOMING_RING_SECONDS}">\n    <Client>${identity}</Client>\n  </Dial>\n` +
-      // A moment of quiet first: the caller's phone only starts hearing once Twilio answers, which is now.
-      `  <Pause length="2"/>\n` +
+      // Answered straight away (no answerOnBridge), so the caller's sound is connected while Twilio rings you: answered
+      // only once the ringing ends, their phone took seconds to connect and they missed the start of the greeting.
+      `  <Dial timeout="${INCOMING_RING_SECONDS}">\n    <Client>${identity}</Client>\n  </Dial>\n` +
+      `  <Pause length="1"/>\n` +
       (greetingUrl ? `  <Play>${xml(greetingUrl)}</Play>\n` : `  <Say voice="Polly.Matthew">${xml(greeting)}</Say>\n`) +
       `  <Record maxLength="${VOICEMAIL_MAX_SECONDS}" timeout="5" playBeep="true" trim="trim-silence" action="${HANGUP_TWIML}" method="GET"/>\n</Response>`,
   };

@@ -36,10 +36,10 @@ describe('your own voicemail greeting', () => {
     expect(seen).toContain('POST /ZS1/Environments/ZE1/Deployments BuildSid=ZB1');
   });
 
-  it('the incoming Bin waits a moment, then plays your recording (or reads the greeting)', () => {
+  it('the incoming Bin waits a moment (answered from the start, so nothing is cut off), then plays your recording (or reads the greeting)', () => {
     const own = twimlBins('crm', 'Hi there', 'https://x.twil.io/voicemail-greeting.wav').incoming;
-    expect(own).toContain('<Pause length="2"/>\n  <Play>https://x.twil.io/voicemail-greeting.wav</Play>');
+    expect(own).toContain('<Pause length="1"/>\n  <Play>https://x.twil.io/voicemail-greeting.wav</Play>');
     expect(own).not.toContain('<Say');
-    expect(twimlBins('crm', 'Hi there').incoming).toContain('<Pause length="2"/>\n  <Say voice="Polly.Matthew">Hi there</Say>');
+    expect(twimlBins('crm', 'Hi there').incoming).toContain('<Pause length="1"/>\n  <Say voice="Polly.Matthew">Hi there</Say>');
   });
 });
