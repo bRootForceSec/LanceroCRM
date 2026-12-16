@@ -91,6 +91,9 @@ test('call from the computer with the practice phone, redial, hang up, save', as
   // Redial (the bar's Call button, above the popup), which closes the popup: it answers, you talk, hang up.
   await bar.getByRole('button', { name: `Call ${first}` }).click();
   await expect(bar).toContainText('On a call:', { timeout: 10_000 });
+  // Your caller ID, an arrow, then who you're calling.
+  await expect(bar.locator('.from-id')).toContainText('(614) 555-0199');
+  await expect(bar.locator('.call-arrow')).toBeVisible();
   await expect(pop).toHaveCount(0);
   await bar.getByRole('button', { name: 'Keypad' }).click();
   await expect(page.getByLabel('Keypad').getByRole('button', { name: '5' })).toBeVisible();

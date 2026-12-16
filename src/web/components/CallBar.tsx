@@ -61,7 +61,7 @@ function Who({ name, number, leadId }: { name: string | null; number: string; le
 }
 
 export function CallBar() {
-  const { calling, openLead, keys, toast } = useApp();
+  const { calling, openLead, keys, toast, meta } = useApp();
   const p = usePhone();
   const [now, setNow] = useState(Date.now());
   const [panel, setPanel] = useState<'none' | 'audio' | 'keypad' | 'three' | 'missed'>('none');
@@ -111,6 +111,16 @@ export function CallBar() {
     body = (
       <>
         <span className="what">{c.direction === 'in' ? 'They called:' : c.state === 'answered' ? 'On a call:' : 'Calling:'}</span>
+        {c.direction === 'out' && c.from && (() => {
+          // Your caller ID on this call, then an arrow to who you're calling.
+          const mine = meta?.numbers.find((n) => n.e164 === c.from);
+          return (
+            <>
+              <span className="from-id" title="The number you're calling from">{mine?.label ? `${mine.label} — ` : ''}{fmtPhone(c.from)}</span>
+              <svg className="call-arrow" viewBox="0 0 28 12" width="28" height="12" aria-label="to"><path d="M1 6h22M18 1.5 25 6l-7 4.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            </>
+          );
+        })()}
         <Who name={c.name} number={c.to} leadId={c.leadId} />
         <span className="num">{timer}</span>
         {c.muted && <span className="badge">Muted</span>}
