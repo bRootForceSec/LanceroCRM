@@ -604,6 +604,14 @@ export class Phone {
    * You hung up on someone who called you: ends their side of the call too. Otherwise Twilio carries on with the
    * "incoming" Bin and reads them your voicemail greeting.
    */
+  /** Which of your numbers someone ringing the CRM called, with its label, for the call bar. */
+  async incomingTo(input: unknown): Promise<{ to_e164: string | null; label: string | null }> {
+    const { call_sid } = z.object({ call_sid: z.string().regex(/^CA[0-9a-f]{32}$/i, 'not a Twilio call id') }).parse(input);
+    const to = await this.api().calledNumber(call_sid);
+    const row = to ? (this.db.prepare('SELECT label FROM caller_number WHERE e164 = ?').get(to) as { label: string | null } | undefined) : undefined;
+    return { to_e164: to, label: row?.label ?? null };
+  }
+
   async endIncoming(input: unknown): Promise<{ ok: true }> {
     const { call_sid } = z.object({ call_sid: z.string().regex(/^CA[0-9a-f]{32}$/i, 'not a Twilio call id') }).parse(input);
     const api = this.api();

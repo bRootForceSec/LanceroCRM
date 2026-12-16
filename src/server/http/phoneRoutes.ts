@@ -56,6 +56,7 @@ export function registerPhoneRoutes(app: FastifyInstance, deps: { db: DB; phone:
 
   // Calls to your numbers: answered, missed, voicemails (read from Twilio every minute), and hanging up on one.
   app.post('/api/phone/incoming/end', async (req) => phone.endIncoming(req.body));
+  app.get('/api/phone/incoming/to', async (req) => phone.incomingTo(req.query));
   app.get('/api/phone/calls-in', async (req) => {
     const q = z.object({ from: z.string().max(40), to: z.string().max(40) }).parse(req.query);
     return callsInBetween(db, q.from, q.to);

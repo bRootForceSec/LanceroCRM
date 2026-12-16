@@ -42,7 +42,7 @@ class FakeTwilio {
       this.ended.push(one[1]!);
       return ok({});
     }
-    if (one) return ok({ sid: one[1], parent_call_sid: one[1] === sid(99) ? sid(1) : null });
+    if (one) return ok({ sid: one[1], parent_call_sid: one[1] === sid(99) ? sid(1) : null, to: one[1] === sid(1) ? '+16145550199' : 'client:crm' });
     return { ok: false, status: 404, json: async () => ({}), text: async () => '' };
   };
 }
@@ -148,6 +148,11 @@ describe('calls to your numbers', () => {
     await phone.endIncoming({ call_sid: sid(99) });
     expect(twilio.ended).toEqual([sid(1)]);
     await expect(phone.endIncoming({ call_sid: 'nope' })).rejects.toThrow();
+  });
+
+  it('says which of your numbers a caller dialed, with its label', async () => {
+    expect(await phone.incomingTo({ call_sid: sid(99) })).toEqual({ to_e164: '+16145550199', label: 'Line A' });
+    await expect(phone.incomingTo({ call_sid: 'nope' })).rejects.toThrow();
   });
 
   it('does nothing before Twilio is set up', async () => {

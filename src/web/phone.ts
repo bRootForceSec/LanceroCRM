@@ -61,7 +61,7 @@ export interface PhoneSnapshot {
   /** The call on now, or the last one (until the next dial). */
   call: LiveCall | null;
   /** Someone calling you, not answered yet: their number, and the lead it's from if one has it. */
-  incoming: { from: string; leadId: string | null; name: string | null; since: number } | null;
+  incoming: { from: string; leadId: string | null; name: string | null; since: number; to?: string | null } | null;
   /** The lead the Call button calls, while the Calling screen shows one. */
   target: CallTarget | null;
   inputs: AudioDevice[];
@@ -98,6 +98,8 @@ interface DialOpts {
 /** A call ringing in, as a backend gives it. */
 interface Ring {
   from: string;
+  /** Twilio's id for this leg, to look up which of your numbers they called. */
+  callSid?: string;
   accept(on: (e: LineEvent) => void): Line;
   reject(): void;
   /** The caller gave up (or the call was taken elsewhere) before you answered. */
@@ -285,6 +287,7 @@ async function twilioBackend(token: Extract<PhoneToken, { provider: 'twilio' }>,
   device.on('incoming', (call: TwilioCall) => {
     incoming({
       from: call.parameters?.From ?? '',
+      callSid: call.parameters?.CallSid,
       accept(on) {
         const line = follow(call, on);
         call.accept();
@@ -360,6 +363,12 @@ function onRing(r: Ring) {
   ringing = r;
   const since = Date.now();
   set({ incoming: { from: r.from, leadId: null, name: null, since } });
+  // Which of your numbers they called (Twilio says so only on the caller's side of the call).
+  if (r.callSid) {
+    api.get<{ to_e164: string | null }>('/phone/incoming/to', { call_sid: r.callSid })
+      .then(({ to_e164 }) => { if (ringing === r && snap.incoming) set({ incoming: { ...snap.incoming, to: to_e164 } }); })
+      .catch((e: Error) => notify(`Couldn't tell which of your numbers they called: ${e.message}`, 'call'));
+  }
   r.onGone(() => {
     if (ringing !== r) return;
     ringing = null;
@@ -370,7 +379,7 @@ function onRing(r: Ring) {
   api.get<{ rows: { id: string; first_name: string | null; last_name: string | null }[] }>('/leads', { search: digits })
     .then(({ rows }) => {
       const l = rows[0];
-      if (l && ringing === r) set({ incoming: { from: r.from, leadId: l.id, name: [l.first_name, l.last_name].filter(Boolean).join(' ') || null, since } });
+      if (l && ringing === r && snap.incoming) set({ incoming: { ...snap.incoming, leadId: l.id, name: [l.first_name, l.last_name].filter(Boolean).join(' ') || null } });
     })
     .catch((e: Error) => set({ error: `Couldn't look up who's calling: ${e.message}` }));
 }
@@ -515,7 +524,7 @@ export const phone = {
     ringing = null;
     if (phone.live()) phone.hangup();
     const at = Date.now();
-    set({ incoming: null, error: null, call: { dialId: null, leadId: who.leadId, name: who.name, direction: 'in', to: who.from, from: null, state: 'answered', startedAt: at, answeredAt: at, endedAt: null, muted: false, error: null, byYou: false, cause: null, room: null } });
+    set({ incoming: null, error: null, call: { dialId: null, leadId: who.leadId, name: who.name, direction: 'in', to: who.from, from: who.to ?? null, state: 'answered', startedAt: at, answeredAt: at, endedAt: null, muted: false, error: null, byYou: false, cause: null, room: null } });
     line = r.accept((e) => {
       if (snap.call?.direction !== 'in' || snap.call.startedAt !== at) return;
       if ((e.state === 'ended' || e.state === 'failed') && snap.call?.state === 'answered') setCall({ state: e.state, endedAt: Date.now(), error: e.error ?? null });

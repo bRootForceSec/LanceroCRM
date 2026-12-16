@@ -343,6 +343,12 @@ export class TwilioApi {
     return (await this.get<TwilioCall>(`/Calls/${callSid}.json`)).parent_call_sid ?? callSid;
   }
 
+  /** Which of your numbers a call that rang the CRM was made to: the "to" of the caller's side. */
+  async calledNumber(callSid: string): Promise<string | null> {
+    const parent = await this.parentOf(callSid);
+    return (await this.get<TwilioCall>(`/Calls/${parent}.json`)).to ?? null;
+  }
+
   // ---------- 3-way calls: a conference room per dial, named for the dial ----------
 
   /** Calls a number into the room (made if it isn't there yet), from your caller ID, letting you hear it ring. */
