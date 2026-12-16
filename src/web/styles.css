@@ -63,6 +63,16 @@ a { color: var(--accent); }
 .topbar .stats b { color: var(--text); }
 .topbar .stats { flex-wrap: wrap; row-gap: 2px; }
 .topbar .appt-stats { display: flex; gap: 14px; padding-left: 14px; border-left: 1px solid var(--border); }
+@media (max-width: 760px) {
+  /* A narrow window: the tabs keep to one line that scrolls sideways, and today's numbers sit closer, so the outcome
+     buttons below stay on screen. (The numbers can't scroll: the notifications panel opens out of them.) */
+  .topbar nav { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; scrollbar-width: none; }
+  .topbar nav button { flex: none; }
+  .topbar .stats, .topbar .appt-stats { gap: 8px; }
+  .topbar .appt-stats { padding-left: 8px; }
+  /* The caller ID box says which number it is; its heading is kept for screen readers only. */
+  .log-box .caller-id > span:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
 .page { flex: 1; overflow: auto; padding: 12px; }
 
 .calling { display: grid; grid-template-columns: minmax(220px, 19%) minmax(0, 1fr) minmax(340px, 40%); gap: 10px; height: 100%; padding: 10px; overflow: hidden; }
