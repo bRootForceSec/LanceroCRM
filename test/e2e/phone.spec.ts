@@ -177,6 +177,10 @@ test('call from the computer with the practice phone, redial, hang up, save', as
   await dlg.screenshot({ path: 'test-results/new-number-town.png' });
   await towns.getByRole('button', { name: /^La Porte, IN/ }).click();
   await expect(dlg.getByLabel('Town or ZIP')).toHaveValue('La Porte, IN');
+  // Any distance, up to Twilio's 500 miles.
+  await dlg.getByLabel('Miles').fill('900');
+  await dlg.getByLabel('Miles').press('Enter');
+  await expect(dlg.getByLabel('Miles')).toHaveValue('500');
   await dlg.getByRole('button', { name: 'Close' }).click();
   await expect(page.getByRole('cell', { name: '(614) 555-0199' })).toBeVisible();
 });

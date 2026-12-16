@@ -32,6 +32,7 @@ export function NewNumberDialog({ replaces, onDone, onClose }: {
   const [matches, setMatches] = useState<Town[]>([]);
   const [town, setTown] = useState<Town | null>(null);
   const [miles, setMiles] = useState(10);
+  const [custom, setCustom] = useState('');
   const [where, setWhere] = useState('');
   useEffect(() => {
     if (town || typed.trim().length < 2) return setMatches([]);
@@ -54,6 +55,14 @@ export function NewNumberDialog({ replaces, onDone, onClose }: {
   };
   const search = async (code = area) => {
     if (/^\d{3}$/.test(code)) await look({ area_code: code }, code);
+  };
+  /** The miles you typed: any distance up to Twilio's 500. */
+  const applyCustom = () => {
+    const m = Math.min(500, Math.round(Number(custom)));
+    if (!(m >= 1)) return;
+    setCustom(String(m));
+    setMiles(m);
+    if (town) near(town, m);
   };
   const near = (t: Town, m = miles) => {
     setTown(t);
@@ -114,12 +123,19 @@ export function NewNumberDialog({ replaces, onDone, onClose }: {
           )}
         </label>
         <span className="row" role="group" aria-label="How far" style={{ gap: 4 }}>
-          {[IN_TOWN, 10, 25, 50].map((m) => (
+          {[IN_TOWN, 10, 25, 50, 100].map((m) => (
             <button key={m} type="button" className={`btn small ${miles === m ? 'primary' : ''}`} aria-pressed={miles === m} disabled={busy}
-              onClick={() => { setMiles(m); if (town) near(town, m); }}>
+              onClick={() => { setMiles(m); setCustom(''); if (town) near(town, m); }}>
               {m === IN_TOWN ? 'In town' : `${m} mi`}
             </button>
           ))}
+          {/* Any distance: Twilio's own limit is 500 miles. */}
+          <label className="choice-inline">or
+            <input type="number" aria-label="Miles" min={1} max={500} style={{ width: 70, margin: '0 4px' }} placeholder="mi"
+              value={custom} onChange={(e) => setCustom(e.target.value)}
+              onBlur={() => applyCustom()} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); applyCustom(); } }} />
+            mi
+          </label>
         </span>
       </div>
       {found && (found.numbers.length === 0 ? (

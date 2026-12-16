@@ -42,7 +42,7 @@ export function registerPhoneRoutes(app: FastifyInstance, deps: { db: DB; phone:
   app.get('/api/phone/numbers/available', async (req) => {
     const q = z.union([
       z.object({ area_code: z.string().regex(/^\d{3}$/, 'type a 3-digit area code') }),
-      z.object({ lat: z.coerce.number().min(-90).max(90), lng: z.coerce.number().min(-180).max(180), miles: z.coerce.number().int().min(1).max(100) }),
+      z.object({ lat: z.coerce.number().min(-90).max(90), lng: z.coerce.number().min(-180).max(180), miles: z.coerce.number().int().min(1).max(500, "Twilio searches up to 500 miles from a town") }),
     ]).parse(req.query);
     return phone.availableNumbers('area_code' in q ? q.area_code : q);
   });
