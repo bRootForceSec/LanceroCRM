@@ -832,3 +832,6 @@ tr.call-in-row td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .town-matches { margin: 2px 0 0; padding: 4px; list-style: none; min-width: 260px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, .4); }
 .town-matches button { display: block; width: 100%; text-align: left; padding: 5px 8px; border: 0; border-radius: 5px; background: transparent; color: var(--text); cursor: pointer; }
 .town-matches button:hover, .town-matches button:focus { background: var(--row-hover); }
+.label-edit { width: 150px; background: transparent; border-color: transparent; }
+.label-edit:hover, .label-edit:focus { border-color: var(--border); background: var(--panel-2); }
+:root[data-theme='lancero'] .label-edit:not(:hover):not(:focus) { background: transparent; border-color: transparent; }

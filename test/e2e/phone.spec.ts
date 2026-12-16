@@ -183,6 +183,12 @@ test('call from the computer with the practice phone, redial, hang up, save', as
   await expect(dlg.getByLabel('Miles')).toHaveValue('500');
   await dlg.getByRole('button', { name: 'Close' }).click();
   await expect(page.getByRole('cell', { name: '(614) 555-0199' })).toBeVisible();
+  // Rename a number right in the list.
+  const label = page.getByLabel('Label for (614) 555-0199');
+  await label.fill('Columbus line');
+  await label.press('Enter');
+  await page.reload();
+  await expect(page.getByLabel('Label for (614) 555-0199')).toHaveValue('Columbus line');
 });
 
 test('3-way calls with the practice phone: add a caller, hold the lead, hang up on them', async ({ page }) => {

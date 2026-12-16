@@ -95,7 +95,12 @@ export function NumbersPage() {
             return (
             <Fragment key={n.id}>
             <tr>
-              <td>{n.label}</td>
+              <td>
+                {/* Saved when you leave the box; blank is fine. */}
+                <input className="label-edit" aria-label={`Label for ${fmtPhone(n.e164)}`} defaultValue={n.label ?? ''} placeholder="Add a label" maxLength={60}
+                  onBlur={(e) => { if (e.target.value.trim() !== (n.label ?? '')) void update(n, { label: e.target.value }); }}
+                  onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+              </td>
               <td>{fmtPhone(n.e164)}</td>
               <td>{st ? `${st.calls_today} / ${st.dials_today}` : ''}</td>
               <td>{st ? `${st.calls_7d} / ${st.dials_7d}` : ''}</td>
