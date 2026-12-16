@@ -4,15 +4,15 @@ import { setStored } from '../storage';
 import { useApp } from '../App';
 import { addDays, startOfDay, ymd } from '../when';
 import { useSave } from '../pages/CallingSettingsCards';
-import { goalsReady, gradeDay, streakOf, type DayGrade, type DaysOff, type GoalDay, type Goals } from '../../shared/streak';
+import { goalsReady, gradeDay, streakOf, TIER_METRICS, TIER_NAMES, tierReached, type DayGrade, type DaysOff, type GoalDay, type Goals, type Tiers } from '../../shared/streak';
 
 // The goal streak (Analytics → Streak): a square for each day, colored by how many of your four daily goals you hit,
 // and the run of days you hit all four. Days off (weekly, or picked dates, upcoming ones too) don't break it.
 
-interface StreakData { goals: Goals; days_off: DaysOff; since: string | null; days: GoalDay[] }
+interface StreakData { goals: Goals; tiers: Tiers; days_off: DaysOff; since: string | null; days: GoalDay[] }
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const GRADE_WORDS: Record<string, string> = { 4: 'all 4 goals', 3: '3 goals', 2: '2 goals', 1: '1 goal', 0: 'no goals', off: 'day off', later: '' };
+const GRADE_WORDS: Record<string, string> = { x: 'missed dials', 0: 'hit dials', 1: 'Bronze', 2: 'Silver', 3: 'Gold', 4: 'Platinum', off: 'day off', later: '' };
 const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /** Your days from `weeks` weeks back (from a Sunday) to `ahead` weeks on, refreshed when your calls or settings change. */
@@ -33,9 +33,9 @@ export function StreakBadge() {
   const { go } = useApp();
   const data = useStreak(52, 0);
   if (!data || !goalsReady(data.goals)) return null;
-  const n = streakOf(data.days, data.goals, data.days_off, ymd(new Date()), data.since);
+  const n = streakOf(data.days, data.goals, data.tiers, data.days_off, ymd(new Date()), data.since);
   return (
-    <button type="button" className="stat streak-badge" title="Days in a row you hit every daily goal (days off don't break it): click to see your days"
+    <button type="button" className="stat streak-badge" title="Days in a row you hit your dial goal (days off don't break it): click to see your days"
       onClick={() => { setStored('mpcrm.analytics.tab', 'streak'); window.dispatchEvent(new CustomEvent('mpcrm:analytics-tab', { detail: 'streak' })); go('analytics'); }}>
       🔥 <b>{n}</b>
     </button>
@@ -52,8 +52,8 @@ export function StreakView() {
   if (!goalsReady(data.goals)) {
     return (
       <div className="card">
-        <h2>Goal streak</h2>
-        <p>Set all four daily goals (dials, pickups, appts set and presentations) to start your streak.</p>
+        <h2>Streak</h2>
+        <p>Set your daily dial goal to start your streak.</p>
         <button className="btn primary" onClick={() => go('settings')}>Set your goals</button>
       </div>
     );
@@ -63,17 +63,18 @@ export function StreakView() {
   const setOff = (days_off: DaysOff) => void save({ ...calling.settings, days_off });
   const toggleDate = (day: string) =>
     setOff({ ...off, dates: off.dates.includes(day) ? off.dates.filter((d) => d !== day) : [...off.dates, day].sort() });
-  const grades = data.days.map((d) => ({ d, g: gradeDay(d, data.goals, off, today, data.since) }));
-  const n = streakOf(data.days, data.goals, off, today, data.since);
-  const green = grades.filter((x) => x.g === 4).length;
-  const g = data.goals;
-  const lines = (d: GoalDay) => [
-    { label: 'Dials', n: d.dials, goal: g.dials ?? 0 },
-    { label: 'Pickups', n: d.pickups, goal: g.contacts ?? 0 },
-    { label: 'Appts set', n: d.appts, goal: g.appointments ?? 0 },
-    { label: 'Presentations', n: d.prezis, goal: g.presentations ?? 0 },
-  ];
-  const words = (d: GoalDay) => `${d.day.slice(5)}: ${lines(d).map((l) => `${l.n}/${l.goal} ${l.label} ${l.n >= l.goal ? 'hit' : 'missed'}`).join(', ')}`;
+  const grades = data.days.map((d) => ({ d, g: gradeDay(d, data.goals, data.tiers, off, today, data.since) }));
+  const n = streakOf(data.days, data.goals, data.tiers, off, today, data.since);
+  const hits = grades.filter((x) => typeof x.g === 'number').length;
+  const goal = data.goals.dials ?? 0;
+  /** The tier one number reached that day, by name ('' for none). */
+  const tierOf = (d: GoalDay, key: (typeof TIER_METRICS)[number]['key']) => {
+    const set = data.tiers[key].some((x) => x != null);
+    const t = tierReached(d[key], data.tiers[key]);
+    return set && t ? TIER_NAMES[t - 1]! : '';
+  };
+  const words = (d: GoalDay) =>
+    `${d.day.slice(5)}: ${d.dials}/${goal} dials ${d.dials >= goal ? 'hit' : 'missed'}, ${TIER_METRICS.map((m) => `${d[m.key]} ${m.label}${tierOf(d, m.key) ? ` ${tierOf(d, m.key)}` : ''}`).join(', ')}`;
   const show = (d: GoalDay, grade: DayGrade) => (e: React.SyntheticEvent<HTMLElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     setTip({ d, grade, x: r.left + r.width / 2, y: r.top });
@@ -82,7 +83,7 @@ export function StreakView() {
     <div className="card streak-card">
       <div className="row streak-head">
         <div className="streak-count"><span aria-hidden="true">🔥</span> <b>{n}</b> day{n === 1 ? '' : 's'} in a row</div>
-        <span className="muted">{green} day{green === 1 ? '' : 's'} with every goal in the last 6 months</span>
+        <span className="muted">{hits} day{hits === 1 ? '' : 's'} at {goal}+ dials in the last 6 months</span>
       </div>
       <div className="streak-grid" role="grid" aria-label="Your days">
         {WEEKDAYS.map((w, i) => <span key={w} className="streak-wd" style={{ gridRow: i + 1 }}>{i % 2 ? w : ''}</span>)}
@@ -90,7 +91,7 @@ export function StreakView() {
           <button key={d.day} type="button" className={`streak-day g-${grade}${d.day === today ? ' today' : ''}`}
             aria-label={words(d)} onClick={() => toggleDate(d.day)}
             onMouseEnter={show(d, grade)} onFocus={show(d, grade)} onMouseLeave={() => setTip(null)} onBlur={() => setTip(null)}>
-            {grade === 0 ? '✕' : ''}
+            {grade === 'x' ? '✕' : typeof grade === 'number' ? '✓' : ''}
           </button>
         ))}
       </div>
@@ -101,11 +102,14 @@ export function StreakView() {
             <div className="muted">{tip.grade === 'off' ? 'Day off' : 'Coming up'}</div>
           ) : (
             <div className="streak-tip-rows">
-              {lines(tip.d).map((l) => (
-                <Fragment key={l.label}>
-                  <span className="n">{l.n}/{l.goal}</span>
-                  <span>{l.label}</span>
-                  <span className={l.n >= l.goal ? 'hit' : 'miss'}>{l.n >= l.goal ? '✓' : '✕'}</span>
+              <span className="n">{tip.d.dials}/{goal}</span>
+              <span>Dials</span>
+              <span className={tip.d.dials >= goal ? 'hit' : 'miss'}>{tip.d.dials >= goal ? '✓' : '✕'}</span>
+              {TIER_METRICS.map((m) => (
+                <Fragment key={m.key}>
+                  <span className="n">{tip.d[m.key]}</span>
+                  <span>{m.label}</span>
+                  <span className={`tier-word t-${tierOf(tip.d, m.key).toLowerCase() || 'none'}`}>{tierOf(tip.d, m.key) || '–'}</span>
                 </Fragment>
               ))}
             </div>
@@ -113,7 +117,7 @@ export function StreakView() {
         </div>
       )}
       <div className="row streak-legend">
-        {([4, 3, 2, 1, 0, 'off'] as const).map((k) => <span key={k}><span className={`streak-day g-${k}`}>{k === 0 ? '✕' : ''}</span> {GRADE_WORDS[k]}</span>)}
+        {(['x', 0, 1, 2, 3, 4, 'off'] as const).map((k) => <span key={k}><span className={`streak-day g-${k}`}>{k === 'x' ? '✕' : typeof k === 'number' ? '✓' : ''}</span> {GRADE_WORDS[k]}</span>)}
       </div>
       <div className="row" style={{ marginTop: 12, gap: 10 }}>
         <span>Days I don't work:</span>

@@ -1082,7 +1082,7 @@ export function goalDays(db: DB, fromDay: string, toDay: string, tz: string) {
   }
   const s = loadCallingSettings(db);
   const first = db.prepare('SELECT min(requested_at) at FROM call WHERE voided_at IS NULL AND time_known <> 0').get() as { at: string | null };
-  return { goals: s.goals, days_off: s.days_off, since: first.at ? dayOf.format(new Date(first.at)) : null, days: [...days.values()] };
+  return { goals: s.goals, tiers: s.tiers, days_off: s.days_off, since: first.at ? dayOf.format(new Date(first.at)) : null, days: [...days.values()] };
 }
 
 /**
@@ -1116,7 +1116,8 @@ export function todayStats(db: DB, from: string, to: string, day?: string, days?
     ? { on_the_day: inRange.appointments - inRange.rescheduled, sat: inRange.sat, prezis: inRange.prezis, sales: inRange.sold }
     : null;
   const steps = loadFunnelSteps(db);
-  return { ...row, goals: loadCallingSettings(db).goals, appts, funnel, steps, formula_counts: funnelFormulaCounts(db, from, to, steps, g) };
+  const cs = loadCallingSettings(db);
+  return { ...row, goals: cs.goals, tiers: cs.tiers, appts, funnel, steps, formula_counts: funnelFormulaCounts(db, from, to, steps, g) };
 }
 
 /** What a number in the top bar counts, for the list of leads behind it. */

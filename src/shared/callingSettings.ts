@@ -43,6 +43,13 @@ const key = z.string().min(1).max(20);
 export const STARTER_CALLABLE = 'status != "appointment_set"';
 const plan = z.array(z.string().refine(isStep, 'not a follow-up step')).max(10).default([]);
 
+/** Bronze, silver, gold, platinum minimums, each higher than the one before. */
+const Tier = z
+  .array(z.number().int().min(0).max(100000).nullable())
+  .length(4)
+  .refine((t) => t.every((n, i) => n == null || t.slice(0, i).every((m) => m == null || m < n)), 'each tier needs a higher number than the one before')
+  .default([null, null, null, null]);
+
 export const CallingSettings = z.object({
   /** A condition (Python syntax) for the leads that can be called; blank means every lead with a good number, not dead. */
   callable_when: z.string().trim().max(2000).default(STARTER_CALLABLE),
@@ -111,6 +118,13 @@ export const CallingSettings = z.object({
       presentations: z.number().int().min(0).max(10000).nullable().default(null),
     })
     .default({ dials: null, contacts: null, appointments: null, presentations: null }),
+  /**
+   * Streak tiers: bronze, silver, gold and platinum minimums for pickups, appts set and presentations. A day you hit
+   * the dial goal gets the lowest tier all three reach (see streak.ts). null: no minimum set.
+   */
+  tiers: z
+    .object({ pickups: Tier, appts: Tier, prezis: Tier })
+    .default({ pickups: [null, null, null, null], appts: [null, null, null, null], prezis: [null, null, null, null] }),
   /** Days you don't work, so they don't break your goal streak: weekdays (0 Sunday to 6 Saturday) and dates (YYYY-MM-DD). */
   days_off: z
     .object({

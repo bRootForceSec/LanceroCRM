@@ -64,29 +64,32 @@ test('Settings in sections with a menu, Backups and Export side by side; no Toda
 
 });
 
-test('goal streak: needs all four goals, then a square per day; a day clicked becomes a day off', async ({ page }) => {
+test('streak: needs a dial goal, then a square per day; tiers in Settings; a day clicked becomes a day off', async ({ page }) => {
   await page.goto(launchUrl);
   await page.locator('.topbar nav').getByRole('button', { name: 'Analytics', exact: true }).click();
   await page.getByRole('tab', { name: 'Streak' }).click();
-  await expect(page.getByText('Set all four daily goals')).toBeVisible();
+  await expect(page.getByText('Set your daily dial goal')).toBeVisible();
   await page.getByRole('button', { name: 'Set your goals' }).click();
-  const goals = page.locator('.settings-grid').locator('span.row', { hasText: 'Dials' }).first();
-  for (const [name, n] of [['Dials', '100'], ['Pickups', '10'], ['Appts set', '2'], ['Presentations', '1']] as const) {
-    const input = goals.locator('span', { hasText: name }).locator('input');
-    await input.fill(n);
-    await input.blur();
-  }
+  const dials = page.locator('.settings-grid span.row', { hasText: 'Dials' }).first().locator('input');
+  await dials.fill('100');
+  await dials.blur();
+  // Tiers: bronze to platinum minimums; the top bar shows the next one to reach.
+  const tiers = page.getByRole('table', { name: 'Streak tiers' });
+  const pickupsBronze = tiers.getByRole('row', { name: /Pickups/ }).locator('input').first();
+  await pickupsBronze.fill('10');
+  await pickupsBronze.blur();
+  await expect(page.locator('.topbar .stats')).toContainText('Bronze at 10');
+  await tiers.screenshot({ path: 'test-results/streak-tiers.png' });
   await expect(page.locator('.streak-badge')).toContainText('0');
   await page.locator('.streak-badge').click();
   const today = page.locator('.streak-day.today');
   await expect(today).toHaveClass(/g-later/);
   expect(await page.locator('.streak-grid .streak-day').count()).toBeGreaterThan(150);
-  // Hovering a day shows its numbers against each goal.
+  // Hovering a day shows its dials against the goal, and the tier each number reached.
   await today.hover();
   const tip = page.getByRole('tooltip');
   await expect(tip).toContainText('0/100Dials');
-  await expect(tip).toContainText('0/1Presentations');
-  await tip.screenshot({ path: 'test-results/streak-tip.png' });
+  await expect(tip).toContainText('0Pickups');
   await today.click();
   await expect(today).toHaveClass(/g-off/);
   await page.locator('.streak-card').screenshot({ path: 'test-results/streak.png' });

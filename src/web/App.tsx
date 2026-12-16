@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import knight from './assets/lancero-knight.png';
 import { api, ApiError, type AddResult, type Meta, type SkippedLead } from './api';
 import { StreakBadge } from './components/Streak';
+import { nextTier, type Tiers } from '../shared/streak';
 import { CALL_LIST_CHANGED, SkippedDialog } from './components/CallListDialogs';
 import { CallingPage, OPENED_KEY } from './pages/CallingPage';
 import { ImportPage } from './pages/ImportPage';
@@ -178,7 +179,9 @@ interface Stats {
   human_contacts: number;
   appointments: number;
   callbacks: number;
-  goals: { dials: number | null; contacts: number | null; appointments: number | null; presentations?: number | null };
+  goals: { dials: number | null };
+  /** Streak tiers: bronze to platinum minimums for pickups, appts set and presentations. */
+  tiers?: Tiers;
   /** How today's Unitrust appointments went (null until the extension has sent any). */
   appts: { appointments: number; sat: number; prezis: number; sold: number; no_show: number; rescheduled: number; pending: number } | null;
   /** Your funnel steps, in your order, and what your formula steps counted today (by step id). */
@@ -187,7 +190,7 @@ interface Stats {
 }
 
 /** The counts on appointments (on their day), shown only on days that have some. */
-// Presentations always show (with their goal); sat and sales only on days with appointments.
+// Presentations always show (with the next tier); sat and sales only on days with appointments.
 const APPT_MEASURES: ReadonlySet<FunnelStep> = new Set(['sat', 'sales']);
 
 type TodayMeasure = 'dials' | 'leads_called' | 'pickups' | 'appts_set' | 'sat' | 'prezis' | 'sales' | 'no_show';
@@ -206,12 +209,20 @@ function TodayStats() {
     return () => clearInterval(t);
   }, [statsVersion, calling]);
   if (!s) return null;
-  const g = s.goals ?? { dials: null, contacts: null, appointments: null };
-  /** A number you can click to list today's leads behind it, with its daily goal when it has one. */
-  const Stat = ({ label, n, goal = null, measure, title }: { label: string; n: number; goal?: number | null; measure: TodayMeasure; title?: string }) => (
+  const g = s.goals ?? { dials: null };
+  /** The next streak tier for a number today ("Silver at 20"), or the top tier once it's reached. */
+  const tierNote = (n: number, key: keyof Tiers) => {
+    const mins = s.tiers?.[key];
+    if (!mins?.some((x) => x != null)) return null;
+    const next = nextTier(n, mins);
+    return next ? `${next.name} at ${next.at}` : 'Platinum';
+  };
+  /** A number you can click to list today's leads behind it, with its daily goal or next tier when it has one. */
+  const Stat = ({ label, n, goal = null, tier = null, measure, title }: { label: string; n: number; goal?: number | null; tier?: string | null; measure: TodayMeasure; title?: string }) => (
     <button type="button" className={`stat${goal && n >= goal ? ' goal-met' : ''}`} title={title ?? `Today's ${label.toLowerCase()}: click to see the leads`}
       onClick={() => setOpen({ measure, label })}>
       {label} <b>{n}</b>{goal ? <span className="muted"> / {goal}</span> : null}
+      {tier ? <span className={`muted tier-note t-${tier.split(' ')[0]!.toLowerCase()}`}> · {tier}</span> : null}
     </button>
   );
   const a = s.appts;
@@ -221,10 +232,10 @@ function TodayStats() {
     switch (st.count.measure) {
       case 'dials': return <Stat key={st.id} label={st.name} n={s.dials} goal={g.dials} measure="dials" />;
       case 'leads_called': return <Stat key={st.id} label={st.name} n={s.unique_leads} measure="leads_called" title="People called (one lead can get several dials): click to see them" />;
-      case 'pickups': return <Stat key={st.id} label={st.name} n={s.human_contacts} goal={g.contacts} measure="pickups" />;
-      case 'appts_set': return <Stat key={st.id} label={st.name} n={s.appointments} goal={g.appointments} measure="appts_set" />;
+      case 'pickups': return <Stat key={st.id} label={st.name} n={s.human_contacts} tier={tierNote(s.human_contacts, 'pickups')} measure="pickups" />;
+      case 'appts_set': return <Stat key={st.id} label={st.name} n={s.appointments} tier={tierNote(s.appointments, 'appts')} measure="appts_set" />;
       case 'sat': return <Stat key={st.id} label={st.name} n={a?.sat ?? 0} measure="sat" />;
-      case 'prezis': return <Stat key={st.id} label={st.name} n={a?.prezis ?? 0} goal={g.presentations} measure="prezis" />;
+      case 'prezis': return <Stat key={st.id} label={st.name} n={a?.prezis ?? 0} tier={tierNote(a?.prezis ?? 0, 'prezis')} measure="prezis" />;
       case 'sales': return <Stat key={st.id} label={st.name} n={a?.sold ?? 0} measure="sales" />;
     }
   };

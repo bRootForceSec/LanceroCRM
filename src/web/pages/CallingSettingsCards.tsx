@@ -6,6 +6,7 @@ import {
   buildKeyMap, conflicts, keyLabel, normKey, RESERVED, type CallingSettingsResponse,
 } from '../shortcuts';
 import { type CallingSettings, type ShortcutAction } from '../../shared/callingSettings';
+import { TIER_METRICS, TIER_NAMES } from '../../shared/streak';
 
 // Settings for the Calling screen: dialing, goals, alerts and shortcuts.
 
@@ -67,13 +68,31 @@ export function CallingCard() {
           ))}
         </span>
 
-        <label>Daily goals</label>
-        <span className="row">
-          <span>Dials <NumberField value={s.goals.dials} allowBlank onSave={(n) => set({ goals: { ...s.goals, dials: n } })} /></span>
-          <span>Pickups <NumberField value={s.goals.contacts} allowBlank onSave={(n) => set({ goals: { ...s.goals, contacts: n } })} /></span>
-          <span>Appts set <NumberField value={s.goals.appointments} allowBlank onSave={(n) => set({ goals: { ...s.goals, appointments: n } })} /></span>
-          <span>Presentations <NumberField value={s.goals.presentations} allowBlank onSave={(n) => set({ goals: { ...s.goals, presentations: n } })} /></span>
-          <span className="help">Shown in the top bar. Leave blank for none.</span>
+        <label>Daily dial goal</label>
+        <span>
+          <span className="row">Dials <NumberField value={s.goals.dials} allowBlank onSave={(n) => set({ goals: { ...s.goals, dials: n } })} /></span>
+          <span className="help">Hit it and the day counts for your streak (Analytics → Streak).</span>
+        </span>
+
+        <label>Streak tiers</label>
+        <span>
+          <table className="grid tiers-table" aria-label="Streak tiers">
+            <thead><tr><th />{TIER_NAMES.map((t) => <th key={t} className={`tier-head t-${t.toLowerCase()}`}>{t}</th>)}</tr></thead>
+            <tbody>
+              {TIER_METRICS.map((m) => (
+                <tr key={m.key}>
+                  <td>{m.label}</td>
+                  {TIER_NAMES.map((t, i) => (
+                    <td key={t}>
+                      <NumberField value={s.tiers[m.key][i] ?? null} allowBlank width={70}
+                        onSave={(n) => set({ tiers: { ...s.tiers, [m.key]: s.tiers[m.key].map((x, j) => (j === i ? n : x)) } })} />
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <span className="help">The minimum for each tier. A day you hit your dials gets the lowest tier all three reach; each tier needs a higher number than the one before.</span>
         </span>
 
         <label>Callback and appointment alerts</label>
