@@ -84,6 +84,17 @@ test('streak: needs a dial goal, then a square per day; tiers in Settings; a day
   await expect(pickups).toHaveAttribute('title', /10 more for Bronze/);
   await page.locator('.topbar .stats').screenshot({ path: 'test-results/tier-meter.png' });
   await tiers.screenshot({ path: 'test-results/streak-tiers.png' });
+  // A silver lower than bronze is refused; the message also waits in the notifications bell, in full.
+  const pickupsSilver = tiers.getByRole('row', { name: /Pickups/ }).locator('input').nth(1);
+  await pickupsSilver.fill('5');
+  await pickupsSilver.blur();
+  await expect(page.locator('.toast.error')).toContainText('higher number');
+  const bell = page.getByRole('button', { name: /^Notifications \(1 new\)/ });
+  await bell.click();
+  await expect(page.getByRole('dialog', { name: 'Notifications' })).toContainText('each tier needs a higher number than the one before');
+  await page.getByRole('dialog', { name: 'Notifications' }).screenshot({ path: 'test-results/notifications.png' });
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Notifications', exact: true })).toBeVisible();
   await expect(page.locator('.streak-badge')).toContainText('0');
   await page.locator('.streak-badge').click();
   const today = page.locator('.streak-day.today');

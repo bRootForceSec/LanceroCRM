@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { notify } from './notifications';
 import { api, newKey } from './api';
 import { getStored, setStored } from './storage';
 import { INCOMING_RING_SECONDS, legDone, type DialStarted, type DialState, type LegStatus, type PhoneProviderName, type PhoneToken, type RoomStatus } from '../shared/phone';
@@ -340,6 +341,8 @@ let snap: PhoneSnapshot = {
 };
 const subs = new Set<() => void>();
 function set(patch: Partial<PhoneSnapshot>) {
+  // A phone problem goes in the notifications too: the call bar has room for one line of it.
+  if (patch.error && patch.error !== snap.error) notify(patch.error, 'call');
   snap = { ...snap, ...patch };
   for (const f of subs) f();
 }
@@ -438,6 +441,7 @@ export const phone = {
       else if (e.state === 'answered') setCall({ state: 'answered', answeredAt: Date.now() });
       else if (snap.call.state !== 'ended' && snap.call.state !== 'failed') {
         setCall({ state: e.state, endedAt: Date.now(), error: e.error ?? null, cause: e.cause ?? null });
+        if (e.state === 'failed') notify(`Call to ${name ?? to} didn't go through: ${e.error ?? 'the call failed'}`, 'call', leadId);
       }
       report(id, e);
     };

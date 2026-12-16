@@ -28,6 +28,8 @@ async function handle<T>(r: Response): Promise<T> {
   } catch {
     /* not JSON */
   }
+  // A form the server refused: say what was wrong, not just "invalid request".
+  if (msg === 'invalid request' && problems.length) msg = [...new Set(problems.map((p) => p.replace(/^[^:]*: /, '')))].join('; ');
   throw new ApiError(msg, r.status, problems);
 }
 

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { notify } from '../notifications';
 import { api, fmtDateTime, fmtPhone } from '../api';
 import { useApp } from '../App';
 import { getStoredJson, setStoredJson } from '../storage';
@@ -104,6 +105,7 @@ export function CallbackAlerts() {
       if (!fresh.length) return;
       saveSeen(seen.current);
       setDue((d) => [...d, ...fresh]);
+      for (const f of fresh) notify(`${TITLE[f.kind]}: ${f.item.name} · ${fmtDateTime(f.at)}`, 'due', f.item.lead_id);
       if (alerts.sound) chime();
       if (alerts.desktop && 'Notification' in window && Notification.permission === 'granted') {
         for (const f of fresh) {

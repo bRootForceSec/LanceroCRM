@@ -835,3 +835,20 @@ tr.call-in-row td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .label-edit { width: 150px; background: transparent; border-color: transparent; }
 .label-edit:hover, .label-edit:focus { border-color: var(--border); background: var(--panel-2); }
 :root[data-theme='lancero'] .label-edit:not(:hover):not(:focus) { background: transparent; border-color: transparent; }
+/* Notifications (components/Notifications.tsx): the bell in the top bar and its list. */
+.notes-bell { position: relative; display: inline-block; vertical-align: middle; flex: none; }
+.notes-bell .bell { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 22px; padding: 0; border-radius: 6px; border: 1px solid transparent; background: transparent; color: var(--muted); cursor: pointer; }
+.notes-bell .bell:hover, .notes-bell .bell[aria-expanded='true'] { color: var(--text); border-color: var(--border); }
+.notes-bell .bell.has-new { color: var(--accent); }
+.notes-bell .count { position: absolute; top: -3px; right: -4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--bad); color: #fff; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }
+.notes-panel { position: absolute; right: 0; top: calc(100% + 6px); z-index: 80; width: min(420px, calc(100vw - 24px)); max-height: 70vh; overflow: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 12px 32px rgba(0, 0, 0, .5); }
+.notes-panel > header { gap: 8px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--panel); }
+.notes-panel ul { list-style: none; margin: 0; padding: 0; }
+.notes-panel .note { padding: 9px 12px; border-bottom: 1px solid var(--border); border-left: 3px solid transparent; }
+.notes-panel .note .meta { font-size: 11px; color: var(--muted); margin-bottom: 2px; }
+.notes-panel .note .text { white-space: normal; word-break: break-word; text-align: left; font-size: 13px; color: var(--text); }
+.notes-panel .note.k-error, .notes-panel .note.k-call { border-left-color: var(--bad); }
+.notes-panel .note.k-missed { border-left-color: var(--warn); }
+.notes-panel .note.k-due { border-left-color: var(--accent); }
+.notes-panel .empty { padding: 16px; }
+.notes-panel > header .grow { flex: 1; }

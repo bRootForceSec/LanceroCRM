@@ -136,7 +136,7 @@ export function CallBar() {
   } else if (look === 'ended' && c) {
     body = (
       <>
-        <span className="what">{endedWords(c)}</span>
+        <span className="what" title={endedWords(c)}>{endedWords(c)}</span>
         {c.name && <span className="muted">{c.name}</span>}
         <span className="grow" />
       </>
@@ -145,7 +145,7 @@ export function CallBar() {
     body = (
       <>
         {look === 'error' ? (
-          <span className="what" role="alert">{p.error}</span>
+          <span className="what" role="alert" title={`${p.error} (all of it is in the notifications bell)`}>{p.error}</span>
         ) : (
           <span className="what">{p.provider === 'fake' ? 'Practice phone' : p.provider ? 'Phone ready' : 'Phone starting…'}</span>
         )}

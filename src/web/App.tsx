@@ -1,4 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { notify } from './notifications';
+import { NotificationsBell } from './components/Notifications';
 import knight from './assets/lancero-knight.png';
 import { api, ApiError, type AddResult, type Meta, type SkippedLead } from './api';
 import { StreakBadge } from './components/Streak';
@@ -82,6 +84,8 @@ export function App() {
 
   const toast = useCallback((msg: string, kind: 'ok' | 'error' = 'ok', action?: ToastAction) => {
     setToast({ msg, kind, action });
+    // Error messages vanish after a few seconds: the bell keeps them.
+    if (kind === 'error') notify(msg, 'error');
     window.setTimeout(() => setToast((t) => (t?.msg === msg ? null : t)), action ? 10000 : kind === 'error' ? 6000 : 2500);
   }, []);
   const reportAdded = useCallback((r: AddResult, what?: string) => {
@@ -259,6 +263,7 @@ function TodayStats() {
       {/* The same steps as the funnel on the Calling screen. */}
       {s.steps.filter((st) => !onAppts(st)).map(show)}
       <StreakBadge />
+      <NotificationsBell />
       {/* Only on days with appointments, so it takes no room on a short screen otherwise. */}
       {a && a.appointments > 0 && (
         <span
