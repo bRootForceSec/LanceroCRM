@@ -598,7 +598,7 @@ export function CallingPage() {
                     {!i.done && i.appt_result && i.appt_result !== 'not_set' && <ApptBadge result={i.appt_result} />}
                     {i.called_back_at && <span className="badge called-back" title={`Called you back ${fmtDateTime(i.called_back_at)}`}>✓ called back</span>}
                     {i.done ? (
-                      <span className="badge done">{i.done.label}{i.done.dials > 1 ? ` · ${i.done.dials} dials` : ''}</span>
+                      <span className="badge done" title={`${i.done.label}, ${i.done.dials} dial${i.done.dials === 1 ? '' : 's'}`}>{i.done.label}, {i.done.dials}x</span>
                     ) : i.status === 'callback' ? (
                       <span className="badge callback" title="A callback you set for this lead">{i.callback_due_at ? `callback ${fmtDateTime(i.callback_due_at)}` : 'callback'}</span>
                     ) : i.attempts_total === 0 ? (

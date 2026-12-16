@@ -100,6 +100,11 @@ test('import a sheet, log calls by keyboard, and start an Appt set', async ({ pa
   await expect(page.locator('.undo-bar')).toContainText(`Saved for ${first}`);
   await expect(page.locator('.undo-bar')).toContainText('Picked up');
   await expect(page.locator('.lead-name')).toHaveText(first);
+  // Still on it, but crossed out in the list with the outcome and how many dials.
+  const worked = page.getByLabel('Queue').locator('.queue-list li.done.selected');
+  await expect(worked.locator('.badge.done')).toHaveText('Picked up, 1x');
+  await expect(worked.locator('.name')).toHaveCSS('text-decoration-line', 'line-through');
+  await page.getByLabel('Queue').screenshot({ path: 'test-results/queue-worked.png' });
   await page.keyboard.press('n');
   await expect(page.locator('.lead-name')).not.toHaveText(first);
   const second = await page.locator('.lead-name').innerText();

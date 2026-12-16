@@ -310,7 +310,7 @@ table.shortcuts .chip { margin-right: 6px; }
 .list-head { justify-content: space-between; margin-top: 6px; font-size: 13px; }
 .queue-list li.done { opacity: .55; }
 .queue-list li.done.selected { opacity: .85; }
-.queue-list li.done .name { text-decoration: line-through; text-decoration-thickness: 1px; }
+.queue-list li.done .name { text-decoration: line-through; text-decoration-thickness: 2px; text-decoration-color: var(--muted); }
 .badge.done { color: var(--muted); border-color: var(--border); }
 
 /* Reports */
