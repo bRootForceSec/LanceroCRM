@@ -490,10 +490,8 @@ export function CallingPage() {
       void loadList();
       return;
     }
-    const n = items.slice(Math.max(0, items.findIndex((i) => i.lead_id === s.leadId)) + 1).find((i) => !i.done && i.lead_id !== s.leadId)
-      ?? items.find((i) => !i.done && i.lead_id !== s.leadId);
-    if (n) select(n.lead_id);
-    else await refreshDetail();
+    // You stay on the lead after saving (N or the list moves you on).
+    await refreshDetail();
     void loadList();
   };
 
@@ -625,7 +623,7 @@ export function CallingPage() {
         <header style={{ borderTop: '1px solid var(--border)', borderBottom: 0 }}>
           <span className="help">
             <kbd>{k('list_up')}</kbd><kbd>{k('list_down')}</kbd> move <kbd>{k('skip')}</kbd> skip to the bottom <kbd>{k('dial')}</kbd> {dialLabel.toLowerCase()} <kbd>{k('dial_alt')}</kbd> other number{' '}
-            {settings?.dial_method !== 'computer' && <><kbd>{k('dials_down')}</kbd><kbd>{k('dials_up')}</kbd> dials </>}<kbd>Enter</kbd> save and next <kbd>{k('undo')}</kbd> undo <kbd>{k('note')}</kbd> note{' '}
+            {settings?.dial_method !== 'computer' && <><kbd>{k('dials_down')}</kbd><kbd>{k('dials_up')}</kbd> dials </>}<kbd>Enter</kbd> save <kbd>{k('undo')}</kbd> undo <kbd>{k('note')}</kbd> note{' '}
             <kbd>{k('edit')}</kbd> edit <kbd>{k('switch_mode')}</kbd> every button <kbd>{k('lookup')}</kbd> look up a caller <kbd>{k('called_back')}</kbd> called me back <kbd>{k('copy_tag')}</kbd> copy for calendar
           </span>
         </header>

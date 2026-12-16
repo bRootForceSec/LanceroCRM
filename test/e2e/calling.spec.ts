@@ -90,7 +90,7 @@ test('import a sheet, log calls by keyboard, and start an Appt set', async ({ pa
   await expect(page.getByLabel('Queue').locator('.queue-list li')).toHaveCount(4);
   await page.screenshot({ path: 'test-results/calling.png', fullPage: true });
 
-  // Picked up: press 2, then Shift+1 for the Price objection (optional), then Enter. Enter saves and moves straight on to the next lead.
+  // Picked up: press 2, then Shift+1 for the Price objection (optional), then Enter. Enter saves and you stay on the lead; N moves on.
   await page.keyboard.press('2');
   const objections = page.getByRole('group', { name: 'Objections' });
   await expect(objections.getByRole('button')).toHaveText([/Price/, /Spouse/, /Already covered/, /Think about it/, /Health/, /Trust/, /Other/]);
@@ -99,6 +99,8 @@ test('import a sheet, log calls by keyboard, and start an Appt set', async ({ pa
   await page.keyboard.press('Enter');
   await expect(page.locator('.undo-bar')).toContainText(`Saved for ${first}`);
   await expect(page.locator('.undo-bar')).toContainText('Picked up');
+  await expect(page.locator('.lead-name')).toHaveText(first);
+  await page.keyboard.press('n');
   await expect(page.locator('.lead-name')).not.toHaveText(first);
   const second = await page.locator('.lead-name').innerText();
   await expect(page.locator('.topbar .stats')).toContainText('Leads called 1');
@@ -128,6 +130,8 @@ test('import a sheet, log calls by keyboard, and start an Appt set', async ({ pa
   await page.locator('#callback-day').blur();
   await page.keyboard.press('1');
   await expect(page.locator('.undo-bar')).toContainText('No answer');
+  await expect(page.locator('.lead-name')).toHaveText(second);
+  await page.keyboard.press('n');
   await expect(page.locator('.lead-name')).not.toHaveText(second);
   await expect(page.getByLabel('Queue')).toContainText('2 to call · 2 done');
   const current = await page.locator('.lead-name').innerText();
@@ -158,6 +162,8 @@ test('dial counter, undo, remapped keys, QR dialing and lead edits', async ({ pa
   // No answer saves on its own key, without Enter.
   await page.keyboard.press('1');
   await expect(page.locator('.undo-bar')).toContainText('No answer · 2 dials');
+  await expect(page.locator('.lead-name')).toHaveText(lead);
+  await page.keyboard.press('n');
   await expect(page.locator('.lead-name')).not.toHaveText(lead);
   await expect(page.locator('.topbar .stats')).toContainText('Dials 4');
 
@@ -176,6 +182,8 @@ test('dial counter, undo, remapped keys, QR dialing and lead edits', async ({ pa
   await page.getByLabel(/^At \(optional/).fill('2');
   await page.keyboard.press('Enter');
   await expect(page.locator('.undo-bar')).toContainText('Appt set · 2 dials');
+  await expect(page.locator('.lead-name')).toHaveText(lead);
+  await page.keyboard.press('n');
   await expect(page.locator('.lead-name')).not.toHaveText(lead);
   const next = await page.locator('.lead-name').innerText();
 
@@ -585,9 +593,7 @@ test('Do not call is a tick beside the outcome, toggled with D', async ({ page }
   await page.keyboard.press('2');
   await page.keyboard.press('Enter');
   await expect(page.locator('.undo-bar')).toContainText('Picked up, do not call');
-  await expect(page.getByLabel('Do not call')).not.toBeChecked();
-  await expect(page.locator('.lead-name')).not.toHaveText(lead);
-  await page.keyboard.press('ArrowUp');
+  // You stay on the lead, now in the dead pile.
   await expect(page.locator('.lead-name')).toHaveText(lead);
   await expect(page.getByText('Asked not to be called again. This lead is in the dead pile.')).toBeVisible();
   await expect(page.getByLabel('History').getByText('do not call')).toBeVisible();

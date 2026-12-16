@@ -111,9 +111,11 @@ test('call from the computer with the practice phone, redial, hang up, save', as
   const diag = await (await page.request.get(`http://127.0.0.1:${PORT}/api/phone/diagnostics`)).json();
   expect(diag.dials).toEqual([]);
 
-  // Nothing calls on its own: the next lead is on screen and the bar stays idle.
+  // You stay on the lead after saving; N moves on, and nothing calls on its own: the bar stays idle.
+  await expect(page.locator('.lead-name')).toHaveText(first);
+  await page.keyboard.press('n');
+  await expect(page.locator('.lead-name')).not.toHaveText(first);
   const second = (await page.locator('.lead-name').innerText()).trim();
-  expect(second).not.toBe(first);
   await expect(bar).toContainText(second);
   await page.waitForTimeout(1000);
   await expect(bar).toHaveClass(/idle/);

@@ -157,7 +157,7 @@ These are the starting keys. Change any of them in **Settings → Keyboard short
 | `U` | Mute or unmute your microphone (calling from the computer) |
 | `1`–`4` | First call outcome: `1` No answer, `2` Picked up, `3` Appt set, `4` Bad number (No answer and Bad number save straight away, unless you change it in Settings) |
 | `1`–`5` | Appointment outcome: `1` No show, `2` Appt picked up, `3` Presentation, `4` Sale, `5` Rescheduled (No show saves straight away, unless you change it in Settings) |
-| `Enter` | Save the outcome and go to the next lead |
+| `Enter` | Save the outcome (you stay on the lead; `N` moves on) |
 | `Esc` | Cancel |
 <!-- keys:end -->
 
