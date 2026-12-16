@@ -790,3 +790,9 @@ tr.call-in-row td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .streak-legend { gap: 14px; margin-top: 10px; font-size: 12px; color: var(--muted); }
 .streak-legend .streak-day { cursor: default; margin-right: 4px; }
 .stats .streak-badge b { color: var(--accent); }
+.streak-tip { position: fixed; z-index: 50; transform: translate(-50%, calc(-100% - 8px)); pointer-events: none; background: var(--panel-2, #19191c); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, .45); font-size: 12px; white-space: nowrap; }
+.streak-tip-day { font-weight: 700; text-align: center; margin-bottom: 6px; font-variant-numeric: tabular-nums; }
+.streak-tip-rows { display: grid; grid-template-columns: auto auto auto; column-gap: 10px; row-gap: 3px; align-items: center; font-variant-numeric: tabular-nums; }
+.streak-tip-rows .n { text-align: right; }
+.streak-tip-rows .hit { color: #3fb950; font-weight: 700; text-align: center; }
+.streak-tip-rows .miss { color: #f85149; font-weight: 700; text-align: center; }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { api } from '../api';
 import { setStored } from '../storage';
 import { useApp } from '../App';
@@ -12,7 +12,7 @@ import { goalsReady, gradeDay, streakOf, type DayGrade, type DaysOff, type GoalD
 interface StreakData { goals: Goals; days_off: DaysOff; since: string | null; days: GoalDay[] }
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const GRADE_WORDS: Record<string, string> = { 4: 'every goal', 3: 'all but one goal', 2: 'two goals', 1: 'one goal', 0: 'no goals', off: 'day off', later: '' };
+const GRADE_WORDS: Record<string, string> = { 4: 'all 4 goals', 3: '3 goals', 2: '2 goals', 1: '1 goal', 0: 'no goals', off: 'day off', later: '' };
 const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /** Your days from `weeks` weeks back (from a Sunday) to `ahead` weeks on, refreshed when your calls or settings change. */
@@ -46,6 +46,8 @@ export function StreakView() {
   const { calling, go } = useApp();
   const save = useSave();
   const data = useStreak(25, 4);
+  // The square under the mouse (or keyboard focus), and where to show its numbers.
+  const [tip, setTip] = useState<{ d: GoalDay; grade: DayGrade; x: number; y: number } | null>(null);
   if (!data || !calling) return <div className="empty">Loading…</div>;
   if (!goalsReady(data.goals)) {
     return (
@@ -65,8 +67,17 @@ export function StreakView() {
   const n = streakOf(data.days, data.goals, off, today, data.since);
   const green = grades.filter((x) => x.g === 4).length;
   const g = data.goals;
-  const words = (d: GoalDay, grade: DayGrade) =>
-    `${d.day}${grade === 'later' ? '' : `: ${GRADE_WORDS[grade]}`}\nDials ${d.dials}/${g.dials} · Pickups ${d.pickups}/${g.contacts} · Appts set ${d.appts}/${g.appointments} · Presentations ${d.prezis}/${g.presentations}\nClick to mark it ${off.dates.includes(d.day) ? 'a working day' : 'a day off'}`;
+  const lines = (d: GoalDay) => [
+    { label: 'Dials', n: d.dials, goal: g.dials ?? 0 },
+    { label: 'Pickups', n: d.pickups, goal: g.contacts ?? 0 },
+    { label: 'Appts set', n: d.appts, goal: g.appointments ?? 0 },
+    { label: 'Presentations', n: d.prezis, goal: g.presentations ?? 0 },
+  ];
+  const words = (d: GoalDay) => `${d.day.slice(5)}: ${lines(d).map((l) => `${l.n}/${l.goal} ${l.label} ${l.n >= l.goal ? 'hit' : 'missed'}`).join(', ')}`;
+  const show = (d: GoalDay, grade: DayGrade) => (e: React.SyntheticEvent<HTMLElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    setTip({ d, grade, x: r.left + r.width / 2, y: r.top });
+  };
   return (
     <div className="card streak-card">
       <div className="row streak-head">
@@ -76,12 +87,31 @@ export function StreakView() {
       <div className="streak-grid" role="grid" aria-label="Your days">
         {WEEKDAYS.map((w, i) => <span key={w} className="streak-wd" style={{ gridRow: i + 1 }}>{i % 2 ? w : ''}</span>)}
         {grades.map(({ d, g: grade }) => (
-          <button key={d.day} type="button" className={`streak-day g-${grade}${d.day === today ? ' today' : ''}`} title={words(d, grade)}
-            aria-label={words(d, grade)} onClick={() => toggleDate(d.day)}>
+          <button key={d.day} type="button" className={`streak-day g-${grade}${d.day === today ? ' today' : ''}`}
+            aria-label={words(d)} onClick={() => toggleDate(d.day)}
+            onMouseEnter={show(d, grade)} onFocus={show(d, grade)} onMouseLeave={() => setTip(null)} onBlur={() => setTip(null)}>
             {grade === 0 ? '✕' : ''}
           </button>
         ))}
       </div>
+      {tip && (
+        <div className="streak-tip" role="tooltip" style={{ left: tip.x, top: tip.y }}>
+          <div className="streak-tip-day">{tip.d.day.slice(5)}</div>
+          {tip.d.day > today ? (
+            <div className="muted">{tip.grade === 'off' ? 'Day off' : 'Coming up'}</div>
+          ) : (
+            <div className="streak-tip-rows">
+              {lines(tip.d).map((l) => (
+                <Fragment key={l.label}>
+                  <span className="n">{l.n}/{l.goal}</span>
+                  <span>{l.label}</span>
+                  <span className={l.n >= l.goal ? 'hit' : 'miss'}>{l.n >= l.goal ? '✓' : '✕'}</span>
+                </Fragment>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       <div className="row streak-legend">
         {([4, 3, 2, 1, 0, 'off'] as const).map((k) => <span key={k}><span className={`streak-day g-${k}`}>{k === 0 ? '✕' : ''}</span> {GRADE_WORDS[k]}</span>)}
       </div>

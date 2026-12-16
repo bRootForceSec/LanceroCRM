@@ -81,6 +81,12 @@ test('goal streak: needs all four goals, then a square per day; a day clicked be
   const today = page.locator('.streak-day.today');
   await expect(today).toHaveClass(/g-later/);
   expect(await page.locator('.streak-grid .streak-day').count()).toBeGreaterThan(150);
+  // Hovering a day shows its numbers against each goal.
+  await today.hover();
+  const tip = page.getByRole('tooltip');
+  await expect(tip).toContainText('0/100Dials');
+  await expect(tip).toContainText('0/1Presentations');
+  await tip.screenshot({ path: 'test-results/streak-tip.png' });
   await today.click();
   await expect(today).toHaveClass(/g-off/);
   await page.locator('.streak-card').screenshot({ path: 'test-results/streak.png' });
