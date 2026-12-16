@@ -538,10 +538,11 @@ export class Phone {
   }
 
   /** New number: the numbers Twilio has free in an area code, and what one costs a month (null when Twilio doesn't say). */
-  async availableNumbers(areaCode: string): Promise<{ numbers: AvailableNumber[]; monthly_price: number | null }> {
+  /** Numbers Twilio has free in an area code, or within `miles` of a point (New number → Near a town). */
+  async availableNumbers(where: string | { lat: number; lng: number; miles: number }): Promise<{ numbers: AvailableNumber[]; monthly_price: number | null }> {
     const api = this.api();
     const [numbers, price] = await Promise.all([
-      api.availableNumbers(areaCode),
+      typeof where === 'string' ? api.availableNumbers(where) : api.availableNumbersNear(where, where.miles),
       // The price is only shown; a lookup that fails doesn't stop you buying.
       api.localNumberPrice().catch((e: Error) => { this.warn(`twilio number price: ${e.message}`); return null; }),
     ]);

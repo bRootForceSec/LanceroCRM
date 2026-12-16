@@ -170,6 +170,13 @@ test('call from the computer with the practice phone, redial, hang up, save', as
   await expect(dlg.getByLabel('Area code')).toHaveValue('614');
   await expect(page.locator('.toast')).toContainText('save your Twilio Account SID and API key first');
   await page.screenshot({ path: 'test-results/phone-new-number.png', fullPage: true });
+  // Near a town: spelling is forgiven, and you pick from the towns it finds.
+  await dlg.getByLabel('Town or ZIP').fill('laporte');
+  const towns = dlg.getByRole('listbox', { name: 'Towns' });
+  await expect(towns.getByRole('button', { name: /^La Porte, IN/ })).toBeVisible();
+  await dlg.screenshot({ path: 'test-results/new-number-town.png' });
+  await towns.getByRole('button', { name: /^La Porte, IN/ }).click();
+  await expect(dlg.getByLabel('Town or ZIP')).toHaveValue('La Porte, IN');
   await dlg.getByRole('button', { name: 'Close' }).click();
   await expect(page.getByRole('cell', { name: '(614) 555-0199' })).toBeVisible();
 });

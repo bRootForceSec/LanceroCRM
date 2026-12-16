@@ -107,6 +107,12 @@ class FakeTwilio {
     }
     if (url.endsWith(`/Applications/${AP}.json`)) return ok({ friendly_name: 'CRM calls', voice_url: this.appUrl });
     if (url.startsWith('https://monitor.twilio.com/v1/Alerts')) return ok({ alerts: this.alerts });
+    if (url.includes('/AvailablePhoneNumbers/US/Local.json?NearLatLong=41.6071,-86.7217&Distance=25')) {
+      return ok({ available_phone_numbers: [
+        { phone_number: '+12195550402', locality: 'Michigan City', region: 'IN', latitude: '41.7075', longitude: '-86.8950' },
+        { phone_number: '+12195550401', locality: 'La Porte', region: 'IN', latitude: '41.6100', longitude: '-86.7225' },
+      ] });
+    }
     if (url.includes('/AvailablePhoneNumbers/US/Local.json?AreaCode=614')) {
       return ok({ available_phone_numbers: [
         { phone_number: '+16145550303', locality: null, region: 'OH', rate_center: 'WORTHINGTN' },
@@ -425,16 +431,22 @@ describe('3-way calls', () => {
 });
 
 describe('New number', () => {
+  it('searches near a town: nearest first, with about how far', async () => {
+    await setUpTwilio();
+    const found = await phone.availableNumbers({ lat: 41.6071, lng: -86.7217, miles: 25 });
+    expect(found.numbers.map((n) => [n.e164, n.town, n.miles])).toEqual([['+12195550401', 'La Porte', 0], ['+12195550402', 'Michigan City', 11]]);
+  });
+
   it("buys a number Twilio has free, makes callbacks ring here, and releases the burned one after 14 days unless you keep it", async () => {
     await setUpTwilio();
     await phone.saveSettings({ incoming_url: 'https://handler.twilio.com/twiml/EH0123456789' });
     const found = await phone.availableNumbers('614');
     // Twilio leaves the town out of some: the rate center stands in. Listed by town.
     expect(found).toEqual({ monthly_price: 1.15, numbers: [
-      { e164: '+16145550301', town: 'Columbus', town_from: 'rate_center', region: 'OH' },
-      { e164: '+16145550302', town: 'Columbus', town_from: 'locality', region: 'OH' },
-      { e164: '+16145550303', town: 'Worthingtn', town_from: 'rate_center', region: 'OH' },
-      { e164: '+16145550304', town: null, town_from: null, region: 'OH' },
+      { e164: '+16145550301', town: 'Columbus', town_from: 'rate_center', region: 'OH', miles: null },
+      { e164: '+16145550302', town: 'Columbus', town_from: 'locality', region: 'OH', miles: null },
+      { e164: '+16145550303', town: 'Worthingtn', town_from: 'rate_center', region: 'OH', miles: null },
+      { e164: '+16145550304', town: null, town_from: null, region: 'OH', miles: null },
     ] });
 
     // The first bought number replaces the one added by hand: that one is retired, but it isn't Twilio's to release.

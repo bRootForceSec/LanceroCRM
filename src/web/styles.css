@@ -827,3 +827,8 @@ tr.call-in-row td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 @media (prefers-reduced-motion: reduce) { .tier-meter.done .fill::after { animation: none; } }
 .tier-meter.goal .fill { background: linear-gradient(90deg, #1f7a3a, #3fb950); }
 .tier-meter.goal.done .fill { box-shadow: 0 0 5px rgba(63, 185, 80, .7); }
+.town-field { position: relative; }
+.town-field input { width: 240px; }
+.town-matches { margin: 2px 0 0; padding: 4px; list-style: none; min-width: 260px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, .4); }
+.town-matches button { display: block; width: 100%; text-align: left; padding: 5px 8px; border: 0; border-radius: 5px; background: transparent; color: var(--text); cursor: pointer; }
+.town-matches button:hover, .town-matches button:focus { background: var(--row-hover); }
