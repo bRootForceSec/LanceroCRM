@@ -64,6 +64,9 @@ test('call from the computer with the practice phone, redial, hang up, save', as
   await expect(page.getByRole('heading', { name: 'Calling from this computer (Twilio)' })).toBeVisible();
   await expect(page.getByText(/Still needed: your Twilio Account SID and API key and the SID of your TwiML App/)).toBeVisible();
   await expect(page.getByText('<Client>crm</Client>')).toBeVisible();
+  // Your own greeting: record one, or pick a file; until then Twilio reads the text, after a short pause.
+  await expect(page.getByRole('button', { name: '● Record a greeting' })).toBeVisible();
+  await expect(page.getByText('<Pause length="2"/>')).toBeVisible();
   await page.screenshot({ path: 'test-results/phone-settings.png', fullPage: true });
 
   await page.locator('.topbar nav').getByRole('button', { name: 'Calling', exact: true }).click();

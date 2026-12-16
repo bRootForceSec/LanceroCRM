@@ -33,11 +33,13 @@ export const PhoneSettings = z.object({
   three_way: z.boolean().default(false),
   /** What a caller hears when you don't answer, before the beep. Read out by Twilio, so it goes in the "incoming" Bin. */
   voicemail_greeting: z.string().trim().min(5, 'type a greeting').max(400).default(DEFAULT_GREETING),
+  /** Your own recorded greeting, kept on your Twilio account (Assets): played instead of reading `voicemail_greeting`. */
+  greeting_url: z.string().url().startsWith('https://').nullable().default(null),
 });
 export type PhoneSettings = z.infer<typeof PhoneSettings>;
 export const DEFAULT_PHONE: PhoneSettings = {
   twiml_app_sid: null, identity: 'crm', incoming_url: null, outgoing_url: null, outgoing_3way_url: null, three_way: false,
-  voicemail_greeting: DEFAULT_GREETING,
+  voicemail_greeting: DEFAULT_GREETING, greeting_url: null,
 };
 
 /** The outgoing Bin URL the TwiML App should have: the 3-way one with 3-way calls on, else the normal one. */
@@ -161,7 +163,7 @@ const xml = (t: string) => t.replace(/[{}]/g, '').replace(/&/g, '&amp;').replace
 /** Twilio's echo twimlet answering <Hangup/>: where the incoming Bin's Record goes when the voicemail is in. */
 const HANGUP_TWIML = 'https://twimlets.com/echo?Twiml=%3CResponse%3E%3CHangup%2F%3E%3C%2FResponse%3E';
 
-export function twimlBins(identity: string, greeting: string = DEFAULT_GREETING): TwimlBins {
+export function twimlBins(identity: string, greeting: string = DEFAULT_GREETING, greetingUrl: string | null = null): TwimlBins {
   return {
     outgoing_3way:
       '<?xml version="1.0" encoding="UTF-8"?>\n<Response>\n  <Dial>\n    <Conference beep="false" waitUrl="" startConferenceOnEnter="true" endConferenceOnExit="true">{{DialId}}</Conference>\n  </Dial>\n</Response>',
@@ -170,7 +172,9 @@ export function twimlBins(identity: string, greeting: string = DEFAULT_GREETING)
     incoming:
       `<?xml version="1.0" encoding="UTF-8"?>\n<Response>\n` +
       `  <Dial answerOnBridge="true" timeout="${INCOMING_RING_SECONDS}">\n    <Client>${identity}</Client>\n  </Dial>\n` +
-      `  <Say voice="Polly.Matthew">${xml(greeting)}</Say>\n` +
+      // A moment of quiet first: the caller's phone only starts hearing once Twilio answers, which is now.
+      `  <Pause length="2"/>\n` +
+      (greetingUrl ? `  <Play>${xml(greetingUrl)}</Play>\n` : `  <Say voice="Polly.Matthew">${xml(greeting)}</Say>\n`) +
       `  <Record maxLength="${VOICEMAIL_MAX_SECONDS}" timeout="5" playBeep="true" trim="trim-silence" action="${HANGUP_TWIML}" method="GET"/>\n</Response>`,
   };
 }

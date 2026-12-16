@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, fmtDateTime } from '../api';
 import { useApp } from '../App';
+import { usePhone } from '../phone';
+import { toWav } from '../wav';
 import { INCOMING_RING_SECONDS, type PhoneCheck, type PhoneStatus } from '../../shared/phone';
 
 // Settings → Calling, when the Dial button calls from this computer: your Twilio keys (kept in the secrets file, never
@@ -131,9 +133,11 @@ export function PhoneCard() {
             <textarea aria-label="Voicemail greeting" rows={2} maxLength={400} value={greeting} onChange={(e) => setGreeting(e.target.value)} />
             <button className="btn small" disabled={busy || greeting.trim() === v.settings.voicemail_greeting} onClick={saveGreeting}>Save</button>
           </span>
+          <GreetingRecording status={v} onSaved={setV} busy={busy} run={run} />
           <span className="help">
-            What callers hear when you don't answer in {INCOMING_RING_SECONDS} seconds, the CRM is closed, or you decline. Twilio reads it out,
-            then records their message (up to 2 minutes). It's part of the "Incoming" Bin, so paste that Bin again after changing it.
+            What callers hear when you don't answer in {INCOMING_RING_SECONDS} seconds, the CRM is closed, or you decline: your own recording if
+            you saved one, or else Twilio reads the text out. Then it records their message (up to 2 minutes). It's part of the "Incoming" Bin, so
+            paste that Bin again after changing the text, or after saving your first recording (a new recording later needs no new paste).
             Voicemails show in the call bar, on the lead's calls and on Call history. Twilio charges about 0.25¢ a minute to record.
           </span>
         </span>
@@ -195,5 +199,85 @@ export function PhoneCard() {
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Your own voicemail greeting: record it with your headset (or pick an audio file), listen back, and save. The CRM turns
+ * it into a WAV and puts it on your Twilio account, where the incoming Bin plays it (`Phone.saveGreeting`).
+ */
+function GreetingRecording({ status, onSaved, busy, run }: {
+  status: PhoneStatus;
+  onSaved: (s: PhoneStatus) => void;
+  busy: boolean;
+  run: <T>(f: () => Promise<T>, ok: string) => Promise<T | null>;
+}) {
+  const { toast } = useApp();
+  const mic = usePhone().input;
+  const [take, setTake] = useState<{ blob: Blob; url: string } | null>(null);
+  const [recording, setRecording] = useState<MediaRecorder | null>(null);
+  useEffect(() => () => { if (take) URL.revokeObjectURL(take.url); }, [take]);
+  const keep = (blob: Blob) => setTake({ blob, url: URL.createObjectURL(blob) });
+  const record = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: mic ? { deviceId: { exact: mic } } : true });
+      const rec = new MediaRecorder(stream);
+      const parts: Blob[] = [];
+      rec.ondataavailable = (e) => parts.push(e.data);
+      rec.onstop = () => {
+        for (const t of stream.getTracks()) t.stop();
+        setRecording(null);
+        keep(new Blob(parts, { type: rec.mimeType }));
+      };
+      rec.start();
+      setRecording(rec);
+    } catch (e) {
+      toast(`Couldn't use the microphone: ${(e as Error).message}`, 'error');
+    }
+  };
+  const save = async () => {
+    if (!take) return;
+    const first = !status.settings.greeting_url;
+    const r = await run(async () => {
+      const wav = await toWav(take.blob);
+      return api.upload<PhoneStatus>('/phone/greeting', new File([wav as BlobPart], 'voicemail-greeting.wav'));
+    }, first ? 'Greeting saved on Twilio. Copy the "Incoming" Bin below into Twilio again.' : 'New greeting saved. Callers hear it from now on.');
+    if (r) { onSaved(r); setTake(null); }
+  };
+  const readOut = async () => {
+    const r = await run(() => api.put<PhoneStatus>('/phone/settings', { greeting_url: null }), 'Back to the read-out greeting. Copy the "Incoming" Bin below into Twilio again.');
+    if (r) onSaved(r);
+  };
+  return (
+    <span className="greeting-recording">
+      <span className="row" style={{ gap: 6, alignItems: 'center' }}>
+        <b>Your own recording:</b>
+        {status.settings.greeting_url && !take && (
+          <>
+            <audio controls preload="none" src={status.settings.greeting_url} aria-label="Your saved greeting" />
+            <button type="button" className="btn small" disabled={busy} onClick={() => void readOut()}>Use the read-out greeting instead</button>
+          </>
+        )}
+        {!status.settings.greeting_url && !take && !recording && <span className="muted">none yet (Twilio reads the text below)</span>}
+      </span>
+      <span className="row" style={{ gap: 6, alignItems: 'center', marginTop: 4 }}>
+        {recording ? (
+          <button type="button" className="btn small danger" onClick={() => recording.stop()}>■ Stop recording</button>
+        ) : (
+          <button type="button" className="btn small" disabled={busy} onClick={() => void record()}>● Record a greeting</button>
+        )}
+        <label className="btn small">
+          Use an audio file
+          <input type="file" accept="audio/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) keep(f); e.target.value = ''; }} />
+        </label>
+        {take && (
+          <>
+            <audio controls src={take.url} aria-label="Your new greeting" />
+            <button type="button" className="btn small primary" disabled={busy} onClick={() => void save()}>Save this greeting</button>
+            <button type="button" className="btn small" onClick={() => setTake(null)}>Discard</button>
+          </>
+        )}
+      </span>
+    </span>
   );
 }

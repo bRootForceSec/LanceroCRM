@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import * as z from 'zod/v4';
 import type { DB } from '../db/connection.js';
+import { DomainError } from '../core/errors.js';
 import { phoneDiagnostics, type Phone } from '../domain/phone.js';
 import { keepNumber } from '../domain/numbers.js';
 import { callsInBetween, markCallInSeen, setTranscript, unseenCallsIn } from '../domain/callsIn.js';
@@ -18,6 +19,11 @@ export function registerPhoneRoutes(app: FastifyInstance, deps: { db: DB; phone:
   app.put('/api/phone/keys', async (req) => phone.saveKeys(req.body));
   app.delete('/api/phone/keys', async () => phone.clearKeys());
   app.put('/api/phone/settings', async (req) => phone.saveSettings(req.body));
+  // Your own voicemail greeting: a WAV the browser made from your recording (sent as plain bytes).
+  app.post('/api/phone/greeting', async (req) => {
+    if (!Buffer.isBuffer(req.body)) throw new DomainError('send the recording as a file');
+    return phone.saveGreeting(req.body);
+  });
   app.post('/api/phone/check', async () => phone.check());
 
   /** `fresh`: the Calling screen just opened, so any dial left open from before has ended. */
