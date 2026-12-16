@@ -208,7 +208,8 @@ test('dial counter, undo, remapped keys, QR dialing and lead edits', async ({ pa
 
   await page.getByRole('button', { name: 'Calling', exact: true }).click();
   await expect(page.locator('.lead-name')).toHaveText(next);
-  // Dialing copies the number; there's no call timer any more.
+  // Dialing copies the number; there's no call timer any more. Headless Chromium on CI refuses the clipboard without this.
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.keyboard.press('c');
   await expect(page.getByText(/^Copied /)).toBeVisible();
   await expect(page.locator('.timer')).toHaveCount(0);
