@@ -206,13 +206,41 @@ const unreachable = (e: Error) => (e instanceof TypeError ? "Can't reach the CRM
  * second, says ringing, answered and how it ended. When the lead hangs up and nobody you added is still on, your call
  * ends too. With the old 1-to-1 Bin still on the TwiML App, the call goes on as a 1-to-1 call and says so.
  */
+/**
+ * A US ringing tone (440 + 480 Hz, 2 s on, 4 s off) on the speaker you picked, until the returned stop is called. In a
+ * 3-way room you'd hear nothing while the lead's phone rings: the room is quiet and the lead isn't in it yet.
+ */
+function ringback(): () => void {
+  if (typeof AudioContext === 'undefined') return () => {};
+  const ctx = new AudioContext();
+  const sink = snap.output;
+  if (sink && 'setSinkId' in ctx) void (ctx as AudioContext & { setSinkId(id: string): Promise<void> }).setSinkId(sink).catch(() => undefined); // the default speaker still rings
+  const gain = ctx.createGain();
+  gain.gain.value = 0;
+  gain.connect(ctx.destination);
+  for (const f of [440, 480]) {
+    const o = ctx.createOscillator();
+    o.frequency.value = f;
+    o.connect(gain);
+    o.start();
+  }
+  const t0 = ctx.currentTime + 0.05;
+  for (let i = 0; i < 40; i++) {
+    gain.gain.setValueAtTime(0.06, t0 + i * 6);
+    gain.gain.setValueAtTime(0, t0 + i * 6 + 2);
+  }
+  return () => void ctx.close();
+}
+
 function inRoom(call: TwilioCall, dialId: string, on: (e: LineEvent) => void, opts: DialOpts): Line {
   const base = `/phone/dials/${dialId}`;
   let poll: ReturnType<typeof setInterval> | null = null;
   let over = false;
   let rang = false;
   let answered = false;
-  const stop = () => { if (poll) clearInterval(poll); poll = null; };
+  let quiet: (() => void) | null = null;
+  const hush = () => { quiet?.(); quiet = null; };
+  const stop = () => { if (poll) clearInterval(poll); poll = null; hush(); };
   const finish = (e: LineEvent) => {
     if (over) return;
     over = true;
@@ -223,8 +251,12 @@ function inRoom(call: TwilioCall, dialId: string, on: (e: LineEvent) => void, op
     opts.onRoom(r);
     const lead = r.lead;
     if (!lead || over) return;
-    if (!rang && (lead.status === 'ringing' || lead.status === 'in-progress')) { rang = true; on({ state: 'ringing' }); }
-    if (!answered && lead.status === 'in-progress') { answered = true; on({ state: 'answered' }); }
+    if (!rang && (lead.status === 'ringing' || lead.status === 'in-progress')) {
+      rang = true;
+      on({ state: 'ringing' });
+      if (lead.status === 'ringing') quiet = ringback();
+    }
+    if (!answered && lead.status === 'in-progress') { answered = true; hush(); on({ state: 'answered' }); }
     if (legDone(lead.status) && !r.others.some((o) => !legDone(o.status))) {
       finish({ state: 'ended', cause: lead.status });
       call.disconnect();
