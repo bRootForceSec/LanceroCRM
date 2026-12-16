@@ -816,3 +816,12 @@ tr.call-in-row td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .streak-tip-rows .n { text-align: right; }
 .streak-tip-rows .hit { color: #3fb950; font-weight: 700; text-align: center; }
 .streak-tip-rows .miss { color: #f85149; font-weight: 700; text-align: center; }
+/* Top bar: a small bar filling toward the next streak tier, in that tier's finish (see .streak-day.g-1..4). */
+.tier-meter { display: inline-block; position: relative; overflow: hidden; width: 30px; height: 6px; margin-left: 6px; vertical-align: middle; border-radius: 3px; background: #26262b; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06); }
+.tier-meter .fill { position: absolute; inset: 0 auto 0 0; border-radius: 3px; transition: width .4s ease; }
+.tier-meter.g-1 .fill { background: linear-gradient(90deg, #7d4a1e, #e3a36a); }
+.tier-meter.g-2 .fill { background: linear-gradient(90deg, #8a929e, #ffffff); }
+.tier-meter.g-3 .fill { background: linear-gradient(90deg, #c4901a, #fff3b0); box-shadow: 0 0 4px rgba(242, 201, 76, .6); }
+.tier-meter.g-4 .fill { background: linear-gradient(90deg, #d9f2ff, #e8d9ff, #c9f7ec); box-shadow: 0 0 5px rgba(190, 225, 255, .8); }
+.tier-meter.done .fill::after { content: ''; position: absolute; inset: 0; background: linear-gradient(115deg, transparent 30%, rgba(255, 255, 255, .9) 45%, transparent 60%); animation: streak-shine 2.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .tier-meter.done .fill::after { animation: none; } }

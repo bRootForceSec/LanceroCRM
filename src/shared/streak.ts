@@ -56,6 +56,18 @@ export function nextTier(n: number, mins: (number | null)[]): { name: string; at
   return null;
 }
 
+/**
+ * Progress toward the next tier for the top bar: the tier reached (0-4), the next one's name (null at the top), and how
+ * far from the last tier's minimum to the next one's you are (0-1).
+ */
+export function tierProgress(n: number, mins: (number | null)[]): { tier: number; next: string | null; at: number | null; pct: number } {
+  const tier = tierReached(n, mins);
+  const next = nextTier(n, mins);
+  if (!next) return { tier, next: null, at: null, pct: 1 };
+  const from = tier ? (mins[tier - 1] ?? 0) : 0;
+  return { tier, next: next.name, at: next.at, pct: Math.max(0, Math.min(1, (n - from) / Math.max(1, next.at - from))) };
+}
+
 /** Weekday of a YYYY-MM-DD day, 0 Sunday to 6 Saturday. */
 export const weekdayOf = (day: string): number => new Date(`${day}T12:00:00Z`).getUTCDay();
 

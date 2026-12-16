@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import knight from './assets/lancero-knight.png';
 import { api, ApiError, type AddResult, type Meta, type SkippedLead } from './api';
 import { StreakBadge } from './components/Streak';
-import { nextTier, type Tiers } from '../shared/streak';
+import { TIER_NAMES, tierProgress, type Tiers } from '../shared/streak';
 import { CALL_LIST_CHANGED, SkippedDialog } from './components/CallListDialogs';
 import { CallingPage, OPENED_KEY } from './pages/CallingPage';
 import { ImportPage } from './pages/ImportPage';
@@ -210,21 +210,27 @@ function TodayStats() {
   }, [statsVersion, calling]);
   if (!s) return null;
   const g = s.goals ?? { dials: null };
-  /** The next streak tier for a number today ("Silver at 20"), or the top tier once it's reached. */
+  /** Where a number stands on its streak tiers today (null when none are set). */
   const tierNote = (n: number, key: keyof Tiers) => {
     const mins = s.tiers?.[key];
-    if (!mins?.some((x) => x != null)) return null;
-    const next = nextTier(n, mins);
-    return next ? `${next.name} at ${next.at}` : 'Platinum';
+    return mins?.some((x) => x != null) ? tierProgress(n, mins) : null;
   };
   /** A number you can click to list today's leads behind it, with its daily goal or next tier when it has one. */
-  const Stat = ({ label, n, goal = null, tier = null, measure, title }: { label: string; n: number; goal?: number | null; tier?: string | null; measure: TodayMeasure; title?: string }) => (
-    <button type="button" className={`stat${goal && n >= goal ? ' goal-met' : ''}`} title={title ?? `Today's ${label.toLowerCase()}: click to see the leads`}
-      onClick={() => setOpen({ measure, label })}>
-      {label} <b>{n}</b>{goal ? <span className="muted"> / {goal}</span> : null}
-      {tier ? <span className={`muted tier-note t-${tier.split(' ')[0]!.toLowerCase()}`}> · {tier}</span> : null}
-    </button>
-  );
+  const Stat = ({ label, n, goal = null, tier = null, measure, title }: { label: string; n: number; goal?: number | null; tier?: ReturnType<typeof tierProgress> | null; measure: TodayMeasure; title?: string }) => {
+    const tierWords = tier ? (tier.next ? ` ${tier.at! - n} more for ${tier.next}.` : ' Platinum reached.') : '';
+    return (
+      <button type="button" className={`stat${goal && n >= goal ? ' goal-met' : ''}`} title={title ?? `Today's ${label.toLowerCase()}: click to see the leads.${tierWords}`}
+        onClick={() => setOpen({ measure, label })}>
+        {label} <b>{n}</b>{goal ? <span className="muted"> / {goal}</span> : null}
+        {tier && (
+          // A small medal: the bar fills toward the next tier's color; full and shining at platinum.
+          <span className={`tier-meter g-${tier.next ? TIER_NAMES.indexOf(tier.next as (typeof TIER_NAMES)[number]) + 1 : 4}${tier.next ? '' : ' done'}`} aria-hidden="true">
+            <span className="fill" style={{ width: `${Math.round(tier.pct * 100)}%` }} />
+          </span>
+        )}
+      </button>
+    );
+  };
   const a = s.appts;
   /** One step's number today. */
   const show = (st: FunnelStepDef) => {

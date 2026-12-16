@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dayTier, goalsReady, gradeDay, nextTier, streakOf, tierReached, type GoalDay } from '../../src/shared/streak.js';
+import { dayTier, tierProgress, goalsReady, gradeDay, nextTier, streakOf, tierReached, type GoalDay } from '../../src/shared/streak.js';
 
 const g = { dials: 200 };
 const tiers = { pickups: [10, 20, 30, 40], appts: [1, 2, 3, 4], prezis: [null, 1, 2, 3] };
@@ -23,6 +23,9 @@ describe('streak', () => {
     expect(dayTier(day('x', 200), { pickups: [null, null, null, null], appts: [null, null, null, null], prezis: [null, null, null, null] })).toBe(0);
     expect(nextTier(12, tiers.pickups)).toEqual({ name: 'Silver', at: 20 });
     expect(nextTier(45, tiers.pickups)).toBeNull();
+    expect(tierProgress(15, tiers.pickups)).toEqual({ tier: 1, next: 'Silver', at: 20, pct: 0.5 });
+    expect(tierProgress(5, tiers.pickups)).toEqual({ tier: 0, next: 'Bronze', at: 10, pct: 0.5 });
+    expect(tierProgress(50, tiers.pickups)).toEqual({ tier: 4, next: null, at: null, pct: 1 });
   });
 
   it('grades days: dial goal missed is an X, a day off or today is never a miss, days before your first call are blank', () => {

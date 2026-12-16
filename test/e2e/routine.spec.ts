@@ -78,7 +78,11 @@ test('streak: needs a dial goal, then a square per day; tiers in Settings; a day
   const pickupsBronze = tiers.getByRole('row', { name: /Pickups/ }).locator('input').first();
   await pickupsBronze.fill('10');
   await pickupsBronze.blur();
-  await expect(page.locator('.topbar .stats')).toContainText('Bronze at 10');
+  // Working toward bronze: a bronze bar beside Pickups, empty for now, and the words on hover.
+  const pickups = page.locator('.topbar .stats .stat', { hasText: 'Pickups' });
+  await expect(pickups.locator('.tier-meter.g-1')).toBeVisible();
+  await expect(pickups).toHaveAttribute('title', /10 more for Bronze/);
+  await page.locator('.topbar .stats').screenshot({ path: 'test-results/tier-meter.png' });
   await tiers.screenshot({ path: 'test-results/streak-tiers.png' });
   await expect(page.locator('.streak-badge')).toContainText('0');
   await page.locator('.streak-badge').click();
