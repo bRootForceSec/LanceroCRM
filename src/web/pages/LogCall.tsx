@@ -445,7 +445,7 @@ export function LogCall({
         {attempt.to && attempt.to !== d.lead.phone_e164 && <span className="warn">Dialing {fmtPhone(attempt.to)}</span>}
       </div>
       {callerId && <div className="row">
-        <label className="field">
+        <label className="field caller-id">
           <span>Caller ID used {defaultNumber.why && !changed && <em>({defaultNumber.why})</em>}</span>
           <select value={numberId} onChange={(e) => setNumberId(e.target.value)} style={changed && defaultNumber.known ? { borderColor: 'var(--warn)' } : undefined}>
             <option value="">Not recorded</option>
