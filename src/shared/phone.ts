@@ -35,12 +35,20 @@ export const PhoneSettings = z.object({
   voicemail_greeting: z.string().trim().min(5, 'type a greeting').max(400).default(DEFAULT_GREETING),
   /** Your own recorded greeting, kept on your Twilio account (Assets): played instead of reading `voicemail_greeting`. */
   greeting_url: z.string().url().startsWith('https://').nullable().default(null),
+  /**
+   * Record calls on this computer (both sides, from when the lead answers) and write them out with the AI here. Off
+   * until you tick the consent box (`RECORDING_CONSENT`); nothing is recorded on Twilio.
+   */
+  record_calls: z.boolean().default(false),
 });
 export type PhoneSettings = z.infer<typeof PhoneSettings>;
 export const DEFAULT_PHONE: PhoneSettings = {
   twiml_app_sid: null, identity: 'crm', incoming_url: null, outgoing_url: null, outgoing_3way_url: null, three_way: false,
-  voicemail_greeting: DEFAULT_GREETING, greeting_url: null,
+  voicemail_greeting: DEFAULT_GREETING, greeting_url: null, record_calls: false,
 };
+
+/** The box you tick to record calls (Settings → Calling). */
+export const RECORDING_CONSENT = 'By checking this you are acknowledging that you will disclose to prospects that these calls are being recorded';
 
 /** The outgoing Bin URL the TwiML App should have: the 3-way one with 3-way calls on, else the normal one. */
 export const outgoingUrlFor = (s: PhoneSettings): string | null => (s.three_way ? s.outgoing_3way_url : s.outgoing_url);
@@ -136,6 +144,16 @@ export interface DialStarted {
   duplicate: boolean;
   /** 3-way calls are on: the call is a room the lead is called into (PhoneSettings.three_way). */
   three_way?: boolean;
+  /** Record this call on this computer once the lead answers (PhoneSettings.record_calls). */
+  record?: boolean;
+}
+
+/** A call recorded on this computer: one per dial, joined to its call when you save the outcome. */
+export interface CallRecording {
+  dial_id: string;
+  seconds: number | null;
+  /** Written out by the AI on this computer, "You:" and "Lead:" lines; null until it's done. */
+  transcript: string | null;
 }
 
 export interface TwimlBins {

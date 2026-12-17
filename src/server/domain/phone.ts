@@ -365,7 +365,8 @@ export class Phone {
         );
       }
     }
-    return { ...startDial(this.db, provider, d), three_way: loadPhoneSettings(this.db).three_way };
+    const s = loadPhoneSettings(this.db);
+    return { ...startDial(this.db, provider, d), three_way: s.three_way, record: s.record_calls };
   }
 
   // ---------- 3-way calls ----------

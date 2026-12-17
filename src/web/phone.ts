@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { notify } from './notifications';
 import { api, fmtPhone, newKey } from './api';
 import { getStored, setStored } from './storage';
+import { writeOut } from './transcribe';
 import { INCOMING_RING_SECONDS, legDone, type DialStarted, type DialState, type LegStatus, type PhoneProviderName, type PhoneToken, type RoomStatus } from '../shared/phone';
 
 // The phone on the Calling screen when you call from the computer (Settings → Calling, dial method "computer"). One
@@ -78,6 +79,8 @@ interface Line {
   mute(on: boolean): void;
   /** Keypad tones, for getting through a phone menu. */
   digits(d: string): void;
+  /** Your microphone and the lead's sound, for recording the call (Twilio only). */
+  streams?(): { mine: MediaStream | null; theirs: MediaStream | null };
   /** A 3-way call: add someone, put someone on hold, drop someone you added. */
   room?: {
     add(to: string): Promise<RoomStatus>;
@@ -202,7 +205,52 @@ function follow(call: TwilioCall, on: (e: LineEvent) => void) {
     // 31005: Twilio hung up before dialing, and only its own error log says why.
     error: `${e.message ?? 'the call failed'}${e.code === 31005 ? '. Settings → Calling → "Check they work" shows why Twilio hung up.' : ''}`,
   }); });
-  return { hangup: () => call.disconnect(), mute: (m: boolean) => call.mute(m), digits: (d: string) => call.sendDigits(d) };
+  return { hangup: () => call.disconnect(), mute: (m: boolean) => call.mute(m), digits: (d: string) => call.sendDigits(d), streams: () => streamsOf(call) };
+}
+
+const streamsOf = (call: TwilioCall) => ({ mine: call.getLocalStream() ?? null, theirs: call.getRemoteStream() ?? null });
+
+/**
+ * Records a call on this computer (Settings → Calling, "Record calls"): you on the left, the lead on the right, so the
+ * AI can tell who said what. Nothing is recorded on Twilio. Null when the browser can't record or the call has no sound.
+ */
+function startRecording(s: ReturnType<Line['streams'] & {}> | undefined): { stop(): Promise<{ audio: Blob; seconds: number }> } | null {
+  if (!s?.mine || !s.theirs || typeof MediaRecorder === 'undefined') return null;
+  const ctx = new AudioContext();
+  void ctx.resume();
+  const both = ctx.createChannelMerger(2);
+  ctx.createMediaStreamSource(s.mine).connect(both, 0, 0);
+  ctx.createMediaStreamSource(s.theirs).connect(both, 0, 1);
+  const out = ctx.createMediaStreamDestination();
+  both.connect(out);
+  const type = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : undefined;
+  const rec = new MediaRecorder(out.stream, { mimeType: type, audioBitsPerSecond: 32_000 });
+  const parts: Blob[] = [];
+  rec.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
+  rec.start(1000);
+  const t0 = Date.now();
+  return {
+    stop: () => new Promise((resolve) => {
+      rec.onstop = () => {
+        void ctx.close();
+        resolve({ audio: new Blob(parts, { type: 'audio/webm' }), seconds: (Date.now() - t0) / 1000 });
+      };
+      if (rec.state === 'inactive') rec.onstop(new Event('stop'));
+      else rec.stop();
+    }),
+  };
+}
+
+/** Sends a recorded call to the CRM and has the AI write it out. A failure is said; the call itself is fine. */
+async function keepRecording(dialId: string, r: { stop(): Promise<{ audio: Blob; seconds: number }> }, who: string) {
+  try {
+    const { audio, seconds } = await r.stop();
+    if (seconds < 1 || !audio.size) return;
+    await api.upload(`/phone/dials/${dialId}/recording`, new File([audio], `${dialId}.webm`), 'application/octet-stream', { 'x-seconds': String(Math.round(seconds)) });
+    writeOut(dialId, false, 'call');
+  } catch (e) {
+    notify(`Couldn't save the recording of your call with ${who}: ${unreachable(e as Error)}`, 'call');
+  }
 }
 
 /** A request that never reached the CRM's server says so, rather than the browser's "Failed to fetch". */
@@ -303,6 +351,7 @@ function inRoom(call: TwilioCall, dialId: string, on: (e: LineEvent) => void, op
     hangup: () => call.disconnect(),
     mute: (m) => call.mute(m),
     digits: (d) => call.sendDigits(d),
+    streams: () => streamsOf(call),
     room: {
       add: (to) => act('add', { to }),
       hold: (sid, hold) => act('hold', { sid, hold }),
@@ -484,7 +533,15 @@ export const phone = {
     const b = await ready(started.provider);
     const id = started.dial_id;
     set({ error: null, call: { dialId: id, leadId, name, direction: 'out', to, from: started.from_e164, state: 'connecting', startedAt: Date.now(), answeredAt: null, endedAt: null, muted: false, error: null, byYou: false, cause: null, room: null } });
+    // Recording (Settings → Calling, "Record calls"): from when the lead answers until the call ends.
+    let mine: Line | null = null;
+    let rec: ReturnType<typeof startRecording> = null;
     const on = (e: LineEvent) => {
+      if (started.record && e.state === 'answered' && !rec) rec = startRecording(mine?.streams?.());
+      if (rec && (e.state === 'ended' || e.state === 'failed')) {
+        void keepRecording(id, rec, name ?? fmtPhone(to));
+        rec = null;
+      }
       if (snap.call?.dialId !== id) return report(id, e);
       if (e.state === 'ringing') setCall({ state: 'ringing' });
       else if (e.state === 'answered') setCall({ state: 'answered', answeredAt: Date.now() });
@@ -515,7 +572,7 @@ export const phone = {
       report(id, e);
     };
     try {
-      line = await b.dial(to, started.from_e164, id, on, {
+      line = mine = await b.dial(to, started.from_e164, id, on, {
         threeWay: !!started.three_way,
         onRoom: (room) => { if (snap.call?.dialId === id) setCall({ room }); },
         onProblem: (m) => set({ error: m }),

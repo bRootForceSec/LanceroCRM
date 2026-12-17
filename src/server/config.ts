@@ -16,6 +16,8 @@ export interface Config {
   /** MPCRM_BACKUP_DIR is set, so it wins and the folder can't be changed in Settings. */
   backupDirFromEnv: boolean;
   importsDir: string;
+  /** Calls recorded on this computer (Settings → Calling, "Record calls"), one file per dial. */
+  recordingsDir: string;
   host: string;
   port: number;
   backupKeep: number;
@@ -57,6 +59,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     defaultBackupDir: backupDir,
     backupDirFromEnv: !!env.MPCRM_BACKUP_DIR,
     importsDir: path.join(dataDir, 'imports'),
+    recordingsDir: path.join(dataDir, 'recordings'),
     // Deliberately loopback only. Exposing the UI to the network needs authentication first (plan §9.9).
     host: '127.0.0.1',
     port,
@@ -84,7 +87,7 @@ function backupKeepFrom(raw: string | undefined): number {
 }
 
 export function ensureDirs(c: Config) {
-  for (const d of [c.dataDir, c.backupDir, c.importsDir]) {
+  for (const d of [c.dataDir, c.backupDir, c.importsDir, c.recordingsDir]) {
     fs.mkdirSync(d, { recursive: true, mode: 0o700 });
     fs.chmodSync(d, 0o700);
   }

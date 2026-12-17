@@ -3,7 +3,7 @@ import { api, fmtDateTime } from '../api';
 import { useApp } from '../App';
 import { usePhone } from '../phone';
 import { toWav } from '../wav';
-import { INCOMING_RING_SECONDS, type PhoneCheck, type PhoneStatus } from '../../shared/phone';
+import { INCOMING_RING_SECONDS, RECORDING_CONSENT, type PhoneCheck, type PhoneStatus } from '../../shared/phone';
 
 // Settings → Calling, when the Dial button calls from this computer: your Twilio keys (kept in the secrets file, never
 // shown again), the TwiML App, the three TwiML Bins to paste in Twilio (the 3-way switch picks which outgoing one the
@@ -72,6 +72,10 @@ export function PhoneCard() {
       () => api.put<PhoneStatus>('/phone/settings', { three_way: on }),
       `3-way calls ${on ? 'on' : 'off'}${twilio ? `. Your TwiML App now uses the "${on ? 'Outgoing (3-way)' : 'Outgoing'}" Bin.` : ''}`,
     );
+    if (r) setV(r);
+  };
+  const saveRecord = async (on: boolean) => {
+    const r = await run(() => api.put<PhoneStatus>('/phone/settings', { record_calls: on }), on ? 'Calls will be recorded from the next call on' : 'Calls are no longer recorded');
     if (r) setV(r);
   };
   const check = async () => {
@@ -151,6 +155,18 @@ export function PhoneCard() {
             Each call becomes a private Twilio conference room: you join it, and the CRM calls the lead in, then anyone you add.
             Twilio charges about $0.0018 a minute for each person in the room on top of the call (about 22¢ an hour for a 2-person call).
             Turning it on or off points your TwiML App at the matching outgoing Bin below, so there's nothing to change in Twilio. Turned off, calls work as before.
+          </span>
+        </span>
+
+        <label>Record calls</label>
+        <span>
+          <label className="choice-inline">
+            <input type="checkbox" checked={v.settings.record_calls} disabled={busy} onChange={(e) => void saveRecord(e.target.checked)} /> {RECORDING_CONSENT}
+          </label>
+          <span className="help">
+            Ticked, each call is recorded on this computer from when the lead answers, both sides, and the AI here writes it out as "You" and "Lead".
+            Play it and read it on the lead's calls. Nothing is recorded on Twilio and the sound never leaves this computer; recordings are kept in
+            the CRM's data folder (recordings). Untick it to stop recording.
           </span>
         </span>
 

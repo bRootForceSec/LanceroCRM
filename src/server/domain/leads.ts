@@ -1,3 +1,4 @@
+import { recordingsForLead } from './recordings.js';
 import { callsInForLead } from './callsIn.js';
 import type { DB } from '../db/connection.js';
 import { nowIso, uuidv7 } from '../ids.js';
@@ -115,7 +116,9 @@ export function getLeadDetail(db: DB, importsDir: string, id: string) {
        WHERE c.lead_id = ? ORDER BY e.occurred_at`,
     )
     .all(id) as any[];
+  const recordings = recordingsForLead(db, id);
   for (const c of calls) {
+    c.recordings = recordings.get(c.id) ?? [];
     c.outcomes = outcomes.filter((o) => o.call_id === c.id);
     c.current_outcome = c.outcomes.filter((o: any) => !o.superseded).at(-1) ?? null;
     c.events = events.filter((e) => e.call_id === c.id);

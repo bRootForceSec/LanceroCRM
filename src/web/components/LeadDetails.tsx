@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { api, fmtDateTime, fmtDob, fmtDuration, fmtMoney, fmtPhone, fullName, localTime, outcomeText, personAge, type LeadDetail, type Call } from '../api';
 import { StatusChips } from './StatusChips';
-import { CallInLine } from './CallsIn';
+import { CallInLine, RecordedCall } from './CallsIn';
 import type { CallIn } from '../../shared/phone';
 import { useApp } from '../App';
 import { describeCallback, fromWall, ymd } from '../when';
@@ -373,6 +373,7 @@ export function CallHistory({ calls: callsOut, callsIn = [], onChange, limit = 0
             {!!c.left_voicemail && <> · left voicemail</>}
             {c.lead_seconds != null && <> · {fmtDuration(c.lead_seconds)} on lead</>}
           </div>
+          {c.recordings?.map((r) => <RecordedCall key={r.dial_id} r={r} />)}
           {c.voided_at && <div className="muted">Undone {fmtDateTime(c.voided_at)}. Not counted anywhere.</div>}
           <div>
             {c.outcomes.map((o) => (

@@ -539,4 +539,44 @@ describe('phone routes', () => {
     expect(r.json().error).toContain('Twilio said: Authenticate, error 20003');
     expect(r.json().error).toContain('not your account\'s Auth Token');
   });
+
+  it('keeps a call recorded on this computer only once you tick the consent box, plays it back, and keeps its text', async () => {
+    let r = await app.inject({ method: 'POST', url: '/api/phone/dials', headers: write, payload: { lead_id: jane, to_e164: janePhone, idempotency_key: key() } });
+    expect(r.json().record).toBe(false);
+    const dial = r.json().dial_id as string;
+    // A tiny WebM: the EBML header, then filler.
+    const webm = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(400, 7)]);
+    const send = (body: Buffer, id = dial) => app.inject({
+      method: 'POST', url: `/api/phone/dials/${id}/recording`, headers: { ...write, 'content-type': 'application/octet-stream', 'x-seconds': '42.4' }, payload: body,
+    });
+    r = await send(webm);
+    expect(r.statusCode).toBe(400);
+    expect(r.json().error).toContain('Recording is off');
+
+    r = await app.inject({ method: 'PUT', url: '/api/phone/settings', headers: write, payload: { record_calls: true } });
+    expect(r.json().settings.record_calls).toBe(true);
+    r = await app.inject({ method: 'POST', url: '/api/phone/dials', headers: write, payload: { lead_id: jane, to_e164: janePhone, idempotency_key: key() } });
+    expect(r.json().record).toBe(true);
+    expect((await send(Buffer.from('not a recording at all'.repeat(20)))).statusCode).toBe(400);
+    expect((await send(webm, 'no-such-dial')).statusCode).toBe(404);
+    expect((await send(webm)).statusCode).toBe(200);
+
+    r = await app.inject({ method: 'GET', url: `/api/phone/dials/${dial}/recording`, headers: auth });
+    expect(r.statusCode).toBe(200);
+    expect(r.headers['content-type']).toContain('audio/webm');
+    expect(r.rawPayload.equals(webm)).toBe(true);
+    r = await app.inject({ method: 'PUT', url: `/api/phone/dials/${dial}/transcript`, headers: write, payload: { text: 'You: Hi, is this Jane?\nLead: Yes it is.' } });
+    expect(r.statusCode).toBe(200);
+
+    // Saved with the call, it shows on the lead's calls.
+    r = await app.inject({ method: 'POST', url: `/api/leads/${jane}/calls`, headers: write, payload: { idempotency_key: key(), outcome_code: 'no_answer', dial_ids: [dial] } });
+    expect(r.statusCode).toBe(200);
+    r = await app.inject({ method: 'GET', url: `/api/leads/${jane}`, headers: auth });
+    const call = (r.json().calls as { recordings: unknown[] }[]).find((c) => c.recordings.length);
+    expect(call?.recordings).toEqual([{ dial_id: dial, seconds: 42, transcript: 'You: Hi, is this Jane?\nLead: Yes it is.' }]);
+
+    // A dial with nothing recorded has nothing to play.
+    const other = (await app.inject({ method: 'POST', url: '/api/phone/dials', headers: write, payload: { lead_id: jane, to_e164: janePhone, idempotency_key: key() } })).json().dial_id;
+    expect((await app.inject({ method: 'GET', url: `/api/phone/dials/${other}/recording`, headers: auth })).statusCode).toBe(404);
+  });
 });
