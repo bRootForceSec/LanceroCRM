@@ -303,7 +303,8 @@ export function CallingPage() {
   );
 
   const markDone = (leadId: string, done: WorkItem['done']) =>
-    updateList((xs) => xs.map((i) => (i.lead_id === leadId ? { ...i, done } : i)));
+    // The dials add up over every call saved on the lead here (the server counts them the same way).
+    updateList((xs) => xs.map((i) => (i.lead_id === leadId ? { ...i, done: done && { ...done, dials: done.dials + (i.done?.dials ?? 0) } } : i)));
 
   /** Skip: the lead goes to the bottom of the list and you move on to the next one. */
   const skip = useCallback(async () => {

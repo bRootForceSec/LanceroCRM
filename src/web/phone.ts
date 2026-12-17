@@ -3,7 +3,7 @@ import { notify } from './notifications';
 import { api, fmtPhone, newKey } from './api';
 import { getStored, setStored } from './storage';
 import { writeOut } from './transcribe';
-import { INCOMING_RING_SECONDS, legDone, type DialStarted, type DialState, type LegStatus, type PhoneProviderName, type PhoneToken, type RoomStatus } from '../shared/phone';
+import { INCOMING_RING_SECONDS, legDone, type DialStarted, type DialState, type LegStatus, type PhoneProviderName, type PhoneToken, type RoomStatus, type BlockedNumber } from '../shared/phone';
 
 // The phone on the Calling screen when you call from the computer (Settings → Calling, dial method "computer"). One
 // for the whole app, so a call carries on while you move to the next lead. Twilio's calling library does the call; until
@@ -109,6 +109,8 @@ interface Ring {
   onGone(f: () => void): void;
   /** True once the call is over, even if no event said so. */
   closed?(): boolean;
+  /** Stops it ringing here without turning them away (which would send them to voicemail). */
+  ignore?(): void;
 }
 
 interface Backend {
@@ -401,6 +403,7 @@ async function twilioBackend(token: Extract<PhoneToken, { provider: 'twilio' }>,
       },
       reject: () => call.reject(),
       closed: () => call.status() === 'closed',
+      ignore: () => call.ignore(),
       onGone(f) {
         call.on('cancel', f);
         call.on('disconnect', f);
@@ -457,8 +460,21 @@ let backend: Backend | null = null;
 let starting: Promise<Backend> | null = null;
 let line: Line | null = null;
 let ringing: Ring | null = null;
+/** Numbers you blocked: hung up on before they ring. Read when the phone signs in, and kept up by block / unblock. */
+let blocked = new Set<string>();
+const loadBlocked = () => api.get<BlockedNumber[]>('/phone/blocked')
+  .then((l) => { blocked = new Set(l.map((b) => b.e164)); })
+  .catch((e: Error) => notify(`Couldn't load your blocked numbers: ${e.message}`, 'call'));
+/** A blocked caller: quiet here, and Twilio ends their call, so they don't get your voicemail either. */
+function turnAway(r: Ring) {
+  r.ignore?.();
+  if (!r.callSid) return r.reject();
+  api.post('/phone/incoming/end', { call_sid: r.callSid })
+    .catch((e: Error) => notify(`Couldn't hang up on a blocked caller (${fmtPhone(r.from)}): ${e.message}`, 'call'));
+}
 /** Someone is calling: it rings until you answer or decline (or they give up). Busy on a call: they're turned away. */
 function onRing(r: Ring) {
+  if (blocked.has(r.from)) return turnAway(r);
   if (phone.live() || ringing) return r.reject();
   ringing = r;
   const since = Date.now();
@@ -501,6 +517,7 @@ async function ready(want?: PhoneProviderName): Promise<Backend> {
   starting = (async () => {
     // The first sign-in on this page: any dial left open from before (a reload mid-call) has ended.
     const t = await api.post<PhoneToken>('/phone/token', { fresh: !snap.provider });
+    void loadBlocked();
     const b = t.provider === 'twilio' ? await twilioBackend(t, (m) => set({ error: m }), onRing) : fakeBackend(onRing);
     if (snap.input) await b.setInput(snap.input).catch(() => set({ input: '' }));
     if (snap.output) await b.setOutput(snap.output).catch(() => set({ output: '' }));
@@ -668,6 +685,22 @@ export const phone = {
       if ((e.state === 'ended' || e.state === 'failed') && snap.call?.state === 'answered') setCall({ state: e.state, endedAt: Date.now(), error: e.error ?? null });
     });
     return who.leadId;
+  },
+
+  /** Blocks a number; if it's the one ringing now, hangs up on them. */
+  async block(e164: string, note?: string) {
+    await api.post('/phone/blocked', { e164, note });
+    blocked.add(e164);
+    if (ringing && ringing.from === e164) {
+      turnAway(ringing);
+      ringing = null;
+      set({ incoming: null });
+    }
+  },
+
+  async unblock(e164: string) {
+    await api.del(`/phone/blocked/${encodeURIComponent(e164)}`);
+    blocked.delete(e164);
   },
 
   decline() {

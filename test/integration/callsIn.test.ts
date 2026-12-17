@@ -7,7 +7,7 @@ import { commitImport } from '../../src/server/domain/importer.js';
 import { logManualCall } from '../../src/server/domain/calls.js';
 import { getLeadDetail } from '../../src/server/domain/leads.js';
 import { Phone } from '../../src/server/domain/phone.js';
-import { callsInBetween, markCallInSeen, readCallIn, setTranscript, unseenCallsIn } from '../../src/server/domain/callsIn.js';
+import { blockedNumbers, blockNumber, callsInBetween, markCallInSeen, readCallIn, setTranscript, unblockNumber, unseenCallsIn } from '../../src/server/domain/callsIn.js';
 import type { Fetch } from '../../src/server/domain/googleCalendar.js';
 import { Secrets } from '../../src/server/ai/settings.js';
 import { twimlBins } from '../../src/shared/phone.js';
@@ -132,6 +132,16 @@ describe('calls to your numbers', () => {
     expect(unseenCallsIn(db, new Date(NOW).toISOString()).map((c) => c.result)).toEqual(['voicemail', 'missed']);
     const vm = day[2]!;
     markCallInSeen(db, vm.id);
+    expect(unseenCallsIn(db, new Date(NOW).toISOString()).map((c) => c.result)).toEqual(['missed']);
+
+    // A blocked number never alerts, but its calls stay on the day, marked blocked; unblocking brings the alert back.
+    blockNumber(db, { e164: '+13175550123', note: 'keeps calling' });
+    blockNumber(db, { e164: '+13175550123' });
+    expect(blockedNumbers(db)).toEqual([expect.objectContaining({ e164: '+13175550123', note: 'keeps calling' })]);
+    expect(unseenCallsIn(db, new Date(NOW).toISOString())).toEqual([]);
+    expect(callsInBetween(db, '2026-11-20T00:00:00.000Z', '2026-11-21T00:00:00.000Z').map((c) => c.blocked)).toEqual([0, 1, 0]);
+    expect(() => blockNumber(db, { e164: 'call me' })).toThrow();
+    unblockNumber(db, '+13175550123');
     expect(unseenCallsIn(db, new Date(NOW).toISOString()).map((c) => c.result)).toEqual(['missed']);
 
     setTranscript(db, vm.id, '  Hi, this is Jane, call me back.  ');

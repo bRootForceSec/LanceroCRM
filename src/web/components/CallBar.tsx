@@ -3,7 +3,7 @@ import { fmtPhone } from '../api';
 import { useApp } from '../App';
 import { isAction, isTyping, keyLabel } from '../shortcuts';
 import { phone, usePhone, type LiveCall, type PhoneSnapshot } from '../phone';
-import { MissedPanel, useMissedCalls } from './CallsIn';
+import { BlockButton, MissedPanel, useMissedCalls } from './CallsIn';
 import { INCOMING_RING_SECONDS, legDone, type LegStatus, type RoomStatus } from '../../shared/phone';
 
 // The call bar: one thin bar under the tabs, on every page, with everything about calling from the computer. Dark
@@ -130,6 +130,7 @@ export function CallBar() {
         <span className="grow" />
         <button className="btn good small" onClick={answer}>Answer <kbd>{k('dial')}</kbd></button>
         <button className="btn danger small" onClick={() => phone.decline()}>Decline <kbd>{k('hangup')}</kbd></button>
+        <BlockButton e164={p.incoming.from} />
       </>
     );
   } else if (look === 'live' && c) {

@@ -5,7 +5,7 @@ import type { DB } from '../db/connection.js';
 import { DomainError } from '../core/errors.js';
 import { phoneDiagnostics, type Phone } from '../domain/phone.js';
 import { keepNumber } from '../domain/numbers.js';
-import { callsInBetween, markCallInSeen, setTranscript, unseenCallsIn } from '../domain/callsIn.js';
+import { blockedNumbers, blockNumber, callsInBetween, markCallInSeen, setTranscript, unblockNumber, unseenCallsIn } from '../domain/callsIn.js';
 import { searchTowns } from '../domain/towns.js';
 import { recordingPath, saveRecording, setRecordingTranscript } from '../domain/recordings.js';
 
@@ -87,6 +87,9 @@ export function registerPhoneRoutes(app: FastifyInstance, deps: { db: DB; phone:
     return callsInBetween(db, q.from, q.to);
   });
   app.get('/api/phone/calls-in/unseen', async () => unseenCallsIn(db));
+  app.get('/api/phone/blocked', async () => blockedNumbers(db));
+  app.post('/api/phone/blocked', async (req) => blockNumber(db, req.body));
+  app.delete('/api/phone/blocked/:e164', async (req) => unblockNumber(db, z.object({ e164: z.string().max(20) }).parse(req.params).e164));
   app.post('/api/phone/calls-in/check', async () => ({ found: await phone.checkCallsIn() }));
   app.post('/api/phone/calls-in/:id/seen', async (req) => {
     markCallInSeen(db, idParam.parse(req.params).id);

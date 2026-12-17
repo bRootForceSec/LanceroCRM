@@ -217,6 +217,8 @@ export interface CallIn {
   transcript: string | null;
   /** When you opened or dismissed its alert. */
   seen_at: string | null;
+  /** 1 when the number is blocked now: never an alert. */
+  blocked: 0 | 1;
   lead_id: string | null;
   lead_name: string | null;
 }
@@ -238,4 +240,11 @@ export interface PhoneCheck {
   /** Which saved Bin that is, when it's one of them. */
   app_bin: 'outgoing' | 'outgoing_3way' | 'incoming' | null;
   errors: TwilioAlert[];
+}
+
+/** A number you blocked: when it calls, the CRM hangs up on it before it rings (and before voicemail). */
+export interface BlockedNumber {
+  e164: string;
+  at: string;
+  note: string | null;
 }

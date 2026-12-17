@@ -4,6 +4,7 @@ import { api, fmtDateTime, fmtDuration, fmtPhone } from '../api';
 import { useApp } from '../App';
 import { chime } from './CallbackAlerts';
 import { useTranscript, writeOut } from '../transcribe';
+import { phone } from '../phone';
 import { CALL_IN_LABEL, type CallIn, type CallRecording } from '../../shared/phone';
 
 // Calls to your numbers (domain/callsIn.ts): answered, missed, and voicemails, which play here. They show on the
@@ -62,6 +63,22 @@ export function callInWords(c: CallIn): string {
   return 'Called you · missed, no voicemail';
 }
 
+/** Blocks a caller: their calls are hung up on before they ring here, and send no alerts. */
+export function BlockButton({ e164, done }: { e164: string; done?: () => void }) {
+  const { toast } = useApp();
+  const block = async () => {
+    if (!window.confirm(`Block ${fmtPhone(e164)}? Their calls will be hung up on before they ring, with no voicemail. Unblock in Settings → Calling.`)) return;
+    try {
+      await phone.block(e164);
+      toast(`${fmtPhone(e164)} blocked`);
+      done?.();
+    } catch (e) {
+      toast(`Couldn't block it: ${(e as Error).message}`, 'error');
+    }
+  };
+  return <button className="btn small" onClick={() => void block()} title="Hang up on this number whenever it calls">Block</button>;
+}
+
 /** One call in, as a line in a lead's calls or Call history. */
 export function CallInLine({ c, showWho = false }: { c: CallIn; showWho?: boolean }) {
   const { openLead } = useApp();
@@ -73,6 +90,7 @@ export function CallInLine({ c, showWho = false }: { c: CallIn; showWho?: boolea
       <div className="meta">
         {showWho && (c.lead_id ? <><button type="button" className="link" onClick={() => openLead(c.lead_id!)}>{c.lead_name || '(no name)'}</button> · </> : <>No lead has this number · </>)}
         from {fmtPhone(c.from_e164)}{c.to_e164 && <> · to {c.to_label ? `${c.to_label} ` : ''}{fmtPhone(c.to_e164)}</>}
+        {' '}{c.blocked ? <span className="badge">blocked</span> : <BlockButton e164={c.from_e164} />}
       </div>
       <Voicemail c={c} />
     </>
@@ -159,6 +177,7 @@ export function MissedPanel({ missed, dismiss, close }: { missed: CallIn[]; dism
                 {c.lead_id ? (
                   <button className="btn primary small" onClick={() => { void dismiss(c.id); openLead(c.lead_id!); close(); }} title="Open their lead on the Calling screen">Open lead</button>
                 ) : <span className="muted">no lead has this number</span>}
+                <BlockButton e164={c.from_e164} done={() => { for (const x of missed) if (x.from_e164 === c.from_e164) void dismiss(x.id); }} />
                 <button className="btn small" onClick={() => void dismiss(c.id)} aria-label="Dismiss">Done</button>
               </div>
               <Voicemail c={c} />

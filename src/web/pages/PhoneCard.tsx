@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, fmtDateTime } from '../api';
+import { api, fmtDateTime, fmtPhone } from '../api';
 import { useApp } from '../App';
-import { usePhone } from '../phone';
+import { phone, usePhone } from '../phone';
 import { toWav } from '../wav';
-import { INCOMING_RING_SECONDS, RECORDING_CONSENT, type PhoneCheck, type PhoneStatus } from '../../shared/phone';
+import { INCOMING_RING_SECONDS, RECORDING_CONSENT, type BlockedNumber, type PhoneCheck, type PhoneStatus } from '../../shared/phone';
 
 // Settings → Calling, when the Dial button calls from this computer: your Twilio keys (kept in the secrets file, never
 // shown again), the TwiML App, the three TwiML Bins to paste in Twilio (the 3-way switch picks which outgoing one the
@@ -170,6 +170,9 @@ export function PhoneCard() {
           </span>
         </span>
 
+        <label>Blocked numbers</label>
+        <BlockedNumbers />
+
         <label>TwiML Bins</label>
         <span>
           <span className="help">
@@ -222,6 +225,39 @@ export function PhoneCard() {
  * Your own voicemail greeting: record it with your headset (or pick an audio file), listen back, and save. The CRM turns
  * it into a WAV and puts it on your Twilio account, where the incoming Bin plays it (`Phone.saveGreeting`).
  */
+/** Numbers you blocked (Block on a call ringing in, a missed call or a call in), with Unblock. */
+function BlockedNumbers() {
+  const { toast } = useApp();
+  const [list, setList] = useState<BlockedNumber[] | null>(null);
+  useEffect(() => {
+    api.get<BlockedNumber[]>('/phone/blocked').then(setList, (e: Error) => toast(`Couldn't load blocked numbers: ${e.message}`, 'error'));
+  }, [toast]);
+  const unblock = async (e164: string) => {
+    try {
+      await phone.unblock(e164);
+      setList((l) => l?.filter((b) => b.e164 !== e164) ?? null);
+    } catch (e) {
+      toast(`Couldn't unblock it: ${(e as Error).message}`, 'error');
+    }
+  };
+  if (!list) return <span />;
+  return (
+    <span>
+      {list.length === 0 ? <span className="help">None. Block a caller from the call bar while they ring, or from a missed call.</span> : (
+        <ul className="plain">
+          {list.map((b) => (
+            <li key={b.e164}>
+              {fmtPhone(b.e164)} <span className="muted">blocked {fmtDateTime(b.at)}{b.note ? ` · ${b.note}` : ''}</span>{' '}
+              <button className="btn small" onClick={() => void unblock(b.e164)}>Unblock</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <span className="help">Their calls are hung up on before they ring here, so they don't get your voicemail, and send no alerts.</span>
+    </span>
+  );
+}
+
 function GreetingRecording({ status, onSaved, busy, run }: {
   status: PhoneStatus;
   onSaved: (s: PhoneStatus) => void;

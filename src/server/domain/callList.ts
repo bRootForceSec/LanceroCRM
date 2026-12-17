@@ -276,6 +276,7 @@ export interface CallListItem {
   last_call_at: string | null;
   added_at: string;
   /** Set once the lead was worked: the outcome you gave it and how many dials. */
+  /** The latest call's outcome, and the dials of every call saved since the lead went on the list. */
   done: { label: string; dials: number; call_id: string; at: string } | null;
   /** A callback with a time set (the time it's due), so you can see it on the list. */
   callback_due_at: string | null;
@@ -310,7 +311,9 @@ export function getCallList(db: DB): CallListItem[] {
       `SELECT i.lead_id, i.added_at, ${LEAD_NAME} name,
               coalesce(s.active_phone_e164, l.phone_e164) phone_e164, l.state, l.county, l.callin_at, l.time_zone, s.status, s.attempts_total, s.last_call_at, s.appt_result,
               CASE WHEN s.status = 'callback' THEN s.next_due_at END callback_due_at, cb.at called_back_at${keys},
-              w.id call_id, w.requested_at worked_at, w.dial_count,
+              w.id call_id, w.requested_at worked_at,
+              -- the badge's 2x: every dial saved on this lead since it went on the list, not just the latest call's
+              (SELECT sum(coalesce(c.dial_count, 1)) FROM call c WHERE c.lead_id = i.lead_id AND c.voided_at IS NULL AND c.requested_at >= i.added_at) dial_count,
               (SELECT oc.label FROM call_outcome o JOIN outcome_code oc ON oc.code = o.outcome_code
                 WHERE o.call_id = w.id AND ${CURRENT_OUTCOME}
                 ORDER BY o.entered_at DESC LIMIT 1) label
