@@ -565,6 +565,16 @@ describe('phone routes', () => {
     expect(r.statusCode).toBe(200);
     expect(r.headers['content-type']).toContain('audio/webm');
     expect(r.rawPayload.equals(webm)).toBe(true);
+    expect(r.headers['accept-ranges']).toBe('bytes');
+    // Byte ranges, so the player can seek.
+    r = await app.inject({ method: 'GET', url: `/api/phone/dials/${dial}/recording`, headers: { ...auth, range: 'bytes=10-19' } });
+    expect(r.statusCode).toBe(206);
+    expect(r.headers['content-range']).toBe(`bytes 10-19/${webm.length}`);
+    expect(r.rawPayload.equals(webm.subarray(10, 20))).toBe(true);
+    r = await app.inject({ method: 'GET', url: `/api/phone/dials/${dial}/recording`, headers: { ...auth, range: 'bytes=-5' } });
+    expect(r.rawPayload.equals(webm.subarray(-5))).toBe(true);
+    r = await app.inject({ method: 'GET', url: `/api/phone/dials/${dial}/recording`, headers: { ...auth, range: `bytes=${webm.length}-` } });
+    expect(r.statusCode).toBe(416);
     r = await app.inject({ method: 'PUT', url: `/api/phone/dials/${dial}/transcript`, headers: write, payload: { text: 'You: Hi, is this Jane?\nLead: Yes it is.' } });
     expect(r.statusCode).toBe(200);
 

@@ -31,12 +31,41 @@ export function Voicemail({ c }: { c: CallIn }) {
   );
 }
 
+/**
+ * A recorded call's player. The browser's recording has no length written in it, so the player showed no time and
+ * couldn't seek: jumping to the end once makes it work the length out. And it's recorded you on the left, the lead
+ * on the right, for the AI: played as is, each of you was in one ear only, so both sides are mixed into both ears.
+ */
+function CallAudio({ src }: { src: string }) {
+  const ref = useRef<HTMLAudioElement>(null);
+  const mixed = useRef(false);
+  useEffect(() => {
+    const a = ref.current!;
+    const findLength = () => {
+      if (a.duration !== Infinity) return;
+      a.addEventListener('timeupdate', () => { a.currentTime = 0; }, { once: true });
+      a.currentTime = 1e101;
+    };
+    const mix = () => {
+      if (mixed.current) return;
+      mixed.current = true;
+      const ctx = new AudioContext();
+      const mono = new GainNode(ctx, { channelCount: 1, channelCountMode: 'explicit', channelInterpretation: 'speakers' });
+      ctx.createMediaElementSource(a).connect(mono).connect(ctx.destination);
+    };
+    a.addEventListener('loadedmetadata', findLength);
+    a.addEventListener('play', mix);
+    return () => { a.removeEventListener('loadedmetadata', findLength); a.removeEventListener('play', mix); };
+  }, []);
+  return <audio ref={ref} controls preload="metadata" src={src} aria-label="Play the call" />;
+}
+
 /** A call recorded on this computer (Settings → Calling, "Record calls"): play it, and read who said what. */
 export function RecordedCall({ r }: { r: CallRecording }) {
   const t = useTranscript(r.dial_id, r.transcript, true, 'call');
   return (
     <div className="voicemail recorded-call">
-      <audio controls preload="none" src={`/api/phone/dials/${r.dial_id}/recording`} aria-label="Play the call" />
+      <CallAudio src={`/api/phone/dials/${r.dial_id}/recording`} />
       {r.seconds != null && <span className="muted"> {fmtDuration(r.seconds)} recorded</span>}
       {t.state === 'done' ? (
         <details>

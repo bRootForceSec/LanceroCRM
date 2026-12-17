@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import * as z from 'zod/v4';
 import type { DB } from '../db/connection.js';
 import { DomainError } from '../core/errors.js';
@@ -54,7 +54,7 @@ export function registerPhoneRoutes(app: FastifyInstance, deps: { db: DB; phone:
   });
   app.get('/api/phone/dials/:id/recording', async (req, reply) => {
     const file = recordingPath(db, recordingsDir, idParam.parse(req.params).id);
-    return reply.type('audio/webm').header('cache-control', 'private, max-age=86400').send(fs.createReadStream(file));
+    return sendAudio(req, reply, fs.readFileSync(file), 'audio/webm');
   });
   app.put('/api/phone/dials/:id/transcript', async (req) => {
     const b = z.object({ text: z.string().max(200_000) }).parse(req.body);
@@ -102,9 +102,22 @@ export function registerPhoneRoutes(app: FastifyInstance, deps: { db: DB; phone:
   });
   app.get('/api/phone/calls-in/:id/audio', async (req, reply) => {
     const audio = await phone.voicemailAudio(idParam.parse(req.params).id);
-    return reply.type('audio/mpeg').header('cache-control', 'private, max-age=86400').send(audio);
+    return sendAudio(req, reply, audio, 'audio/mpeg');
   });
 
   app.get('/api/phone/diagnostics', async () => ({ dials: phoneDiagnostics(db) }));
   app.post('/api/phone/reconcile', async () => ({ confirmed: await phone.reconcile() }));
+}
+
+/** Audio that answers byte ranges: without them the browser's player can't seek or skip. */
+function sendAudio(req: FastifyRequest, reply: FastifyReply, body: Buffer, type: string) {
+  reply.type(type).header('accept-ranges', 'bytes').header('cache-control', 'private, max-age=86400');
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '');
+  if (!m || (!m[1] && !m[2])) return reply.send(body);
+  const size = body.length;
+  // "bytes=-500" is the last 500 bytes.
+  const start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
+  const end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+  if (start >= size || start > end) return reply.code(416).header('content-range', `bytes */${size}`).send();
+  return reply.code(206).header('content-range', `bytes ${start}-${end}/${size}`).send(body.subarray(start, end + 1));
 }
