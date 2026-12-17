@@ -609,10 +609,13 @@ export class Phone {
    * Why a call ended before anyone answered: how Twilio's call to the lead ended. "busy" or "failed" at 0 seconds,
    * right away, is almost always their phone company refusing your caller ID (Twilio can't tell a real busy line apart).
    */
-  async whyEnded(input: unknown): Promise<{ lead_status: string | null; seconds: number | null }> {
+  async whyEnded(input: unknown): Promise<{ lead_status: string | null; seconds: number | null; error_code: string | null }> {
     const { call_sid } = z.object({ call_sid: z.string().regex(/^CA[0-9a-f]{32}$/i, 'not a Twilio call id') }).parse(input);
-    const leg = (await this.api().childCalls(call_sid)).sort((a, b) => (Date.parse(b.start_time ?? '') || 0) - (Date.parse(a.start_time ?? '') || 0))[0];
-    return { lead_status: leg?.status ?? null, seconds: leg?.duration != null ? Number(leg.duration) : null };
+    const api = this.api();
+    const leg = (await api.childCalls(call_sid)).sort((a, b) => (Date.parse(b.start_time ?? '') || 0) - (Date.parse(a.start_time ?? '') || 0))[0];
+    // A "failed" leg may be Twilio refusing it (like 10004, your account's call limit), which only its error log says.
+    const alert = leg?.status === 'failed' ? (await api.alerts()).find((a) => a.call_sid === leg.sid || a.call_sid === call_sid) : undefined;
+    return { lead_status: leg?.status ?? null, seconds: leg?.duration != null ? Number(leg.duration) : null, error_code: alert?.code || null };
   }
 
   /** Your recorded voicemail greeting (a WAV file): put on your Twilio account, then played by the incoming Bin. */

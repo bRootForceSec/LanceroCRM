@@ -229,6 +229,8 @@ export interface TwilioAlert {
   at: string;
   message: string;
   more_info: string | null;
+  /** The call it's about (CA…), when it's about one. */
+  call_sid?: string | null;
 }
 
 /** What Settings → Calling → Check they work found. */

@@ -276,7 +276,7 @@ export class TwilioApi {
   /** Twilio's latest errors and warnings (Monitor → Errors), newest first, or none when they can't be read. */
   async alerts(): Promise<TwilioAlert[]> {
     try {
-      const r = await this.send<{ alerts?: { error_code?: string; alert_text?: string; date_created?: string; more_info?: string }[] }>(
+      const r = await this.send<{ alerts?: { error_code?: string; alert_text?: string; date_created?: string; more_info?: string; resource_sid?: string }[] }>(
         'GET', 'https://monitor.twilio.com/v1/Alerts?PageSize=5',
       );
       return (r.alerts ?? []).map((a) => {
@@ -287,7 +287,7 @@ export class TwilioApi {
         } catch {
           // Not key=value text: show it as it is.
         }
-        return { code: a.error_code ?? '', at: iso(a.date_created) ?? '', message: msg.slice(0, 300), more_info: a.more_info ?? null };
+        return { code: a.error_code ?? '', at: iso(a.date_created) ?? '', message: msg.slice(0, 300), more_info: a.more_info ?? null, call_sid: a.resource_sid ?? null };
       });
     } catch {
       return [];

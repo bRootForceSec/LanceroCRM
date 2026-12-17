@@ -588,8 +588,14 @@ export const phone = {
         if (quick && e.sid) {
           const from = started.from_e164;
           setTimeout(() => {
-            api.get<{ lead_status: string | null; seconds: number | null }>('/phone/why-ended', { call_sid: e.sid! })
+            api.get<{ lead_status: string | null; seconds: number | null; error_code: string | null }>('/phone/why-ended', { call_sid: e.sid! })
               .then((w) => {
+                if (w.error_code === '10004') {
+                  const why = "Twilio's call limit reached (error 10004): your account can't have more calls going at once. In Twilio, submit a Business Primary Customer Profile (Trust Hub → Customer Profiles), upgrade if it's a trial, or ask Twilio Support to raise the limit.";
+                  if (snap.call?.dialId === id) setCall({ state: 'failed', error: why });
+                  notify(why, 'call', leadId);
+                  return;
+                }
                 if (w.lead_status !== 'busy' && w.lead_status !== 'failed') {
                   if (e.state === 'failed') notify(`Call to ${name ?? to} didn't go through: ${e.error ?? 'the call failed'}`, 'call', leadId);
                   return;

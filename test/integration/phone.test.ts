@@ -301,7 +301,11 @@ describe('calling from the computer', () => {
   it('says how the lead\'s side of a call ended, for a call refused at once', async () => {
     await setUpTwilio();
     twilio.calls.set(sid(7), { parent: { sid: sid(7), status: 'completed' }, children: [{ sid: 'CAchild7', status: 'busy', start_time: t(0), end_time: t(0), duration: '0' }] });
-    expect(await phone.whyEnded({ call_sid: sid(7) })).toEqual({ lead_status: 'busy', seconds: 0 });
+    expect(await phone.whyEnded({ call_sid: sid(7) })).toEqual({ lead_status: 'busy', seconds: 0, error_code: null });
+    // Refused by Twilio itself: its error log names the lead's leg.
+    twilio.calls.set(sid(8), { parent: { sid: sid(8), status: 'completed' }, children: [{ sid: 'CAchild8', status: 'failed', start_time: t(0), end_time: t(0), duration: '0' }] });
+    twilio.alerts = [{ error_code: '10004', date_created: 'Thu, 17 Dec 2026 19:41:08 +0000', alert_text: '', resource_sid: 'CAchild8' }];
+    expect(await phone.whyEnded({ call_sid: sid(8) })).toEqual({ lead_status: 'failed', seconds: 0, error_code: '10004' });
     await expect(phone.whyEnded({ call_sid: 'nope' })).rejects.toThrow();
   });
 
@@ -530,7 +534,7 @@ describe('phone routes', () => {
     twilio.appUrl = 'https://handler.twilio.com/twiml/EHout';
     twilio.alerts = [{ error_code: '13214', date_created: 'Mon, 30 Nov 2026 14:20:00 +0000', alert_text: 'Msg=Dial%3A+Invalid+callerId+value&sourceComponent=12000', more_info: 'https://www.twilio.com/docs/errors/13214' }];
     r = await check();
-    expect(r.json().errors).toEqual([{ code: '13214', at: '2026-11-30T14:20:00.000Z', message: 'Dial: Invalid callerId value', more_info: 'https://www.twilio.com/docs/errors/13214' }]);
+    expect(r.json().errors).toEqual([{ code: '13214', at: '2026-11-30T14:20:00.000Z', message: 'Dial: Invalid callerId value', more_info: 'https://www.twilio.com/docs/errors/13214', call_sid: null }]);
   });
 
   it("says why Twilio turned the keys down, with Twilio's own words", async () => {
