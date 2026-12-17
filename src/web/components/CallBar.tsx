@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { fmtPhone } from '../api';
 import { useApp } from '../App';
-import { keyLabel } from '../shortcuts';
+import { isAction, isTyping, keyLabel } from '../shortcuts';
 import { phone, usePhone, type LiveCall, type PhoneSnapshot } from '../phone';
 import { MissedPanel, useMissedCalls } from './CallsIn';
 import { INCOMING_RING_SECONDS, legDone, type LegStatus, type RoomStatus } from '../../shared/phone';
@@ -89,6 +89,23 @@ export function CallBar() {
   }, [ticking, p.call?.endedAt]);
   // The keypad and 3-way panel go with the call.
   useEffect(() => { if (look !== 'live' && (panel === 'keypad' || panel === 'three')) setPanel('none'); }, [look, panel]);
+  // While a call rings in, C answers and H declines, on any page (ahead of the Calling screen's C, which would dial).
+  const ringingIn = !!p.incoming;
+  useEffect(() => {
+    if (!ringingIn) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (isTyping(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+      const dial = isAction(keys, 'dial', e);
+      if (!dial && !isAction(keys, 'hangup', e)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!dial) return phone.decline();
+      const leadId = phone.answer();
+      if (leadId) openLead(leadId);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [ringingIn, keys, openLead]);
   if (!computer) return null;
 
   const k = (a: 'hangup' | 'mute' | 'dial') => keyLabel(keys.actions[a]?.[0] ?? '');
@@ -111,8 +128,8 @@ export function CallBar() {
         {!p.incoming.leadId && <span className="muted">no lead has this number</span>}
         <span className={`countdown${left <= 5 ? ' late' : ''}`} role="timer">{left > 0 ? `Answer within ${left}s` : 'Missed'}</span>
         <span className="grow" />
-        <button className="btn good small" onClick={answer}>Answer</button>
-        <button className="btn danger small" onClick={() => phone.decline()}>Decline</button>
+        <button className="btn good small" onClick={answer}>Answer <kbd>{k('dial')}</kbd></button>
+        <button className="btn danger small" onClick={() => phone.decline()}>Decline <kbd>{k('hangup')}</kbd></button>
       </>
     );
   } else if (look === 'live' && c) {

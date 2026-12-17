@@ -116,6 +116,8 @@ interface Backend {
   dial(to: string, callerId: string | null, dialId: string, on: (e: LineEvent) => void, opts: DialOpts): Promise<Line>;
   /** The practice phone only: rings as if this number called. */
   practiceRing?(from: string): void;
+  /** Turns away every call still ringing here, so the ringtone stops (it plays while any is left). */
+  dropRings?(): void;
   setInput(id: string): Promise<void>;
   setOutput(id: string): Promise<void>;
   destroy(): void;
@@ -422,6 +424,8 @@ async function twilioBackend(token: Extract<PhoneToken, { provider: 'twilio' }>,
         await device.audio.ringtoneDevices.set(id || 'default');
       }
     },
+    // A ring whose "they hung up" never came stays pending, and the ringtone plays on until every one is gone.
+    dropRings: () => { for (const c of device.calls.filter((c) => c.status() === 'pending')) c.reject(); },
     destroy: () => device.destroy(),
   };
 }
@@ -470,6 +474,7 @@ function onRing(r: Ring) {
     if (ringing !== r) return;
     ringing = null;
     set({ incoming: null });
+    backend?.dropRings?.();
   };
   r.onGone(gone);
   // Twilio's "they hung up" can go missing (its connection blipped), which left the bar ringing on a dead call: so also
@@ -667,6 +672,7 @@ export const phone = {
 
   decline() {
     ringing?.reject();
+    backend?.dropRings?.();
     ringing = null;
     set({ incoming: null });
   },
