@@ -107,6 +107,8 @@ interface Ring {
   reject(): void;
   /** The caller gave up (or the call was taken elsewhere) before you answered. */
   onGone(f: () => void): void;
+  /** True once the call is over, even if no event said so. */
+  closed?(): boolean;
 }
 
 interface Backend {
@@ -396,6 +398,7 @@ async function twilioBackend(token: Extract<PhoneToken, { provider: 'twilio' }>,
         };
       },
       reject: () => call.reject(),
+      closed: () => call.status() === 'closed',
       onGone(f) {
         call.on('cancel', f);
         call.on('disconnect', f);
@@ -462,11 +465,18 @@ function onRing(r: Ring) {
       .then(({ to_e164 }) => { if (ringing === r && snap.incoming) set({ incoming: { ...snap.incoming, to: to_e164 } }); })
       .catch((e: Error) => notify(`Couldn't tell which of your numbers they called: ${e.message}`, 'call'));
   }
-  r.onGone(() => {
+  const gone = () => {
+    clearInterval(watch);
     if (ringing !== r) return;
     ringing = null;
     set({ incoming: null });
-  });
+  };
+  r.onGone(gone);
+  // Twilio's "they hung up" can go missing (its connection blipped), which left the bar ringing on a dead call: so also
+  // check the call each second, and stop once the Bin has sent them to voicemail.
+  const watch = setInterval(() => {
+    if (ringing !== r || r.closed?.() || Date.now() - since > (INCOMING_RING_SECONDS + 3) * 1000) gone();
+  }, 1000);
   const digits = r.from.replace(/\D/g, '').slice(-10);
   if (digits.length < 10) return;
   api.get<{ rows: { id: string; first_name: string | null; last_name: string | null }[] }>('/leads', { search: digits })
@@ -592,6 +602,8 @@ export const phone = {
     if (phone.live()) setCall({ byYou: true });
     line?.hangup();
     line = null;
+    // A call in has nothing more to wait for once you hang up, and a dead one would never say it ended.
+    if (snap.call?.direction === 'in' && phone.live()) setCall({ state: 'ended', endedAt: Date.now() });
   },
 
   /** A 3-way call is on: Add a caller, Hold and Drop work. */
