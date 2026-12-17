@@ -89,6 +89,8 @@ export function CallBar() {
   }, [ticking, p.call?.endedAt]);
   // The keypad and 3-way panel go with the call.
   useEffect(() => { if (look !== 'live' && (panel === 'keypad' || panel === 'three')) setPanel('none'); }, [look, panel]);
+  // The missed list closes with its last call: its button (the only way to close it) goes then.
+  useEffect(() => { if (panel === 'missed' && !missed.length) setPanel('none'); }, [panel, missed.length]);
   // While a call rings in, C answers and H declines, on any page (ahead of the Calling screen's C, which would dial).
   const ringingIn = !!p.incoming;
   useEffect(() => {
