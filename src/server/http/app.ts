@@ -138,7 +138,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerDataRoutes(app, { db, config });
   registerUnitrustRoutes(app, { db, secrets, calendar });
   registerGoogleRoutes(app, { calendar });
-  registerPhoneRoutes(app, { db, phone: deps.phone ?? new Phone(db, secrets) });
+  registerPhoneRoutes(app, { db, phone: deps.phone ?? new Phone(db, secrets), recordingsDir: config.recordingsDir });
 
   // ---------- version & updates ----------
   const updates = deps.updates ?? new Updates(null, { commit: 'dev', built_at: null });

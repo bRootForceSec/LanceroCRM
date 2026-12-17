@@ -31,6 +31,7 @@ export function tempConfig(): Config {
     defaultBackupDir: path.join(dataDir, 'backups'),
     backupDirFromEnv: false,
     importsDir: path.join(dataDir, 'imports'),
+    recordingsDir: path.join(dataDir, 'recordings'),
     host: '127.0.0.1',
     port: 5170,
     backupKeep: 3,
@@ -39,7 +40,7 @@ export function tempConfig(): Config {
     folder: false,
     openBrowser: false,
   };
-  for (const d of [c.backupDir, c.importsDir]) fs.mkdirSync(d, { recursive: true });
+  for (const d of [c.backupDir, c.importsDir, c.recordingsDir]) fs.mkdirSync(d, { recursive: true });
   return c;
 }
 

@@ -4,7 +4,7 @@ import { api, fmtDateTime, fmtDuration, fmtPhone } from '../api';
 import { useApp } from '../App';
 import { chime } from './CallbackAlerts';
 import { useTranscript, writeOut } from '../transcribe';
-import { CALL_IN_LABEL, type CallIn } from '../../shared/phone';
+import { CALL_IN_LABEL, type CallIn, type CallRecording } from '../../shared/phone';
 
 // Calls to your numbers (domain/callsIn.ts): answered, missed, and voicemails, which play here. They show on the
 // lead's calls, on Call history, and in the call bar as "missed" until you open or dismiss each one. Each voicemail is
@@ -21,6 +21,31 @@ export function Voicemail({ c }: { c: CallIn }) {
         : t.state === 'failed' ? (
           <span className="warn">
             Couldn't write it out: {t.error} <button className="btn small" onClick={() => writeOut(c.id, true)}>Try again</button>
+          </span>
+        )
+        : t.state === 'loading' ? <span className="muted">Getting the AI ready on this computer (once only, about 75 MB): {t.percent}%</span>
+        : t.state === 'idle' ? null
+        : <span className="muted">Writing it out on this computer…</span>}
+    </div>
+  );
+}
+
+/** A call recorded on this computer (Settings → Calling, "Record calls"): play it, and read who said what. */
+export function RecordedCall({ r }: { r: CallRecording }) {
+  const t = useTranscript(r.dial_id, r.transcript, true, 'call');
+  return (
+    <div className="voicemail recorded-call">
+      <audio controls preload="none" src={`/api/phone/dials/${r.dial_id}/recording`} aria-label="Play the call" />
+      {r.seconds != null && <span className="muted"> {fmtDuration(r.seconds)} recorded</span>}
+      {t.state === 'done' ? (
+        <details>
+          <summary>What was said</summary>
+          <div className="transcript">{t.text}</div>
+        </details>
+      )
+        : t.state === 'failed' ? (
+          <span className="warn">
+            Couldn't write it out: {t.error} <button className="btn small" onClick={() => writeOut(r.dial_id, true, 'call')}>Try again</button>
           </span>
         )
         : t.state === 'loading' ? <span className="muted">Getting the AI ready on this computer (once only, about 75 MB): {t.percent}%</span>

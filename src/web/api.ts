@@ -1,4 +1,4 @@
-import type { CallIn } from '../shared/phone';
+import type { CallIn, CallRecording } from '../shared/phone';
 import type { StatusBadge } from '../shared/statuses';
 import type { CustomFieldType } from '../shared/customFields';
 import { ageOn } from '../shared/age';
@@ -286,6 +286,8 @@ export interface Call {
   voided_at: string | null;
   outcomes: Outcome[];
   current_outcome: Outcome | null;
+  /** Recorded on this computer (Settings → Calling, "Record calls"), one per dial that was answered. */
+  recordings?: CallRecording[];
   events: { id: string; source: string; event_type: string; occurred_at: string; received_at: string }[];
 }
 

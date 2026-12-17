@@ -775,6 +775,8 @@ table.grid tr.total-row td { font-weight: 600; border-top: 2px solid var(--borde
 .voicemail { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
 .voicemail audio { height: 32px; width: 100%; max-width: 360px; }
 .voicemail .transcript { font-style: italic; white-space: pre-wrap; }
+.recorded-call .transcript { font-style: normal; max-height: 240px; overflow: auto; }
+.recorded-call summary { cursor: pointer; }
 .history li.call-in { border-left: 3px solid var(--accent); padding-left: 8px; }
 .old-numbers { margin-top: 16px; }
 .old-numbers > summary { cursor: pointer; font-weight: 600; }
