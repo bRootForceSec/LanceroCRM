@@ -205,7 +205,9 @@ function follow(call: TwilioCall, on: (e: LineEvent) => void) {
     // 31005: Twilio hung up before dialing, and only its own error log says why.
     error: `${e.message ?? 'the call failed'}${e.code === 31005 ? '. Settings → Calling → "Check they work" shows why Twilio hung up.' : ''}`,
   }); });
-  return { hangup: () => call.disconnect(), mute: (m: boolean) => call.mute(m), digits: (d: string) => call.sendDigits(d), streams: () => streamsOf(call) };
+  // A call that's already gone (they hung up as you answered) sends no more events: hanging up ends it here.
+  const hangup = () => { if (call.status() === 'closed') { hush(); on({ state: 'ended', sid: sid() }); } else call.disconnect(); };
+  return { hangup, mute: (m: boolean) => call.mute(m), digits: (d: string) => call.sendDigits(d), streams: () => streamsOf(call) };
 }
 
 const streamsOf = (call: TwilioCall) => ({ mine: call.getLocalStream() ?? null, theirs: call.getRemoteStream() ?? null });
@@ -379,7 +381,9 @@ async function twilioBackend(token: Extract<PhoneToken, { provider: 'twilio' }>,
       callSid: call.parameters?.CallSid,
       accept(on) {
         const line = follow(call, on);
-        call.accept();
+        // They hung up just as you answered: accept does nothing and no event comes, so end it now.
+        if (call.status() === 'closed') queueMicrotask(() => on({ state: 'ended', sid: call.parameters?.CallSid ?? null }));
+        else call.accept();
         const sid = call.parameters?.CallSid;
         return {
           ...line,
