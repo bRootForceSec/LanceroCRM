@@ -507,8 +507,10 @@ describe('phone routes', () => {
     const dial = r.json().dial_id;
     r = await app.inject({ method: 'POST', url: `/api/phone/dials/${dial}/events`, headers: write, payload: { state: 'ended', provider_call_id: sid(9) } });
     expect(r.json().state).toBe('ended');
-    r = await app.inject({ method: 'POST', url: `/api/leads/${jane}/calls`, headers: write, payload: { idempotency_key: key(), outcome_code: 'no_answer', dial_ids: [dial] } });
+    // The dials are the ones really placed: a count sent with them (arrow keys) is ignored.
+    r = await app.inject({ method: 'POST', url: `/api/leads/${jane}/calls`, headers: write, payload: { idempotency_key: key(), outcome_code: 'no_answer', dial_ids: [dial], dial_count: 4 } });
     expect(r.statusCode).toBe(200);
+    expect((db.prepare('SELECT dial_count FROM call WHERE id = ?').get(r.json().call_id) as { dial_count: number }).dial_count).toBe(1);
     r = await app.inject({ method: 'GET', url: '/api/phone/diagnostics', headers: auth });
     expect(r.json().dials[0].problems).toEqual(['Twilio has not confirmed this call yet']);
     r = await app.inject({ method: 'DELETE', url: '/api/phone/keys', headers: write });

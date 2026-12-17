@@ -111,7 +111,8 @@ export function logManualCall(db: DB, input: ManualCallInput) {
     const at = checkIso(input.occurred_at, 'call time') ?? now;
     if (at > now) throw new DomainError('call time is in the future');
     const talk = input.talk_seconds == null ? null : Math.max(0, Math.round(input.talk_seconds));
-    const dials = input.dial_count == null ? 1 : Math.round(input.dial_count);
+    // Calling from the computer, the dials are the real ones placed (dial_ids), whatever count was sent.
+    const dials = input.dial_ids?.length ? input.dial_ids.length : input.dial_count == null ? 1 : Math.round(input.dial_count);
     if (!(dials >= 1)) throw new DomainError('dial count must be at least 1');
     const onLead = input.lead_seconds == null ? null : Math.max(0, Math.round(input.lead_seconds));
     // Logged as it happens (no occurred_at): started is when you pressed Dial, ended is when you saved.

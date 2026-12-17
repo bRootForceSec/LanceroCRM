@@ -451,8 +451,9 @@ export function CallingPage() {
         if (otherPhone) void dial(otherPhone);
         else toast('This lead has no other working number');
       }
-      else if (act('dials_up')) { e.preventDefault(); setAttempt((a) => ({ ...a, dials: a.dials + 1 })); }
-      else if (act('dials_down')) { e.preventDefault(); setAttempt((a) => ({ ...a, dials: Math.max(1, a.dials - 1) })); }
+      // Calling from the computer, the count is the dials really placed: the arrows don't change it.
+      else if (act('dials_up') && settings?.dial_method !== 'computer') { e.preventDefault(); setAttempt((a) => ({ ...a, dials: a.dials + 1 })); }
+      else if (act('dials_down') && settings?.dial_method !== 'computer') { e.preventDefault(); setAttempt((a) => ({ ...a, dials: Math.max(1, a.dials - 1) })); }
       else if (act('undo')) { e.preventDefault(); void undo(); }
       else if (act('hangup')) { if (phone.live()) { e.preventDefault(); phone.hangup(); } }
       else if (act('mute')) { if (phone.live()) { e.preventDefault(); phone.toggleMute(); } }

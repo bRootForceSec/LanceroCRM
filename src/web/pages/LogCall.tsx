@@ -336,6 +336,8 @@ export function LogCall({
 
   const k = (a: keyof KeyMap['actions']) => keyLabel(keys.actions[a]?.[0] ?? '');
   const counter = dialCounter && !popup;
+  // Calling from the computer, each dial placed is counted: nothing to adjust.
+  const realDials = calling?.settings.dial_method === 'computer';
   const outcomeArea = (
     <>
       {apptOnly && (
@@ -429,7 +431,7 @@ export function LogCall({
       {!button && (
         <p className="help">
           {saveHelp(apptOnly, calling?.settings.instant_save !== false ? buttons.filter((b) => { const o = outcomeOf(b); return !!o && savesInstantly(o, calling?.settings.instant_outcomes); }) : [], buttons.length)}{' '}
-          {!popup && <>Dialed more than once? Press <kbd>{k('dials_up')}</kbd> for each extra dial first.</>}
+          {!popup && !realDials && <>Dialed more than once? Press <kbd>{k('dials_up')}</kbd> for each extra dial first.</>}
         </p>
       )}
     </>
@@ -438,9 +440,9 @@ export function LogCall({
     <div className={`log-box${apptOnly ? ' appointment' : ''}`}>
       <div className="row">
         {counter && <div className="dial-counter" aria-label="Dials this attempt">
-          <button className="btn small" onClick={() => setDials(attempt.dials - 1)} disabled={attempt.dials <= 1} aria-label="One less dial">− <kbd>{k('dials_down')}</kbd></button>
+          {!realDials && <button className="btn small" onClick={() => setDials(attempt.dials - 1)} disabled={attempt.dials <= 1} aria-label="One less dial">− <kbd>{k('dials_down')}</kbd></button>}
           <b>{attempt.dials}</b> dial{attempt.dials === 1 ? '' : 's'}
-          <button className="btn small" onClick={() => setDials(attempt.dials + 1)} aria-label="One more dial">+ <kbd>{k('dials_up')}</kbd></button>
+          {!realDials && <button className="btn small" onClick={() => setDials(attempt.dials + 1)} aria-label="One more dial">+ <kbd>{k('dials_up')}</kbd></button>}
         </div>}
         {counter && attempt.timerStart && <Timer start={attempt.timerStart} onReset={resetTimer} />}
         {attempt.to && attempt.to !== d.lead.phone_e164 && <span className="warn">Dialing {fmtPhone(attempt.to)}</span>}
