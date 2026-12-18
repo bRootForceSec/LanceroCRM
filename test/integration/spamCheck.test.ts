@@ -3,7 +3,9 @@ import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../../src/server/http/app.js';
 import { tempDb } from '../helpers.js';
 import type { DB } from '../../src/server/db/connection.js';
-import { ArmorClient, readReply, recordSpamCheck, type CarrierResult } from '../../src/server/domain/spamCheck.js';
+import { ArmorClient, readReply, recordSpamCheck, codeInTexts, SpamTextWatcher, type CarrierResult } from '../../src/server/domain/spamCheck.js';
+import type { TwilioMessage } from '../../src/server/domain/twilio.js';
+import { TwilioApi } from '../../src/server/domain/twilio.js';
 import { addNumber, numberChecks } from '../../src/server/domain/numbers.js';
 import { setSetting } from '../../src/server/core/settings.js';
 
@@ -104,13 +106,22 @@ describe('spam check routes', () => {
     const t = tempDb();
     db = t.db;
     app = await buildApp({ db, config: t.c, token: TOKEN, armor: client });
+    await app.ready();
   });
   const post = (url: string, payload: unknown = {}) => app.inject({ method: 'POST', url, headers: write, payload: payload as any });
   const get = (url: string) => app.inject({ url, headers: auth });
 
+  it('starts by text unless you ask for the call; without Twilio set up it says so and ARMOR sends nothing', async () => {
+    const { id } = addNumber(db, { number: '5745550100' });
+    const r = await post(`/api/numbers/${id}/spam-check/start`);
+    expect(r.statusCode).toBe(400);
+    expect(r.json().error).toMatch(/Twilio isn't set up/);
+    expect(calls).toHaveLength(0);
+  });
+
   it('start (by call), confirm, poll while running, then the result is saved', async () => {
     const { id } = addNumber(db, { number: '5745550100' });
-    expect((await post(`/api/numbers/${id}/spam-check/start`)).statusCode).toBe(200);
+    expect((await post(`/api/numbers/${id}/spam-check/start`, { method: 'call' })).statusCode).toBe(200);
     expect(calls[0]).toEqual({ name: 'start_number_check', args: { phone_number: '+15745550100', method: 'call' } });
 
     expect((await post(`/api/numbers/${id}/spam-check/confirm`, { code: 'abc' })).statusCode).toBe(400);
@@ -136,8 +147,80 @@ describe('spam check routes', () => {
     setSetting(db, 'spam_checks', { [id]: { set_id: SET, started_at: '2020-01-01T00:00:00Z', verdict: 'clear', carriers: [], results_url: null, finished_at: null } });
     expect((await get('/api/numbers/spam-checks')).json()).toEqual({});
     await post(`/api/numbers/${id}`, { status: 'retired' });
-    const r = await post(`/api/numbers/${id}/spam-check/start`);
+    const r = await post(`/api/numbers/${id}/spam-check/start`, { method: 'call' });
     expect(r.statusCode).toBe(400);
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe('the code by text', () => {
+  const TO = '+15745550100';
+  const T0 = Date.parse('2026-12-18T13:20:00Z');
+  const msg = (o: Partial<TwilioMessage>): TwilioMessage => ({ direction: 'inbound', from: '+18005550000', to: TO, body: 'Your ARMOR code is 48213', date_sent: new Date(T0 + 5000).toUTCString(), date_created: '', ...o });
+
+  it('takes the newest inbound text to this number since the check started', () => {
+    expect(codeInTexts([msg({})], TO, T0)).toBe('48213');
+    expect(codeInTexts([msg({ direction: 'outbound-api' })], TO, T0)).toBeNull();
+    expect(codeInTexts([msg({ to: '+15745559999' })], TO, T0)).toBeNull();
+    expect(codeInTexts([msg({ date_sent: new Date(T0 - 60_000).toUTCString() })], TO, T0)).toBeNull();
+    // Twilio's clock a little behind: still this check's text.
+    expect(codeInTexts([msg({ date_sent: new Date(T0 - 10_000).toUTCString() })], TO, T0)).toBe('48213');
+    expect(codeInTexts([msg({ body: 'Your ARMOR code is 77777' }), msg({})], TO, T0)).toBe('77777');
+  });
+
+  it("TwilioApi.messagesTo asks for this number's texts", async () => {
+    const urls: string[] = [];
+    const api = new TwilioApi({ account_sid: 'AC1', api_key_sid: 'SK1', api_key_secret: 's' }, (async (url: string) => {
+      urls.push(url);
+      return { ok: true, status: 200, json: async () => ({ messages: [msg({})] }) };
+    }) as any);
+    expect(await api.messagesTo(TO)).toHaveLength(1);
+    expect(urls[0]).toBe('https://api.twilio.com/2010-04-01/Accounts/AC1/Messages.json?To=%2B15745550100&PageSize=20');
+  });
+
+  const quiet = { info: () => {}, warn: () => {} };
+  const until = async (f: () => boolean) => {
+    for (let i = 0; i < 200 && !f(); i++) await new Promise((r) => setTimeout(r, 5));
+    expect(f()).toBe(true);
+  };
+
+  it('texts the code, reads it, and starts the test by itself', async () => {
+    const { id } = addNumber(db, { number: '5745550100' });
+    const tools: { name: string; args: any }[] = [];
+    const { client } = fakeArmor((name, args) => {
+      tools.push({ name, args });
+      return text(name === 'confirm_number_check' ? { set_id: SET } : { message: 'sent' });
+    });
+    let inbox: TwilioMessage[] = [];
+    const w = new SpamTextWatcher(db, client, async () => inbox, quiet, 5, 5_000);
+    expect(await w.start(id)).toMatchObject({ phase: 'waiting' });
+    expect(tools[0]).toEqual({ name: 'start_number_check', args: { phone_number: TO, method: 'sms' } });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(tools).toHaveLength(1);
+    inbox = [msg({ date_sent: new Date().toUTCString(), body: 'ARMOR: your code is 5 1 9 0 3' })];
+    await until(() => w.status(id) === null);
+    expect(tools[1]).toEqual({ name: 'confirm_number_check', args: { phone_number: TO, code: '51903' } });
+    w.stop();
+  });
+
+  it('no text in time: says so, so the dialog offers the call', async () => {
+    const { id } = addNumber(db, { number: '5745550100' });
+    const { client } = fakeArmor(() => text({ message: 'sent' }));
+    const w = new SpamTextWatcher(db, client, async () => [], quiet, 5, 30);
+    await w.start(id);
+    await until(() => w.status(id)?.phase === 'no_text');
+    w.stop();
+  });
+
+  it('stop() ends a wait: nothing is read after', async () => {
+    const { id } = addNumber(db, { number: '5745550100' });
+    const { client } = fakeArmor(() => text({ message: 'sent' }));
+    let reads = 0;
+    const w = new SpamTextWatcher(db, client, async () => (reads++, []), quiet, 5, 5_000);
+    await w.start(id);
+    w.stop();
+    const at = reads;
+    await new Promise((r) => setTimeout(r, 30));
+    expect(reads).toBe(at);
   });
 });

@@ -136,12 +136,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const calendar = deps.calendar ?? new GoogleCalendar(db, secrets, `http://127.0.0.1:${config.port}`);
   registerLeadRoutes(app, { db, config, pageChecker, openLead: deps.openLead, calendar });
   registerCallingRoutes(app, { db, kde: deps.kde });
-  registerNumberRoutes(app, { db, armor: deps.armor });
+  const phone = deps.phone ?? new Phone(db, secrets);
+  registerNumberRoutes(app, { db, armor: deps.armor, texts: (e164) => phone.textsTo(e164) });
   registerReportRoutes(app, { db });
   registerDataRoutes(app, { db, config });
   registerUnitrustRoutes(app, { db, secrets, calendar });
   registerGoogleRoutes(app, { calendar });
-  registerPhoneRoutes(app, { db, phone: deps.phone ?? new Phone(db, secrets), recordingsDir: config.recordingsDir });
+  registerPhoneRoutes(app, { db, phone, recordingsDir: config.recordingsDir });
 
   // ---------- version & updates ----------
   const updates = deps.updates ?? new Updates(null, { commit: 'dev', built_at: null });

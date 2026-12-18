@@ -3,8 +3,7 @@ import { api, fmtPhone, type CallerNumber } from '../api';
 import { useApp } from '../App';
 import { Modal } from './CallListDialogs';
 import { writeOut } from '../transcribe';
-import { codeFrom } from '../callText';
-import type { CallIn } from '../../shared/phone';
+import { codeFrom, type CallIn } from '../../shared/phone';
 
 // ARMOR's free spam check on the Numbers page: the badge in the Reputation column and the dialog that runs a check.
 // The server talks to ARMOR (domain/spamCheck.ts); a finished check fills in the checklist and the reputation.
@@ -17,7 +16,11 @@ export interface SpamCheck {
   results_url: string | null;
   finished_at: string | null;
 }
-interface Results { check: SpamCheck | null; retry_after_seconds: number | null; status_message: string | null }
+interface Results {
+  check: SpamCheck | null; retry_after_seconds: number | null; status_message: string | null;
+  /** Waiting for ARMOR's text with the code (read on the server). */
+  text: { phase: 'waiting' | 'no_text' | 'failed'; started_at: string; message: string | null } | null;
+}
 
 const OUTCOME = { flagged: 'Flagged as spam', clear: 'Clear', not_connected: 'Did not connect', pending: 'Testing…' };
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'numeric', day: 'numeric' });
@@ -41,22 +44,42 @@ export function SpamBadge({ check }: { check: SpamCheck | undefined }) {
 
 export function SpamCheckDialog({ n, onClose, onChanged }: { n: CallerNumber; onClose: () => void; onChanged: () => void }) {
   const { toast } = useApp();
-  const [step, setStep] = useState<'call' | 'code' | 'testing' | 'done'>('call');
+  const [step, setStep] = useState<'intro' | 'waiting' | 'fallback' | 'testing' | 'done'>('intro');
   const [busy, setBusy] = useState(false);
+  /** When this check began: a saved check older than this is a past one. */
+  const [since, setSince] = useState<string | null>(null);
+  const [why, setWhy] = useState<string | null>(null);
+  const [called, setCalled] = useState<string | null>(null);
   const [code, setCode] = useState('');
   const [codeFound, setCodeFound] = useState(false);
-  const [startedAt, setStartedAt] = useState<string | null>(null);
   const [res, setRes] = useState<Results | null>(null);
   const typed = useRef(false);
 
   const fail = (e: unknown) => toast(`Spam check: ${(e as Error).message}`, 'error');
+  const toFallback = (message: string | null) => {
+    setWhy(message);
+    setStep('fallback');
+  };
+
+  // By text: ARMOR texts the code, the server reads it from Twilio and starts the test.
+  const start = async () => {
+    setBusy(true);
+    try {
+      const r = await api.post<{ started_at: string }>(`/numbers/${n.id}/spam-check/start`, { method: 'sms' });
+      setSince(r.started_at);
+      setStep('waiting');
+    } catch (e) {
+      toFallback((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const callMe = async () => {
     setBusy(true);
     try {
-      const r = await api.post<{ started_at: string }>(`/numbers/${n.id}/spam-check/start`, {});
-      setStartedAt(r.started_at);
-      setStep('code');
+      const r = await api.post<{ started_at: string }>(`/numbers/${n.id}/spam-check/start`, { method: 'call' });
+      setCalled(r.started_at);
     } catch (e) {
       fail(e);
     } finally {
@@ -64,14 +87,14 @@ export function SpamCheckDialog({ n, onClose, onChanged }: { n: CallerNumber; on
     }
   };
 
-  // While you wait for the code: look for ARMOR's call in this number's voicemail and fill the code in from its text.
+  // After "Call me": look for ARMOR's call in this number's voicemail and fill the code in from its text.
   useEffect(() => {
-    if (step !== 'code' || !startedAt) return;
+    if (step !== 'fallback' || !called) return;
     let stop = false;
     const look = async () => {
       try {
         await api.post('/phone/calls-in/check', {});
-        const calls = await api.get<CallIn[]>('/phone/calls-in', { from: startedAt, to: new Date(Date.now() + 60_000).toISOString() });
+        const calls = await api.get<CallIn[]>('/phone/calls-in', { from: called, to: new Date(Date.now() + 60_000).toISOString() });
         for (const c of calls.filter((x) => x.to_e164 === n.e164).sort((a, b) => b.started_at.localeCompare(a.started_at))) {
           if (!c.transcript) {
             if (c.voicemail_seconds) writeOut(c.id);
@@ -93,12 +116,13 @@ export function SpamCheckDialog({ n, onClose, onChanged }: { n: CallerNumber; on
     void look();
     const t = setInterval(() => !stop && void look(), 10_000);
     return () => { stop = true; clearInterval(t); };
-  }, [step, startedAt, n.e164, toast]);
+  }, [step, called, n.e164, toast]);
 
   const startTest = async () => {
     setBusy(true);
     try {
-      await api.post(`/numbers/${n.id}/spam-check/confirm`, { code: code.trim() });
+      const c = await api.post<SpamCheck>(`/numbers/${n.id}/spam-check/confirm`, { code: code.trim() });
+      setSince(c.started_at);
       setStep('testing');
       onChanged();
     } catch (e) {
@@ -108,63 +132,69 @@ export function SpamCheckDialog({ n, onClose, onChanged }: { n: CallerNumber; on
     }
   };
 
-  // Testing: ask for the results as often as ARMOR says to.
+  // Waiting for the text, then testing: ask the server every 3 s, then as often as ARMOR says.
   useEffect(() => {
-    if (step !== 'testing') return;
+    if ((step !== 'waiting' && step !== 'testing') || !since) return;
     let t: ReturnType<typeof setTimeout> | undefined;
     let stop = false;
     const poll = async () => {
+      let wait = 3;
       try {
         const r = await api.get<Results>(`/numbers/${n.id}/spam-check`);
         if (stop) return;
         setRes(r);
-        if (r.check && r.check.verdict !== 'running') {
+        if (r.text && r.text.phase !== 'waiting') return toFallback(r.text.message);
+        const mine = r.check && r.check.started_at >= since ? r.check : null;
+        if (mine?.verdict === 'running' && step === 'waiting') return setStep('testing'); // the effect starts again for testing
+        if (mine && mine.verdict !== 'running') {
           setStep('done');
           onChanged();
           return;
         }
-        t = setTimeout(poll, (r.retry_after_seconds ?? 10) * 1000);
+        if (mine) wait = r.retry_after_seconds ?? 10;
       } catch (e) {
         fail(e);
-        if (!stop) t = setTimeout(poll, 15_000);
+        wait = 15;
       }
+      if (!stop) t = setTimeout(poll, wait * 1000);
     };
     void poll();
     return () => { stop = true; clearTimeout(t); };
-    // fail and onChanged are fresh each render; the poll only restarts on a new step.
+    // fail, toFallback and onChanged are fresh each render; the poll only restarts on a new step.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, n.id]);
+  }, [step, since, n.id]);
 
-  const check = res?.check;
+  const check = res?.check && since && res.check.started_at >= since ? res.check : null;
   return (
     <Modal title={`Check ${n.label ? `${n.label} · ` : ''}${fmtPhone(n.e164)} for spam`} onClose={onClose} closeButton>
-      {step === 'call' && (
+      {step === 'intro' && (
         <>
-          <p>ARMOR will call this number and read a 5-digit code. Answer it in the call bar, or let it go to voicemail.</p>
-          <p className="muted small">Then ARMOR places test calls from this number to AT&amp;T, T-Mobile and Verizon phones and shows how each one labels it. Free, no account.</p>
-          <button className="btn primary" onClick={callMe} disabled={busy}>{busy ? 'Calling…' : 'Call me with the code'}</button>
+          <p>ARMOR texts this number a code; the CRM reads it from Twilio and starts the test, so there's nothing to type.</p>
+          <p className="muted small">ARMOR then places test calls from this number to AT&amp;T, T-Mobile and Verizon phones and shows how each one labels it. Free, no account.</p>
+          <button className="btn primary" onClick={start} disabled={busy}>{busy ? 'Starting…' : 'Start the check'}</button>
         </>
       )}
-      {step === 'code' && (
+      {step === 'waiting' && <p>Waiting for ARMOR's text… <span className="muted small">(up to 2 minutes)</span></p>}
+      {step === 'fallback' && (
         <form onSubmit={(e) => { e.preventDefault(); void startTest(); }}>
-          <p>ARMOR is calling {fmtPhone(n.e164)}. Type the code it reads out{codeFound ? '' : ', or wait: if it goes to voicemail, the code is filled in from it'}.</p>
+          {why && <p className="warn">{why}</p>}
+          <p>{called ? `ARMOR is calling ${fmtPhone(n.e164)}. Answer it in the call bar, or let it go to voicemail and the code is filled in from it.` : 'ARMOR can call this number and read the code out instead. If you got the text, type its code here.'}</p>
+          {!called && <button type="button" className="btn" onClick={callMe} disabled={busy}>Call me with the code instead</button>}
           <div className="row" style={{ alignItems: 'flex-end' }}>
             <label className="field"><span>Code</span>
-              <input value={code} autoFocus inputMode="numeric" maxLength={8} placeholder="12345"
+              <input value={code} inputMode="numeric" maxLength={8} placeholder="12345"
                 onChange={(e) => { typed.current = true; setCode(e.target.value.replace(/\D/g, '')); }} />
             </label>
             <button className="btn primary" type="submit" disabled={busy || !/^\d{4,8}$/.test(code)}>{busy ? 'Starting…' : 'Start the test'}</button>
           </div>
           {codeFound && <p className="muted small">Filled in from the voicemail. Check it before you start.</p>}
-          <button type="button" className="btn small" onClick={callMe} disabled={busy}>Call again</button>
+          {called && <button type="button" className="btn small" onClick={callMe} disabled={busy}>Call again</button>}
         </form>
       )}
       {(step === 'testing' || step === 'done') && (
         <>
-          {step === 'testing' && <p>Testing on AT&amp;T, T-Mobile and Verizon, about 1-2 minutes. {res?.status_message && <span className="muted">{res.status_message}</span>}</p>}
-          {step === 'done' && check && (
-            <p><SpamBadge check={check} /></p>
-          )}
+          {step === 'testing' && <p>Code received, testing on AT&amp;T, T-Mobile and Verizon… about 1-2 minutes. {res?.status_message && <span className="muted">{res.status_message}</span>}</p>}
+          {step === 'done' && check && <p><SpamBadge check={check} /></p>}
           {step === 'done' && check?.verdict === 'inconclusive' && <p className="muted small">A carrier didn't connect, so the number is left as "Investigating". Testing again later usually fills the gap.</p>}
           <table className="grid">
             <thead><tr><th>Carrier</th><th>Result</th></tr></thead>

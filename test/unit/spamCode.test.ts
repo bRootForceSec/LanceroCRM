@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { codeFrom } from '../../src/web/callText.js';
+import { codeFrom } from '../../src/shared/phone.js';
 
 describe('codeFrom: the code ARMOR reads out, from a voicemail transcript', () => {
   it('reads digits however Whisper wrote them', () => {

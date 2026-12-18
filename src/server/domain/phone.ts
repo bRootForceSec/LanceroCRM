@@ -274,6 +274,12 @@ export class Phone {
     return account_sid && api_key_sid && api_key_secret ? { account_sid, api_key_sid, api_key_secret } : null;
   }
 
+  /** Texts to one of your numbers (newest first), or null when the Twilio keys aren't saved. */
+  async textsTo(e164: string) {
+    const c = this.creds();
+    return c ? new TwilioApi(c, this.fetcher).messagesTo(e164) : null;
+  }
+
   provider(): PhoneProviderName {
     return this.creds() && loadPhoneSettings(this.db).twiml_app_sid ? 'twilio' : 'fake';
   }

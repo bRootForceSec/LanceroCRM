@@ -3,6 +3,8 @@ import { DomainError } from '../core/errors.js';
 import { getSetting, setSetting } from '../core/settings.js';
 import { nowIso } from '../ids.js';
 import { recordNumberCheck, updateNumber } from './numbers.js';
+import type { TwilioMessage } from './twilio.js';
+import { codeFrom } from '../../shared/phone.js';
 
 // ARMOR's free spam check (armorhq.com, no account or key): test calls showing your number as caller ID go to AT&T,
 // T-Mobile and Verizon phones, and each carrier's label comes back. It's a public MCP server (JSON-RPC over HTTP):
@@ -116,7 +118,7 @@ function numberOf(db: DB, id: string) {
   return n.e164;
 }
 
-/** Step 1: ARMOR calls the number and reads out a code (always a call: Twilio numbers can't get texts here). */
+/** Step 1 by hand: ARMOR calls the number and reads out a code (the fallback when its text doesn't come). */
 export async function startSpamCheck(db: DB, armor: ArmorClient, numberId: string) {
   const r = await armor.call('start_number_check', { phone_number: numberOf(db, numberId), method: 'call' });
   return { message: r.message ?? r.status_message ?? null, started_at: nowIso() };
@@ -171,4 +173,94 @@ export function recordSpamCheck(db: DB, numberId: string, carriers: CarrierResul
   const reputation = carriers.some((c) => c.outcome === 'flagged') ? 'flagged' : clear.size === Object.keys(ITEM).length ? 'clear' : 'investigating';
   updateNumber(db, numberId, { reputation_status: reputation });
   return reputation;
+}
+
+// ---------- the code by text, read for you ----------
+
+/** Waiting for ARMOR's text to a number. Once the code is in, this ends and the number's check (above) is running. */
+export interface TextWait { phase: 'waiting' | 'no_text' | 'failed'; started_at: string; message: string | null }
+/** Texts to a number, newest first; null when Twilio isn't set up. */
+type Waiting = TextWait & { timer?: ReturnType<typeof setTimeout> };
+export type TextsTo = (e164: string) => Promise<TwilioMessage[] | null>;
+/** Texts can be stamped a little before the check started by Twilio's clock. */
+const SKEW_MS = 30_000;
+
+/** The code in ARMOR's newest text to the number since `since`. Only texts in; the body never leaves this function. */
+export function codeInTexts(messages: TwilioMessage[], to: string, since: number): string | null {
+  for (const m of messages) {
+    if (m.direction !== 'inbound' || m.to !== to) continue;
+    if (Date.parse(m.date_sent ?? m.date_created) < since - SKEW_MS) continue;
+    const code = m.body ? codeFrom(m.body) : null;
+    if (code) return code;
+  }
+  return null;
+}
+
+/**
+ * "Check for spam": ARMOR texts the number a code, this reads it from Twilio's Messages list every few seconds and
+ * starts the test with it, so nobody types it. After `forMs` with no text it gives up and the dialog offers the call.
+ * Stopped with the server (numberRoutes' onClose).
+ */
+export class SpamTextWatcher {
+  private waits = new Map<string, Waiting>();
+  private stopped = false;
+  constructor(
+    private db: DB,
+    private armor: ArmorClient,
+    private texts: TextsTo,
+    private log: { info(o: object, m: string): void; warn(o: object, m: string): void },
+    private everyMs = 3_000,
+    private forMs = 120_000,
+  ) {}
+
+  async start(numberId: string): Promise<TextWait> {
+    const e164 = numberOf(this.db, numberId);
+    this.clear(numberId);
+    // Before ARMOR sends anything: can we read the texts at all?
+    if ((await this.texts(e164)) === null) throw new DomainError("Twilio isn't set up in Settings → Calling, so the CRM can't read ARMOR's text. Use \"Call me with the code\" instead.");
+    await this.armor.call('start_number_check', { phone_number: e164, method: 'sms' });
+    const started = Date.now();
+    const wait: Waiting = { phase: 'waiting', started_at: new Date(started).toISOString(), message: null };
+    this.waits.set(numberId, wait);
+    this.log.info({ numberId }, 'ARMOR spam check: waiting for the code by text');
+    const look = async () => {
+      if (this.stopped || this.waits.get(numberId) !== wait) return;
+      try {
+        const code = codeInTexts((await this.texts(e164)) ?? [], e164, started);
+        if (this.stopped || this.waits.get(numberId) !== wait) return;
+        if (code) {
+          await confirmSpamCheck(this.db, this.armor, numberId, code);
+          this.waits.delete(numberId);
+          this.log.info({ numberId }, 'ARMOR spam check: code read from the text, test started');
+          return;
+        }
+        if (Date.now() - started >= this.forMs) {
+          Object.assign(wait, { phase: 'no_text', message: "ARMOR's text didn't arrive in 2 minutes." });
+          return;
+        }
+        wait.timer = setTimeout(look, this.everyMs);
+      } catch (e) {
+        this.log.warn({ numberId, err: (e as Error).message }, 'ARMOR spam check: reading the code failed');
+        Object.assign(wait, { phase: 'failed', message: (e as Error).message });
+      }
+    };
+    wait.timer = setTimeout(look, this.everyMs);
+    return this.status(numberId)!;
+  }
+
+  status(numberId: string): TextWait | null {
+    const w = this.waits.get(numberId);
+    return w ? { phase: w.phase, started_at: w.started_at, message: w.message } : null;
+  }
+
+  /** Forgets a number's wait (you went on by call or typed the code). */
+  clear(numberId: string) {
+    clearTimeout(this.waits.get(numberId)?.timer);
+    this.waits.delete(numberId);
+  }
+
+  stop() {
+    this.stopped = true;
+    for (const id of this.waits.keys()) this.clear(id);
+  }
 }

@@ -68,6 +68,9 @@ export interface TwilioCall {
   duration: string | null;
 }
 
+/** A text Twilio has for one of your numbers. */
+export interface TwilioMessage { direction: string; from: string; to: string; body: string | null; date_sent: string | null; date_created: string }
+
 /** A recording Twilio made (a voicemail, from the "incoming" Bin's Record). */
 export interface TwilioRecording {
   sid: string;
@@ -164,6 +167,12 @@ export class TwilioApi {
   }
 
   /** The numbers on your Twilio account (not ones you only verified, like your cell). */
+  /** Texts to one of your numbers, newest first. */
+  async messagesTo(to: string): Promise<TwilioMessage[]> {
+    const r = await this.get<{ messages?: TwilioMessage[] }>(`/Messages.json?To=${encodeURIComponent(to)}&PageSize=20`);
+    return r.messages ?? [];
+  }
+
   async ownNumbers(): Promise<string[]> {
     const own = await this.get<{ incoming_phone_numbers?: { phone_number: string }[] }>('/IncomingPhoneNumbers.json?PageSize=1000');
     return (own.incoming_phone_numbers ?? []).map((n) => n.phone_number);

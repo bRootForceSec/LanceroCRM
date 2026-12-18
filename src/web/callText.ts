@@ -30,16 +30,3 @@ export function twoSides(you: Said[], lead: Said[]): string {
   }
   return lines.map((l) => `${l.who}: ${l.text}`).join('\n');
 }
-
-/** The code ARMOR read out, from a voicemail transcript: spoken digits may be words or split by spaces and commas. */
-export function codeFrom(text: string): string | null {
-  const words = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
-  const t = text.toLowerCase().replace(/\b(zero|oh|one|two|three|four|five|six|seven|eight|nine)\b/g, (w) => String(w === 'oh' ? 0 : words.indexOf(w)));
-  for (const run of t.match(/\d(?:[\s,.-]*\d)*/g) ?? []) {
-    const d = run.replace(/\D/g, '');
-    if (d.length >= 4 && d.length <= 8) return d;
-    // Read out twice in one breath: "1 2 3 4 5, 1 2 3 4 5".
-    if (d.length % 2 === 0 && d.slice(0, d.length / 2) === d.slice(d.length / 2) && d.length / 2 >= 4) return d.slice(0, d.length / 2);
-  }
-  return null;
-}
