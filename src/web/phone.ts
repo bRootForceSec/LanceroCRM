@@ -509,9 +509,12 @@ function onRing(r: Ring) {
 }
 
 /** Signs the phone in (once; again when the server's provider changed, like your Twilio keys just saved). */
+/** New Twilio keys or TwiML App: the phone must sign in again, or it keeps calling through the old account. */
+let stale = false;
 async function ready(want?: PhoneProviderName): Promise<Backend> {
-  if (backend && (!want || backend.provider === want)) return backend;
-  if (starting && !want) return starting;
+  if (backend && !stale && (!want || backend.provider === want)) return backend;
+  if (starting && !want && !stale) return starting;
+  stale = false;
   backend?.destroy();
   backend = null;
   starting = (async () => {
@@ -556,6 +559,11 @@ export const phone = {
   get: () => snap,
   /** Gets the phone ready, so the first Call doesn't wait for it. */
   start: () => ready().then(() => phone.loadDevices()).catch(() => undefined),
+  /** Signs in again with the saved keys (a call that's on carries on; it happens after it). */
+  restart() {
+    stale = true;
+    if (!phone.live()) void phone.start();
+  },
   live: () => !!snap.call && (snap.call.state === 'connecting' || snap.call.state === 'ringing' || snap.call.state === 'answered'),
 
   /**

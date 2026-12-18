@@ -47,16 +47,16 @@ export function PhoneCard() {
   };
   const saveKeys = async () => {
     const r = await run(() => api.put<PhoneStatus>('/phone/keys', keys), 'Twilio keys saved');
-    if (r) { setV(r); setKeys({ account_sid: '', api_key_sid: '', api_key_secret: '' }); }
+    if (r) { setV(r); setKeys({ account_sid: '', api_key_sid: '', api_key_secret: '' }); phone.restart(); }
   };
   const forget = async () => {
     if (!window.confirm('Remove your Twilio keys from this computer? The Calling screen goes back to the practice phone.')) return;
     const r = await run(() => api.del<PhoneStatus>('/phone/keys'), 'Twilio keys removed');
-    if (r) setV(r);
+    if (r) { setV(r); phone.restart(); }
   };
   const saveApp = async () => {
     const r = await run(() => api.put<PhoneStatus>('/phone/settings', { twiml_app_sid: app.trim() || null }), 'TwiML App saved');
-    if (r) setV(r);
+    if (r) { setV(r); phone.restart(); }
   };
   const saveUrl = async (k: BinUrlKey) => {
     const r = await run(() => api.put<PhoneStatus>('/phone/settings', { [k]: urls[k].trim() || null }), `${BIN_NAMES[k]} Bin URL saved`);
