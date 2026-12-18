@@ -92,20 +92,32 @@ export function callInWords(c: CallIn): string {
   return 'Called you · missed, no voicemail';
 }
 
-/** Blocks a caller: their calls are hung up on before they ring here, and send no alerts. */
-export function BlockButton({ e164, done }: { e164: string; done?: () => void }) {
+/** Asks, then blocks numbers: their calls are hung up on before they ring here, and send no alerts. Says how to undo it. */
+export async function blockNumbers(e164s: string[], who: string | null, toast: (m: string, kind?: 'error') => void): Promise<boolean> {
+  const nums = e164s.map(fmtPhone).join(', ');
+  if (!e164s.length) return false;
+  if (!window.confirm(`Block ${who ? `${who} (${nums})` : nums}?\n\nTheir calls will be hung up on before they ring, with no voicemail.\n\nTo unblock: Settings → Calling → Blocked numbers → Unblock.`)) return false;
+  try {
+    for (const e of e164s) await phone.block(e);
+    toast(`${nums} blocked. Unblock in Settings → Calling.`);
+    return true;
+  } catch (e) {
+    toast(`Couldn't block it: ${(e as Error).message}`, 'error');
+    return false;
+  }
+}
+
+/** The block button: a red ⊘. Blocks one caller, or every number of a lead. */
+export function BlockButton({ e164, e164s, who = null, done, hotkey }: { e164?: string; e164s?: string[]; who?: string | null; done?: () => void; hotkey?: string }) {
   const { toast } = useApp();
-  const block = async () => {
-    if (!window.confirm(`Block ${fmtPhone(e164)}? Their calls will be hung up on before they ring, with no voicemail. Unblock in Settings → Calling.`)) return;
-    try {
-      await phone.block(e164);
-      toast(`${fmtPhone(e164)} blocked`);
-      done?.();
-    } catch (e) {
-      toast(`Couldn't block it: ${(e as Error).message}`, 'error');
-    }
-  };
-  return <button className="btn small" onClick={() => void block()} title="Hang up on this number whenever it calls">Block</button>;
+  const nums = e164s ?? (e164 ? [e164] : []);
+  const title = `Block ${who ?? nums.map(fmtPhone).join(', ')}: their calls are hung up on before they ring${hotkey ? ` (${hotkey})` : ''}`;
+  return (
+    <button type="button" className="block-btn" onClick={() => void blockNumbers(nums, who, toast).then((ok) => ok && done?.())} title={title} aria-label={title}>
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" strokeWidth="2" /><path d="M3.4 12.6 12.6 3.4" stroke="currentColor" strokeWidth="2" /></svg>
+      {hotkey && <kbd>{hotkey}</kbd>}
+    </button>
+  );
 }
 
 /** One call in, as a line in a lead's calls or Call history. */

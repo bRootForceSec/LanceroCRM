@@ -11,6 +11,7 @@ import { buttonClass, type ButtonInfo } from '../../shared/buttons';
 import { CustomFieldInput } from '../components/CustomFieldInput';
 import { usePhone } from '../phone';
 import { endedWords } from '../components/CallBar';
+import { EveryButton } from './CallingPanels';
 
 // The "log the call" form on the Calling screen: number used, outcome, callback time, minutes and note.
 // It shows the first-call buttons, or the appointment buttons once the lead has an appointment, or every button.
@@ -59,6 +60,8 @@ export interface Saved {
   at: number;
   /** The lead's time zone, so an undone callback comes back in their time. */
   tz: string | null;
+  /** The lead's number this call was to. */
+  phone?: string | null;
   /** Appt set with "Run it now": stay on this lead, with its appointment buttons. */
   onTheSpot?: boolean;
 }
@@ -83,7 +86,7 @@ function Timer({ start, onReset }: { start: number; onReset: () => void }) {
  * Phase 2 replaces "log" with "call" but keeps this outcome panel.
  */
 export function LogCall({
-  d, showAll, attempt, setDials, resetTimer, restore, active, onSaved, onRefresh, dialCounter = true, callerId = true, onCallerId, popup = false,
+  d, showAll, onToggleAll, attempt, setDials, resetTimer, restore, active, onSaved, onRefresh, dialCounter = true, callerId = true, onCallerId, popup = false,
 }: {
   /**
    * Calling from the computer: the outcomes open in a popup when a call to this lead ends (or when you press an
@@ -99,6 +102,8 @@ export function LogCall({
   callerId?: boolean;
   /** Every button, not only the ones whose condition is true for this lead. */
   showAll: boolean;
+  /** Turns "Every button" on or off: in the popup (calling from the computer), its switch and key are there. */
+  onToggleAll: () => void;
   attempt: Attempt;
   setDials: (n: number) => void;
   resetTimer: () => void;
@@ -111,12 +116,13 @@ export function LogCall({
   const { meta, toast, keys, calling } = useApp();
   const [twilioIds, setTwilioIds] = useState<{ checked: boolean; e164s: string[] } | null>(null);
   useEffect(() => {
-    if (popup) api.get<{ checked: boolean; e164s: string[] }>('/phone/caller-ids').then(setTwilioIds, (e: Error) => toast(`Couldn't check your Twilio numbers: ${e.message}`, 'error'));
+    api.get<{ checked: boolean; e164s: string[] }>('/phone/caller-ids').then(setTwilioIds, (e: Error) => toast(`Couldn't check your Twilio numbers: ${e.message}`, 'error'));
   }, [popup]); // eslint-disable-line react-hooks/exhaustive-deps
-  const activeNumbers = useMemo(
-    () => (meta?.numbers ?? []).filter((n) => n.status !== 'retired' && (!twilioIds?.checked || twilioIds.e164s.includes(n.e164))),
-    [meta, twilioIds],
-  );
+  // Calling from the computer, only your Twilio numbers; copying the number, only your own (manual) phones.
+  const activeNumbers = useMemo(() => {
+    const twilio = (n: { e164: string; provider?: string }) => n.provider === 'twilio' || !!twilioIds?.e164s.includes(n.e164);
+    return (meta?.numbers ?? []).filter((n) => n.status !== 'retired' && (popup ? !twilioIds?.checked || twilio(n) : !twilio(n)));
+  }, [meta, twilioIds, popup]);
   const defaultNumber = useMemo(() => {
     const pref = d.state?.preferred_number_id;
     if (pref && activeNumbers.some((n) => n.id === pref)) {
@@ -150,9 +156,10 @@ export function LogCall({
   const onCall = call?.leadId === d.lead.id && !call.endedAt;
   useEffect(() => { if (onCall) setOpen(false); }, [onCall]);
 
+  // No number yet, or one this mode doesn't offer (a Twilio number while copying, or back): the default one.
   useEffect(() => {
-    if (!numberId && defaultNumber.id) setNumberId(defaultNumber.id);
-  }, [defaultNumber.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    if ((!numberId && defaultNumber.id) || (numberId && !activeNumbers.some((n) => n.id === numberId))) setNumberId(defaultNumber.id);
+  }, [defaultNumber.id, activeNumbers]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The buttons that show for this lead now (its side, or every button), and the one an undone call is put back with.
   const buttons = useMemo(
@@ -266,7 +273,7 @@ export function LogCall({
       await onSaved({
         callId: r.call_id, leadId: d.lead.id, name: [d.lead.first_name, d.lead.last_name].filter(Boolean).join(' ') || 'this lead',
         label: `${spot ? 'Onspot!' : b.label}${leftVm ? ', voicemail' : ''}${doNotCall ? ', do not call' : ''}`, dials: attempt.dials, at: Date.now(),
-        tz: d.lead.time_zone ?? null, onTheSpot: spot,
+        tz: d.lead.time_zone ?? null, onTheSpot: spot, phone: attempt.to ?? d.state?.active_phone_e164 ?? d.lead.phone_e164,
       });
     } catch (e: any) {
       toast(e.message, 'error');
@@ -302,6 +309,12 @@ export function LogCall({
         }
         return;
       }
+      // Calling from the computer, "Every button" lives in the outcome popup: its key works while the popup is open.
+      if (popup && (open || button) && keys.actions.switch_mode?.includes(normKey(e.key))) {
+        e.preventDefault();
+        onToggleAll();
+        return;
+      }
       if (keys.actions.do_not_call?.includes(normKey(e.key))) {
         e.preventDefault();
         setDoNotCall((v) => !v);
@@ -329,7 +342,7 @@ export function LogCall({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [keys, button, buttons, save, choose, active, asksObjections, objectionCodes, toggleObjection, apptSetButton]);
+  }, [keys, button, buttons, save, choose, active, asksObjections, objectionCodes, toggleObjection, apptSetButton, popup, open, onToggleAll]);
 
   if (!d.lead.phone_e164 && !d.lead.other_phones.some((p) => p.e164)) return <p className="error">This lead has no valid phone number.</p>;
   if (d.state?.status === 'dead') return <RestoreBox d={d} onSaved={onRefresh} label={d.state.block_reason ? `${d.state.block_reason}.` : askedNotToCall(d) ? 'Asked not to be called again. This lead is in the dead pile.' : 'This lead is in the dead pile.'} />;
@@ -496,6 +509,7 @@ export function LogCall({
               {call?.leadId === d.lead.id && call.endedAt && <span className="muted">{endedWords(call)}</span>}
               {attempt.dials > 1 && <span className="muted">· {attempt.dials} dials</span>}
               <span className="grow" />
+              <EveryButton on={showAll} onChange={onToggleAll} hotkey={k('switch_mode')} />
               <button className="btn small" onClick={() => { setButton(null); setOpen(false); }}>Close <kbd>Esc</kbd></button>
             </header>
             {outcomeArea}

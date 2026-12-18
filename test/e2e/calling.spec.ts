@@ -118,7 +118,8 @@ test('import a sheet, log calls by keyboard, and start an Appt set', async ({ pa
   await page.keyboard.press('ArrowUp');
   await expect(page.locator('.lead-name')).toHaveText(first);
   await expect(page.getByLabel('History').getByText('Picked up')).toBeVisible();
-  await expect(page.getByLabel('History').getByText('from Sideline')).toBeVisible();
+  // Your number → theirs, as on the call bar.
+  await expect(page.getByLabel('History').locator('.from-id', { hasText: 'Sideline —' })).toBeVisible();
   await page.keyboard.press('ArrowDown');
   await expect(page.locator('.lead-name')).toHaveText(second);
   // W and S move too (one hand on the keys).
@@ -219,9 +220,6 @@ test('dial counter, undo, remapped keys, QR dialing and lead edits', async ({ pa
   await expect(page.getByText(/^Copied /)).toBeVisible();
   await expect(page.locator('.timer')).toHaveCount(0);
 
-  // X dials the lead's other number; this one has none.
-  await page.keyboard.press('x');
-  await expect(page.getByText('This lead has no other working number')).toBeVisible();
 
 
   // Edit the lead's name, and give it two more numbers.
@@ -582,12 +580,12 @@ test('"called me back": one key on the Calling screen, or the tick on any lead p
   const name = (await page.locator('.lead-name').innerText()).trim();
   const tick = page.getByLabel(/Called me back/);
   await expect(tick).not.toBeChecked();
-  await page.keyboard.press('b');
+  await page.keyboard.press('k');
   await expect(tick).toBeChecked();
   await expect(page.getByText(`${name} called you back ✓`)).toBeVisible();
   await expect(queue.locator('li.selected').getByText('✓ called back')).toBeVisible();
   await page.screenshot({ path: 'test-results/called-back.png' });
-  await page.keyboard.press('b');
+  await page.keyboard.press('k');
   await expect(tick).not.toBeChecked();
   await expect(queue.locator('li.selected').getByText('✓ called back')).toHaveCount(0);
 
@@ -602,17 +600,17 @@ test('"called me back": one key on the Calling screen, or the tick on any lead p
   await expect(queue.locator('li', { hasText: name }).getByText('✓ called back')).toBeVisible();
 });
 
-test('Do not call is a tick beside the outcome, toggled with D', async ({ page }) => {
+test('Do not call is a tick beside the outcome, toggled with X', async ({ page }) => {
   await page.goto(launchUrl);
   await page.getByRole('button', { name: 'Calling', exact: true }).click();
   await expect(page.locator('.phone-big')).toBeVisible();
   const lead = await page.locator('.lead-name').innerText();
-  await page.keyboard.press('d');
+  await page.keyboard.press('x');
   await expect(page.getByLabel('Do not call')).toBeChecked();
-  await page.keyboard.press('d');
+  await page.keyboard.press('x');
   await expect(page.getByLabel('Do not call')).not.toBeChecked();
-  // D, then 2 and Enter: Picked up with the tick. The lead goes to the dead pile.
-  await page.keyboard.press('d');
+  // X, then 2 and Enter: Picked up with the tick. The lead goes to the dead pile.
+  await page.keyboard.press('x');
   await page.keyboard.press('2');
   await page.keyboard.press('Enter');
   await expect(page.locator('.undo-bar')).toContainText('Picked up, do not call');
@@ -718,7 +716,7 @@ test('Onspot!: one press saves the Appt set for now and switches to the appointm
   // When it's done: 4, Enter logs the sale and moves on.
   await page.keyboard.press('4');
   await page.keyboard.press('Enter');
-  await expect(page.locator('.undo-bar')).toContainText(`Saved for ${lead}: Sale`);
+  await expect(page.locator('.undo-bar')).toContainText(new RegExp(`Saved for ${lead}( · [^:]+)?: Sale`));
   await expect(page.getByLabel('Current lead').locator('.status-chip', { hasText: 'Sold' })).toBeVisible();
 });
 

@@ -57,7 +57,7 @@ function YourNumber({ e164, title }: { e164: string; title: string }) {
   return <span className="from-id" title={title}>{mine?.label ? `${mine.label} — ` : ''}{fmtPhone(e164)}</span>;
 }
 
-function CallArrow() {
+export function CallArrow() {
   return <svg className="call-arrow" viewBox="0 0 28 12" width="28" height="12" aria-label="to"><path d="M1 6h22M18 1.5 25 6l-7 4.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 }
 
