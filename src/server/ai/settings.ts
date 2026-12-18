@@ -39,15 +39,21 @@ export type SecretName = 'anthropic_api_key' | 'openai_api_key' | 'unitrust_exte
   | 'twilio_account_sid' | 'twilio_api_key_sid' | 'twilio_api_key_secret';
 
 export class Secrets {
+  /** The keys as last read: a read that fails for a moment uses these instead of acting as if none were saved. */
+  private last: Partial<Record<SecretName, string>> | null = null;
   constructor(private file: string) {}
   static inDataDir(dataDir: string) {
     return new Secrets(path.join(dataDir, 'secrets.json'));
   }
   private read(): Partial<Record<SecretName, string>> {
     try {
-      return JSON.parse(fs.readFileSync(this.file, 'utf8'));
-    } catch {
-      return {};
+      this.last = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+      return { ...this.last };
+    } catch (e) {
+      // No file yet: nothing is saved. Anything else (a Mac out of open files, a read mid-write) is passing: with the
+      // keys read before, Twilio doesn't vanish for a minute and turn the phone into the practice phone.
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') this.last = null;
+      return { ...this.last };
     }
   }
   get(name: SecretName): string | null {

@@ -75,17 +75,15 @@ test('import a whole folder of lead files in one go', async ({ page }) => {
   // Straight to just these leads on the Leads page, then back.
   await page.getByRole('button', { name: 'See the 452 imported leads' }).click();
   await expect(page.getByText('452 leads', { exact: false }).first()).toBeVisible();
-  await expect(page.getByLabel('Batch')).toHaveText(/^Bulk import · 4 files/);
-  // The batch picker: search narrows it, and the bulk import opens to show its files.
-  await page.getByLabel('Batch').click();
-  const pop = page.getByRole('dialog', { name: 'Pick a batch' });
-  await pop.getByRole('button', { name: 'Show files' }).click();
-  await expect(pop.locator('.pick-item.indent')).not.toHaveCount(0);
+  await expect(page.getByText('One bulk import')).toBeVisible();
+  // The Batch filter lists its files, and search narrows it.
+  const batchFilter = page.locator('.tri-filter[data-filter="Batch"]');
+  await batchFilter.locator('summary').click();
+  await expect(batchFilter.locator('.tri-row')).not.toHaveCount(0);
   await page.screenshot({ path: path.join(process.env.SHOT_DIR ?? os.tmpdir(), 'batch-picker.png') });
-  await pop.getByLabel('Search batches').fill('zzz no such batch');
-  await expect(pop.getByText('No batches match.')).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(pop).toHaveCount(0);
+  await batchFilter.getByLabel('Search batch').fill('zzz no such batch');
+  await expect(batchFilter.getByText('Nothing matches.')).toBeVisible();
+  await page.mouse.click(5, 700);
   await page.locator('.topbar nav').getByRole('button', { name: 'Leads', exact: true }).click();
   await page.getByRole('button', { name: 'Import leads' }).click();
 

@@ -3,7 +3,8 @@ import { callbackFields, fromWall } from '../when';
 import { api, fmtDateTime, fmtLeadAge, fmtPhone, fmtRelative, localTime, type LeadDetail, type CallListItem, type CallListResponse, type ListRefill } from '../api';
 import { describeBy } from '../../shared/leadEvents';
 import { useApp } from '../App';
-import { ApptBadge, LeadSummary, CallHistory, Notes, copyCalendarTag, toggleCalledBack } from '../components/LeadDetails';
+import { ApptBadge, LeadSummary, CallHistory, Notes, copyCalendarTag, leadNumbers, toggleCalledBack } from '../components/LeadDetails';
+import { blockNumbers } from '../components/CallsIn';
 import { EditLead } from '../components/EditLead';
 import { SourcePage } from '../components/SourcePage';
 import { FunnelButton } from '../components/Funnel';
@@ -11,7 +12,7 @@ import { CALL_LIST_CHANGED, ClearListDialog, LoadListDialog, SaveAsDialog, sugge
 import { isAction, isTyping, keyLabel, type KeyMap } from '../shortcuts';
 import { getStored, getStoredJson, setStored, setStoredJson } from '../storage';
 import { LogCall, type Attempt, type FormValues, type Saved } from './LogCall';
-import { CallerLookup, EveryButton, Recent, UNDO_MS, UndoBar, otherNumber } from './CallingPanels';
+import { CallerLookup, EveryButton, Recent, UNDO_MS, UndoBar } from './CallingPanels';
 import { hourWords, outsideCallingHours, STARTER_BEST_TIME } from '../../shared/bestTime';
 import { sheetBlocks, type SheetBlockId } from '../../shared/sheetLayout';
 import { NewNumberDialog } from '../components/NewNumber';
@@ -69,6 +70,10 @@ export function CallingPage() {
   const showAll = !!detail && allFor === detail.lead.id;
   const toggleAll = () => detail && setAllFor(showAll ? null : detail.lead.id);
   const listRef = useRef<HTMLUListElement>(null);
+  /** Calling from the computer: the lead's number picked with A / D (each lead starts on its first working one). */
+  const [pickedNum, setPickedNum] = useState<{ leadId: string; i: number } | null>(null);
+  /** Dialing a flagged number: the "continue?" popup, answered with Enter / Y or N. */
+  const [flagAsk, setFlagAsk] = useState<{ e164: string; why: string; answer: (ok: boolean) => void } | null>(null);
   /** The caller ID picked under the buttons, which a call from the computer goes out from. */
   const callerIdRef = useRef<string | null>(null);
 
@@ -303,7 +308,8 @@ export function CallingPage() {
   );
 
   const markDone = (leadId: string, done: WorkItem['done']) =>
-    updateList((xs) => xs.map((i) => (i.lead_id === leadId ? { ...i, done } : i)));
+    // The dials add up over every call saved on the lead here (the server counts them the same way).
+    updateList((xs) => xs.map((i) => (i.lead_id === leadId ? { ...i, done: done && { ...done, dials: done.dials + (i.done?.dials ?? 0) } } : i)));
 
   /** Skip: the lead goes to the bottom of the list and you move on to the next one. */
   const skip = useCallback(async () => {
@@ -327,6 +333,14 @@ export function CallingPage() {
       if (detail && lateFor(detail) && lateAsked.current !== detail.lead.id) {
         if (!window.confirm(`It's ${localTime(detail.lead.time_zone)} for this lead, outside your calling hours (${hourWords(hours.from_hour)} to ${hourWords(hours.to_hour)} their time). Dial anyway?`)) return;
         lateAsked.current = detail.lead.id;
+      }
+      // A number ruled out on this lead (a bad number, or another lead's): asks first, and calls it anyway on yes.
+      const flagged: string[] = detail?.state?.blocked_phones_json ? JSON.parse(detail.state.blocked_phones_json) : [];
+      if (flagged.includes(e164)) {
+        const why = detail?.state?.block_reason?.replace(/; calling the other number$/, '') || 'marked as a bad number';
+        const ok = await new Promise<boolean>((answer) => setFlagAsk({ e164, why, answer }));
+        setFlagAsk(null);
+        if (!ok) return;
       }
       const never = detail?.never_dial;
       if (never && detail) {
@@ -410,13 +424,17 @@ export function CallingPage() {
     }
   }, [saved, toast, bumpStats, loadDetail, items, selected, keys]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const modalOpen = editing || !!listDialog || newNumber;
+  const modalOpen = editing || !!listDialog || newNumber || !!flagAsk;
   /** The lead on screen is the one selected. Just after you move on, keys that act on a lead wait for it to load. */
   const ready = !!detail && detail.lead.id === selected;
-  const phoneNow = detail ? detail.state?.active_phone_e164 ?? detail.lead.phone_e164 : null;
-  const otherPhone = detail ? otherNumber(detail) : null;
-  // The call bar's Call button (on every page) calls the lead on screen here.
   const computer = settings?.dial_method === 'computer';
+  const activePhone = detail ? detail.state?.active_phone_e164 ?? detail.lead.phone_e164 : null;
+  // Calling from the computer, A / D (or the arrows) pick which of the lead's numbers C calls.
+  const nums = useMemo(() => (detail ? leadNumbers(detail) : []), [detail]);
+  const numIdx = detail && pickedNum?.leadId === detail.lead.id && pickedNum.i < nums.length ? pickedNum.i : Math.max(0, nums.indexOf(activePhone ?? ''));
+  const phoneNow = computer && nums.length ? nums[numIdx]! : activePhone;
+  const cycle = (step: 1 | -1) => detail && nums.length > 1 && setPickedNum({ leadId: detail.lead.id, i: (numIdx + step + nums.length) % nums.length });
+  // The call bar's Call button (on every page) calls the lead on screen here.
   const targetId = ready && computer ? detail.lead.id : null;
   const targetName = detail ? [detail.lead.first_name, detail.lead.last_name].filter(Boolean).join(' ') || null : null;
   useEffect(() => {
@@ -434,7 +452,7 @@ export function CallingPage() {
     const onKey = (e: KeyboardEvent) => {
       if (modalOpen || isTyping(e) || e.ctrlKey || e.metaKey || e.altKey) return;
       const act = (a: Parameters<typeof isAction>[1]) => isAction(keys, a, e);
-      const leadKey = ['dial', 'dial_alt', 'dials_up', 'dials_down', 'note', 'edit', 'skip'].some((a) => act(a as Parameters<typeof isAction>[1]));
+      const leadKey = ['dial', 'dials_up', 'dials_down', 'note', 'edit', 'skip', 'block'].some((a) => act(a as Parameters<typeof isAction>[1]));
       if (leadKey && !ready) { e.preventDefault(); return; }
       if (act('list_down')) { e.preventDefault(); move(1); }
       else if (act('list_up')) { e.preventDefault(); move(-1); }
@@ -445,24 +463,21 @@ export function CallingPage() {
       else if (act('note')) { e.preventDefault(); document.getElementById('note-input')?.focus(); }
       // C again while on a call hangs up: one key to call and to end it.
       else if (act('dial')) { e.preventDefault(); if (phone.live()) phone.hangup(); else void dial(phoneNow); }
-      else if (act('dial_alt')) {
-        e.preventDefault();
-        if (otherPhone) void dial(otherPhone);
-        else toast('This lead has no other working number');
-      }
-      else if (act('dials_up')) { e.preventDefault(); setAttempt((a) => ({ ...a, dials: a.dials + 1 })); }
-      else if (act('dials_down')) { e.preventDefault(); setAttempt((a) => ({ ...a, dials: Math.max(1, a.dials - 1) })); }
+      // Calling from the computer, the count is the dials really placed, so these keys pick the lead's number instead.
+      else if (act('dials_up')) { e.preventDefault(); if (computer) cycle(1); else setAttempt((a) => ({ ...a, dials: a.dials + 1 })); }
+      else if (act('dials_down')) { e.preventDefault(); if (computer) cycle(-1); else setAttempt((a) => ({ ...a, dials: Math.max(1, a.dials - 1) })); }
+      else if (act('block')) { if (detail) { e.preventDefault(); void blockNumbers(leadNumbers(detail), [detail.lead.first_name, detail.lead.last_name].filter(Boolean).join(' ') || null, toast); } }
       else if (act('undo')) { e.preventDefault(); void undo(); }
       else if (act('hangup')) { if (phone.live()) { e.preventDefault(); phone.hangup(); } }
       else if (act('mute')) { if (phone.live()) { e.preventDefault(); phone.toggleMute(); } }
       else if (act('edit')) { if (detail) { e.preventDefault(); setEditing(true); } }
-      else if (act('called_back')) { if (ready && detail) { e.preventDefault(); void toggleCalledBack(detail, toast).then((at) => calledBack(detail.lead.id, at)); } }
+      else if (act('called_back')) { if (ready && detail && !computer) { e.preventDefault(); void toggleCalledBack(detail, toast).then((at) => calledBack(detail.lead.id, at)); } }
       else if (act('copy_tag')) { if (detail) { e.preventDefault(); void copyCalendarTag(detail.lead, toast); } }
-      else if (act('switch_mode')) { if (ready && detail) { e.preventDefault(); toggleAll(); } }
+      else if (act('switch_mode')) { if (ready && detail && !computer) { e.preventDefault(); toggleAll(); } }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [keys, move, goNext, skip, dial, undo, detail, modalOpen, ready, phoneNow, otherPhone, toast, calledBack, showAll, computer, settings]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [keys, move, goNext, skip, dial, undo, detail, modalOpen, ready, phoneNow, nums, numIdx, toast, calledBack, showAll, computer, settings]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const refreshDetail = async () => {
     await Promise.all([loadDetail(selected), loadList()]);
@@ -471,6 +486,8 @@ export function CallingPage() {
   // Enter saves and moves straight on; the undo bar (or Z) brings you back.
   const onSaved = async (s: Saved) => {
     setSaved(s);
+    // Back on the lead's first working number (a Bad number just saved moves it on to the next one).
+    setPickedNum(null);
     // Run it now: same lead (its appointment buttons show now it has one), timer started again for the presentation.
     if (s.onTheSpot) {
       setRestore(null);
@@ -623,9 +640,9 @@ export function CallingPage() {
         </div>
         <header style={{ borderTop: '1px solid var(--border)', borderBottom: 0 }}>
           <span className="help">
-            <kbd>{k('list_up')}</kbd><kbd>{k('list_down')}</kbd> move <kbd>{k('skip')}</kbd> skip to the bottom <kbd>{k('dial')}</kbd> {dialLabel.toLowerCase()} <kbd>{k('dial_alt')}</kbd> other number{' '}
-            {settings?.dial_method !== 'computer' && <><kbd>{k('dials_down')}</kbd><kbd>{k('dials_up')}</kbd> dials </>}<kbd>Enter</kbd> save <kbd>{k('undo')}</kbd> undo <kbd>{k('note')}</kbd> note{' '}
-            <kbd>{k('edit')}</kbd> edit <kbd>{k('switch_mode')}</kbd> every button <kbd>{k('lookup')}</kbd> look up a caller <kbd>{k('called_back')}</kbd> called me back <kbd>{k('copy_tag')}</kbd> copy for calendar
+            <kbd>{k('list_up')}</kbd><kbd>{k('list_down')}</kbd> move <kbd>{k('skip')}</kbd> skip to the bottom <kbd>{k('dial')}</kbd> {dialLabel.toLowerCase()}{' '}
+            <kbd>{k('dials_down')}</kbd><kbd>{k('dials_up')}</kbd> {computer ? 'their other numbers' : 'dials'} <kbd>Enter</kbd> save <kbd>{k('undo')}</kbd> undo <kbd>{k('note')}</kbd> note{' '}
+            <kbd>{k('edit')}</kbd> edit {!computer && <><kbd>{k('switch_mode')}</kbd> every button </>}<kbd>{k('lookup')}</kbd> look up a caller {!computer && <><kbd>{k('called_back')}</kbd> called me back </>}<kbd>{k('block')}</kbd> block <kbd>{k('copy_tag')}</kbd> copy for calendar
           </span>
         </header>
       </section>
@@ -633,10 +650,11 @@ export function CallingPage() {
       <section className="panel lead-panel" aria-label="Current lead">
         <header>
           <CallerLookup inputRef={lookupRef} hotkey={k('lookup')} onOpen={openOutside} />
-          {detail && <EveryButton on={showAll} onChange={toggleAll} hotkey={k('switch_mode')} />}
+          {detail && !computer && <EveryButton on={showAll} onChange={toggleAll} hotkey={k('switch_mode')} />}
         </header>
         <div className="body">
-          {saved && <UndoBar saved={saved} undoKey={k('undo')} onUndo={undo} onExpire={() => setSaved(null)} />}
+          {saved && <UndoBar saved={saved} undoKey={k('undo')} onUndo={undo} onExpire={() => setSaved(null)} onOpen={(id) => (items.some((i) => i.lead_id === id) ? pick(id) : openOutside(id))} />}
+          {flagAsk && <FlaggedAsk e164={flagAsk.e164} why={flagAsk.why} onAnswer={flagAsk.answer} />}
           {detail && (outside || idx < 0) && detail.lead.id === selected && (
             <div className="lookup-bar" role="status">
               {idx < 0 ? 'Not in your calling list.' : 'Looked up. It\'s also in your list.'} Your list on the left is unchanged.
@@ -676,8 +694,9 @@ export function CallingPage() {
                 return order.map((id) => {
                   switch (id) {
                     case 'lead':
-                      return <LeadSummary key={id} d={detail} onDial={dial} dialLabel={dialLabel} dialKey={k('dial')} altKey={k('dial_alt')} onEdit={() => setEditing(true)} editKey={k('edit')}
-                        calledBackKey={k('called_back')} tagKey={k('copy_tag')} onCalledBack={(at) => calledBack(detail.lead.id, at)} onNeverDial={refreshDetail} sheet={sheet} />;
+                      return <LeadSummary key={id} d={detail} onDial={dial} dialLabel={dialLabel} dialKey={k('dial')} onEdit={() => setEditing(true)} editKey={k('edit')}
+                        picked={computer && phoneNow ? { e164: phoneNow, n: numIdx + 1, of: nums.length, keys: `${k('dials_down')} / ${k('dials_up')}` } : null} blockKey={k('block')}
+                        calledBackKey={k('called_back')} tagKey={k('copy_tag')} onCalledBack={computer ? null : (at) => calledBack(detail.lead.id, at)} onNeverDial={refreshDetail} sheet={sheet} />;
                     case 'tags':
                       return null;
                     case 'outcome':
@@ -686,6 +705,7 @@ export function CallingPage() {
                           key={`${detail.lead.id}-${restore?.leadId === detail.lead.id ? restore.n : 0}-${bought}`}
                           d={detail}
                           showAll={showAll}
+                          onToggleAll={toggleAll}
                           attempt={attempt}
                           setDials={(n) => setAttempt((a) => ({ ...a, dials: Math.max(1, n) }))}
                           resetTimer={() => setAttempt((a) => ({ ...a, timerStart: null }))}
@@ -714,6 +734,32 @@ export function CallingPage() {
 
       {detail ? <SourcePage d={detail} /> : <section className="panel lead-page" aria-label="Lead page" />}
       {editing && detail && <EditLead d={detail} onClose={() => setEditing(false)} onSaved={async () => { setEditing(false); await refreshDetail(); }} />}
+    </div>
+  );
+}
+
+/** Dialing a number flagged on this lead: Enter or Y calls it anyway, N or Esc doesn't. */
+function FlaggedAsk({ e164, why, onAnswer }: { e164: string; why: string; onAnswer: (ok: boolean) => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase();
+      if (k !== 'enter' && k !== 'y' && k !== 'n' && k !== 'escape') return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      onAnswer(k === 'enter' || k === 'y');
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [onAnswer]);
+  return (
+    <div className="modal-back">
+      <div className="modal" role="alertdialog" aria-label="Flagged number" style={{ width: 'min(440px, 100%)', padding: 16 }}>
+        <p>{fmtPhone(e164)} is flagged: <b>{why}</b>. Continue?</p>
+        <div className="row">
+          <button className="btn primary" onClick={() => onAnswer(true)}>Yes, call it <kbd>Enter</kbd> <kbd>Y</kbd></button>
+          <button className="btn" onClick={() => onAnswer(false)}>No <kbd>N</kbd></button>
+        </div>
+      </div>
     </div>
   );
 }

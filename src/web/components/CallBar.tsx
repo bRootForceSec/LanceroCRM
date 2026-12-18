@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { fmtPhone } from '../api';
 import { useApp } from '../App';
-import { keyLabel } from '../shortcuts';
+import { isAction, isTyping, keyLabel } from '../shortcuts';
 import { phone, usePhone, type LiveCall, type PhoneSnapshot } from '../phone';
-import { MissedPanel, useMissedCalls } from './CallsIn';
+import { BlockButton, MissedPanel, useMissedCalls } from './CallsIn';
 import { INCOMING_RING_SECONDS, legDone, type LegStatus, type RoomStatus } from '../../shared/phone';
 
 // The call bar: one thin bar under the tabs, on every page, with everything about calling from the computer. Dark
@@ -57,7 +57,7 @@ function YourNumber({ e164, title }: { e164: string; title: string }) {
   return <span className="from-id" title={title}>{mine?.label ? `${mine.label} — ` : ''}{fmtPhone(e164)}</span>;
 }
 
-function CallArrow() {
+export function CallArrow() {
   return <svg className="call-arrow" viewBox="0 0 28 12" width="28" height="12" aria-label="to"><path d="M1 6h22M18 1.5 25 6l-7 4.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 }
 
@@ -89,6 +89,25 @@ export function CallBar() {
   }, [ticking, p.call?.endedAt]);
   // The keypad and 3-way panel go with the call.
   useEffect(() => { if (look !== 'live' && (panel === 'keypad' || panel === 'three')) setPanel('none'); }, [look, panel]);
+  // The missed list closes with its last call: its button (the only way to close it) goes then.
+  useEffect(() => { if (panel === 'missed' && !missed.length) setPanel('none'); }, [panel, missed.length]);
+  // While a call rings in, C answers and H declines, on any page (ahead of the Calling screen's C, which would dial).
+  const ringingIn = !!p.incoming;
+  useEffect(() => {
+    if (!ringingIn) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (isTyping(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+      const dial = isAction(keys, 'dial', e);
+      if (!dial && !isAction(keys, 'hangup', e)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!dial) return phone.decline();
+      const leadId = phone.answer();
+      if (leadId) openLead(leadId);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [ringingIn, keys, openLead]);
   if (!computer) return null;
 
   const k = (a: 'hangup' | 'mute' | 'dial') => keyLabel(keys.actions[a]?.[0] ?? '');
@@ -111,8 +130,9 @@ export function CallBar() {
         {!p.incoming.leadId && <span className="muted">no lead has this number</span>}
         <span className={`countdown${left <= 5 ? ' late' : ''}`} role="timer">{left > 0 ? `Answer within ${left}s` : 'Missed'}</span>
         <span className="grow" />
-        <button className="btn good small" onClick={answer}>Answer</button>
-        <button className="btn danger small" onClick={() => phone.decline()}>Decline</button>
+        <button className="btn good small" onClick={answer}>Answer <kbd>{k('dial')}</kbd></button>
+        <button className="btn danger small" onClick={() => phone.decline()}>Decline <kbd>{k('hangup')}</kbd></button>
+        <BlockButton e164={p.incoming.from} />
       </>
     );
   } else if (look === 'live' && c) {
@@ -194,6 +214,11 @@ export function CallBar() {
         {look !== 'ringing-in' && (
           <button className="btn small" onClick={() => { setPanel(panel === 'audio' ? 'none' : 'audio'); if (panel !== 'audio') void phone.loadDevices(); }} aria-expanded={panel === 'audio'}>
             Mic and speaker
+          </button>
+        )}
+        {look !== 'ringing-in' && (
+          <button className="btn small" onClick={() => void act(() => phone.reset())} title="Stuck? Ends any call still showing, even one that won't hang up, and signs the phone in to Twilio again">
+            ↻ Restart phone
           </button>
         )}
       </div>

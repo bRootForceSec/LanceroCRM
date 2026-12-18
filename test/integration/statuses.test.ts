@@ -67,6 +67,31 @@ describe('statuses', () => {
     expect(ids({ in_status: 'h,c', search: 'Jane' })).toEqual([jane]);
   });
 
+  it('✓ / ✕ filters: ✓ any of them, ✕ leaves a lead out whatever else it matches; states, counties, lead types and tags too', () => {
+    const jane = lead('Jane');
+    const ann = lead('Ann');
+    const robert = lead('Robert');
+    tagLead(db, jane, 'Hot');
+    tagLead(db, ann, 'Hot');
+    tagLead(db, ann, 'No show');
+    saveStatuses(db, [st('h', 'Hot ones', 'has("Hot")'), st('n', 'No shows', 'has("No show")')]);
+    const ids = (q: Record<string, string>) => matchingLeadIds(db, toLeadFilter(LeadQuery.parse(q))).sort();
+    // Hot ones that are NOT no-shows.
+    expect(ids({ in_status: 'h' })).toEqual([jane, ann].sort());
+    expect(ids({ in_status: 'h', not_status: 'n' })).toEqual([jane]);
+    // States: ✓ Ohio, ✕ Illinois; counties ✕; tags ✓ and ✕.
+    const ohio = ids({ states: 'oh' });
+    expect(ohio).toContain(jane);
+    expect(ohio).not.toContain(ann);
+    expect(ids({ not_states: 'IL' })).not.toContain(ann);
+    const county = (db.prepare('SELECT county_key FROM lead WHERE id = ?').get(robert) as { county_key: string }).county_key;
+    expect(ids({ states: 'OH', not_counties: county })).not.toContain(robert);
+    expect(ids({ tags: (db.prepare("SELECT id FROM tag WHERE name = 'Hot'").get() as { id: string }).id })).toEqual([jane, ann].sort());
+    expect(ids({ not_tags: (db.prepare("SELECT id FROM tag WHERE name = 'Hot'").get() as { id: string }).id })).not.toContain(jane);
+    expect(ids({ lead_types: 'none' }).length).toBeGreaterThan(0);
+    expect(ids({ not_lead_types: 'none' })).toEqual([]);
+  });
+
   it('refuses a loop, a missing status, a repeated name and a mistake; a rename follows into other conditions', () => {
     expect(() => saveStatuses(db, [st('a', 'A', 'status("B")'), st('b', 'B', 'status("A")')])).toThrow(/uses itself/);
     expect(() => saveStatuses(db, [st('a', 'A', 'status("Nope")')])).toThrow(/A: there is no smart list called "Nope"/);

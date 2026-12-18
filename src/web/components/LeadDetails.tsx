@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { api, fmtDateTime, fmtDob, fmtDuration, fmtMoney, fmtPhone, fullName, localTime, outcomeText, personAge, type LeadDetail, type Call } from '../api';
 import { StatusChips } from './StatusChips';
-import { CallInLine } from './CallsIn';
+import { BlockButton, CallInLine, RecordedCall } from './CallsIn';
+import { CallArrow } from './CallBar';
 import type { CallIn } from '../../shared/phone';
 import { useApp } from '../App';
 import { describeCallback, fromWall, ymd } from '../when';
@@ -71,9 +72,14 @@ export async function toggleCalledBack(d: LeadDetail, toast: (m: string, kind?: 
   }
 }
 
+/** Every number the lead has, main first, each once. */
+export function leadNumbers(d: LeadDetail): string[] {
+  return [...new Set([d.lead.phone_e164, ...d.lead.other_phones.map((p) => p.e164)].filter((p): p is string => !!p))];
+}
+
 /** Header + key facts used on the calling screen and the lead modal. */
 export function LeadSummary({
-  d, onDial, dialLabel = 'Copy number', dialKey, altKey, onEdit, editKey, onCalledBack, calledBackKey, tagKey, sheet, onNeverDial,
+  d, onDial, dialLabel = 'Copy number', dialKey, picked, onEdit, editKey, onCalledBack, calledBackKey, tagKey, sheet, onNeverDial, blockKey,
 }: {
   d: LeadDetail;
   /** Which facts show, in what order (the Calling screen's lead sheet); left out, all of them in the usual order. */
@@ -84,12 +90,14 @@ export function LeadSummary({
   onDial?: (e164: string) => void;
   dialLabel?: string;
   dialKey?: string;
-  /** Key that dials the other number. */
-  altKey?: string;
+  /** Calling from the computer: the number picked with A / D, which C calls, and its place among the lead's numbers. */
+  picked?: { e164: string; n: number; of: number; keys: string } | null;
+  /** Key that blocks the lead's numbers. */
+  blockKey?: string;
   onEdit?: () => void;
   editKey?: string;
-  /** After the "called me back" mark changes, so the page can reload the lead. */
-  onCalledBack?: (at: string | null) => void;
+  /** After the "called me back" mark changes, so the page can reload the lead. Left out, the tick isn't shown. */
+  onCalledBack?: ((at: string | null) => void) | null;
   calledBackKey?: string;
   /** Key that copies the calendar text. */
   tagKey?: string;
@@ -134,19 +142,18 @@ export function LeadSummary({
     ['Heart attack', l.health_heart_raw], ['Stroke', l.health_stroke_raw], ['Cancer', l.health_cancer_raw], ['Diabetes', l.health_diabetes_raw],
   ].filter(([, v]) => v);
   const warnings: string[] = d.import_row?.warnings_json ? JSON.parse(d.import_row.warnings_json) : [];
-  const { Passphrase: passphrase, 'Import notes': importNotes, 'Page type': pageType, ...extra } = (l.extra ?? {}) as Record<string, string>;
+  // The passphrase isn't shown (the leads are too old for it to matter); kept out of the sheet's other columns too.
+  const { Passphrase: _passphrase, 'Import notes': importNotes, 'Page type': pageType, ...extra } = (l.extra ?? {}) as Record<string, string>;
   // The big number is the one being called: the main number, unless it was ruled out and another one wasn't.
   const blocked: string[] = d.state?.blocked_phones_json ? JSON.parse(d.state.blocked_phones_json) : [];
-  const main = d.state?.active_phone_e164 ?? l.phone_e164;
+  const main = picked?.e164 ?? d.state?.active_phone_e164 ?? l.phone_e164;
   const others = ([
     ...(l.phone_e164 ? [['Main', l.phone_e164, l.phone_raw]] : []),
     ...d.lead.other_phones.map((p) => [p.label || 'Other', p.e164, p.raw]),
   ] as [string, string | null, string | null][]).filter(([, e, r]) => (e || r) && !(e && e === main));
   const age = personAge(l);
-  const firstOther = others.find(([, e]) => e && !blocked.includes(e))?.[1] ?? null;
   return (
     <>
-      {passphrase && <div className="passphrase">Passphrase: <b>{passphrase}</b></div>}
       <div className="lead-head">
         <div>
           <h2>
@@ -159,14 +166,17 @@ export function LeadSummary({
             <button type="button" className="btn small" onClick={() => void copyCalendarTag(l, toast)} title="Copies what you type into your calendar for the appointment">
               Copy {calendarTag(l)} {tagKey && <kbd>{tagKey}</kbd>}
             </button>
-            <label className={`called-back ${backAt ? 'on' : ''}`} title={backAt ? `Marked ${fmtDateTime(backAt)}` : 'Tick when this lead calls you back'}>
-              <input type="checkbox" checked={!!backAt} onChange={() => void flipBack()} />
-              Called me back {calledBackKey && <kbd>{calledBackKey}</kbd>}
-            </label>
+            {onCalledBack !== null && (
+              <label className={`called-back ${backAt ? 'on' : ''}`} title={backAt ? `Marked ${fmtDateTime(backAt)}` : 'Tick when this lead calls you back'}>
+                <input type="checkbox" checked={!!backAt} onChange={() => void flipBack()} />
+                Called me back {calledBackKey && <kbd>{calledBackKey}</kbd>}
+              </label>
+            )}
             <label className={`called-back never ${never ? 'on' : ''}`} title="Keeps this lead off the call list, and dialing it asks first">
               <input type="checkbox" checked={never} onChange={() => void flipNever()} />
               Never dial
             </label>
+            <BlockButton e164s={leadNumbers(d)} who={fullName(l)} hotkey={blockKey} />
           </div>
           <div className="where">
             {age != null && <><b>Age {age}</b> · </>}
@@ -182,7 +192,8 @@ export function LeadSummary({
           )}
         </div>
         <div className="phones">
-          <div className="phone-big">{main ? fmtPhone(main) : <span className="error">no valid phone</span>}</div>
+          <div className="phone-big" style={main && blocked.includes(main) ? { textDecoration: 'line-through' } : undefined}>{main ? fmtPhone(main) : <span className="error">no valid phone</span>}</div>
+          {picked && picked.of > 1 && <div className="phone-pick">{picked.n} of {picked.of} {picked.keys}{blocked.includes(main!) && <span className="warn"> · flagged</span>}</div>}
           {main && <button className="btn small" onClick={() => copy(main)}>{dialLabel} {dialKey && <kbd>{dialKey}</kbd>}</button>}
           {others.map(([label, e164, raw], i) => {
             const bad = !!e164 && blocked.includes(e164);
@@ -193,7 +204,7 @@ export function LeadSummary({
                 {bad && <span className="warn">bad number</span>}
                 {e164 && (
                   <button className="btn small" onClick={() => copy(e164)} title={`${dialLabel}: ${label.toLowerCase()} number`}>
-                    {onDial ? dialLabel.replace(' number', '') : 'Copy'} {altKey && e164 === firstOther && <kbd>{altKey}</kbd>}
+                    {onDial ? dialLabel.replace(' number', '') : 'Copy'}
                   </button>
                 )}
               </div>
@@ -367,12 +378,14 @@ export function CallHistory({ calls: callsOut, callsIn = [], onChange, limit = 0
             <span className="muted">{c.history_source === 'sheet' ? 'from your spreadsheet, exact time unknown' : c.channel === 'manual_log' ? 'logged' : c.state}</span>
           </div>
           <div className="meta">
-            to {fmtPhone(c.to_e164)}{c.from_e164 && <> · from {c.from_label ?? ''} {fmtPhone(c.from_e164)}</>}
+            {/* Your number → theirs, as on the call bar. */}
+            {c.from_e164 ? <><span className="from-id">{c.from_label ? `${c.from_label} — ` : ''}{fmtPhone(c.from_e164)}</span> <CallArrow /> </> : 'to '}{fmtPhone(c.to_e164)}
             {c.talk_seconds != null && <> · {Math.round(c.talk_seconds / 60)} min</>}
             {c.dial_count > 1 && <> · <b>{c.dial_count} dials</b></>}
             {!!c.left_voicemail && <> · left voicemail</>}
             {c.lead_seconds != null && <> · {fmtDuration(c.lead_seconds)} on lead</>}
           </div>
+          {c.recordings?.map((r) => <RecordedCall key={r.dial_id} r={r} />)}
           {c.voided_at && <div className="muted">Undone {fmtDateTime(c.voided_at)}. Not counted anywhere.</div>}
           <div>
             {c.outcomes.map((o) => (
