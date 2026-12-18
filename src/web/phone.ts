@@ -311,18 +311,30 @@ function inRoom(call: TwilioCall, dialId: string, on: (e: LineEvent) => void, op
   };
 }
 
-async function twilioBackend(token: Extract<PhoneToken, { provider: 'twilio' }>, onError: (m: string) => void, incoming: (r: Ring) => void): Promise<Backend> {
+/** Twilio's errors for a sign-in it won't take: invalid, expired, not valid yet, or its signature. */
+const TOKEN_ERRORS = new Set([20101, 20104, 20105, 20107, 31202, 31204, 31205, 31206, 31207]);
+
+async function twilioBackend(token: Extract<PhoneToken, { provider: 'twilio' }>, onError: (m: string | null) => void, incoming: (r: Ring) => void): Promise<Backend> {
   const { Device } = await import('@twilio/voice-sdk');
   const device = new Device(token.token, { codecPreferences: ['opus', 'pcmu'] as never, tokenRefreshMs: 60_000 });
   // Twilio chimes when an outgoing call is accepted, which with answerOnBridge is the moment the lead picks up: it
   // plays over their "Hello?". The ringtone for callbacks and the hang-up sound stay on.
   device.audio?.outgoing(false);
-  device.on('tokenWillExpire', () => {
-    api.post<PhoneToken>('/phone/token', { fresh: false })
-      .then((t) => { if (t.provider === 'twilio') device.updateToken(t.token); })
-      .catch((e: Error) => onError(`Couldn't renew the Twilio sign-in: ${e.message}`));
+  let expiresAt = Date.parse(token.expires_at);
+  let renewing: Promise<void> | null = null;
+  const renew = () => renewing ??= api.post<PhoneToken>('/phone/token', { fresh: false })
+    .then((t) => { if (t.provider === 'twilio') { device.updateToken(t.token); expiresAt = Date.parse(t.expires_at); } })
+    .finally(() => { renewing = null; });
+  // The timer for this doesn't run while a Mac sleeps, so a dial after waking renews it too (below).
+  device.on('tokenWillExpire', () => void renew().catch((e: Error) => onError(`Couldn't renew the Twilio sign-in: ${e.message}`)));
+  device.on('error', (e: { message?: string; code?: number }) => {
+    // Twilio turned the sign-in down (ran out, or not valid yet): get a new one rather than leave calls failing.
+    if (e.code && TOKEN_ERRORS.has(e.code)) {
+      renew().then(() => onError(null), (err: Error) => onError(`Twilio's sign-in ran out and couldn't be renewed: ${err.message}`));
+      return;
+    }
+    onError(`Twilio: ${e.message ?? 'something went wrong'}`);
   });
-  device.on('error', (e: { message?: string }) => onError(`Twilio: ${e.message ?? 'something went wrong'}`));
   // Callbacks: someone calling one of your numbers rings here while the CRM is open.
   device.on('incoming', (call: TwilioCall) => {
     incoming({
@@ -354,6 +366,7 @@ async function twilioBackend(token: Extract<PhoneToken, { provider: 'twilio' }>,
   return {
     provider: 'twilio',
     async dial(to, callerId, dialId, on, opts) {
+      if (Date.now() > expiresAt - 2 * 60_000) await renew();
       const call = await device.connect({ params: { To: to, CallerId: callerId ?? '', DialId: dialId } });
       return opts.threeWay ? inRoom(call, dialId, on, opts) : follow(call, on);
     },
@@ -396,6 +409,10 @@ function setCall(patch: Partial<LiveCall>) {
 let backend: Backend | null = null;
 let starting: Promise<Backend> | null = null;
 let line: Line | null = null;
+/** The dial you hung up before its line was ready: hung up as soon as it is. */
+let cancelled: string | null = null;
+/** How long Hang up waits for the phone to say the call ended before the call bar ends it anyway. */
+const HANGUP_WAIT_MS = 3000;
 let ringing: Ring | null = null;
 /** Someone is calling: it rings until you answer or decline (or they give up). Busy on a call: they're turned away. */
 function onRing(r: Ring) {
@@ -427,7 +444,10 @@ function onRing(r: Ring) {
 /** Signs the phone in (once; again when the server's provider changed, like your Twilio keys just saved). */
 async function ready(want?: PhoneProviderName): Promise<Backend> {
   if (backend && (!want || backend.provider === want)) return backend;
-  if (starting && !want) return starting;
+  if (starting) {
+    const b = await starting.catch(() => null);
+    if (b && (!want || b.provider === want)) return b;
+  }
   backend?.destroy();
   backend = null;
   starting = (async () => {
@@ -436,6 +456,8 @@ async function ready(want?: PhoneProviderName): Promise<Backend> {
     const b = t.provider === 'twilio' ? await twilioBackend(t, (m) => set({ error: m }), onRing) : fakeBackend(onRing);
     if (snap.input) await b.setInput(snap.input).catch(() => set({ input: '' }));
     if (snap.output) await b.setOutput(snap.output).catch(() => set({ output: '' }));
+    // Two sign-ins at once (the page starting the phone while Call asks for another): only the last one stays.
+    (backend as Backend | null)?.destroy();
     backend = b;
     set({ provider: b.provider, error: null });
     return b;
@@ -455,6 +477,12 @@ async function ready(want?: PhoneProviderName): Promise<Backend> {
 function report(dialId: string, e: LineEvent) {
   api.post(`/phone/dials/${dialId}/events`, { state: e.state, at: new Date().toISOString(), provider_call_id: e.sid ?? null, error: e.error ?? null })
     .catch((err: Error) => set({ error: `Couldn't note the call's ${e.state} time: ${unreachable(err)}` }));
+}
+
+/** Ends a call on the call bar (and tells the server) when the phone itself never said it ended. */
+function endHere(c: LiveCall, why: string) {
+  set({ call: { ...c, ...snap.call, state: 'ended', endedAt: Date.now(), byYou: true, error: why } });
+  if (c.dialId) report(c.dialId, { state: 'ended', error: why });
 }
 
 const OFFLINE = 'No internet connection: calls can\'t go through until it\'s back.';
@@ -515,11 +543,14 @@ export const phone = {
       report(id, e);
     };
     try {
-      line = await b.dial(to, started.from_e164, id, on, {
+      const l = await b.dial(to, started.from_e164, id, on, {
         threeWay: !!started.three_way,
         onRoom: (room) => { if (snap.call?.dialId === id) setCall({ room }); },
         onProblem: (m) => set({ error: m }),
       });
+      // Hung up (or another call placed) while this one was still connecting: it ends now.
+      if (cancelled === id || snap.call?.dialId !== id) l.hangup();
+      else line = l;
     } catch (e) {
       on({ state: 'failed', error: (e as Error).message });
       throw e;
@@ -527,10 +558,51 @@ export const phone = {
     return id;
   },
 
+  /**
+   * Hangs up. If the phone doesn't say the call ended within a few seconds (Twilio lost the call, or it never got past
+   * connecting), the call bar ends it anyway, so a call can't stay stuck on with nothing to hang up.
+   */
   hangup() {
+    const c = snap.call;
     if (phone.live()) setCall({ byYou: true });
-    line?.hangup();
+    if (c?.dialId && !line) cancelled = c.dialId;
+    try {
+      line?.hangup();
+    } catch (e) {
+      notify(`Hanging up hit a problem, so the call bar ended the call: ${(e as Error).message}`, 'call');
+    }
     line = null;
+    if (!c || !phone.live()) return;
+    setTimeout(() => {
+      if (snap.call !== null && snap.call.startedAt === c.startedAt && phone.live()) endHere(c, 'the phone never said the call ended, so the call bar ended it');
+    }, HANGUP_WAIT_MS);
+  },
+
+  /**
+   * Starts the phone again, for when it's stuck (a call that won't hang up, or Twilio errors that don't clear): hangs
+   * up whatever it can, ends the call on the call bar, signs in to Twilio again and lists the mics and speakers.
+   */
+  async reset() {
+    if (phone.live()) setCall({ byYou: true });
+    const c = snap.call;
+    try {
+      line?.hangup();
+    } catch {
+      // The phone is being thrown away next: a line that can't hang up goes with it.
+    }
+    line = null;
+    if (c?.dialId) cancelled = c.dialId;
+    ringing?.reject();
+    ringing = null;
+    if (c && phone.live()) endHere(c, 'the phone was restarted');
+    const old = backend;
+    backend = null;
+    old?.destroy();
+    // A sign-in as if the page had just opened: the server ends any dial still open.
+    set({ provider: null, error: null, incoming: null });
+    await ready();
+    await phone.loadDevices();
+    notify('The phone was restarted.', 'call');
   },
 
   /** A 3-way call is on: Add a caller, Hold and Drop work. */
