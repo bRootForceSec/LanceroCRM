@@ -166,6 +166,14 @@ test('call from the computer with the practice phone, redial, hang up, save', as
   await expect(page.locator('.undo-bar')).toContainText('Saved for this lead: No answer');
   const blank = (await (await page.request.get(`http://127.0.0.1:${PORT}/api/calls`)).json()).find((c: { phone_e164?: string; to_e164?: string }) => (c.to_e164 ?? c.phone_e164) === '+13175550177');
   expect(blank).toMatchObject({ provider: 'fake', dial_count: 1 });
+  // A call stuck on (one that won't hang up): Restart phone ends it and signs the phone in again.
+  await bar.getByRole('button', { name: /^Call / }).click();
+  await expect(bar).toHaveClass(/live/);
+  await bar.getByRole('button', { name: /Restart phone/ }).click();
+  await expect(bar).toContainText('Hung up · rang');
+  await expect(bar).toHaveClass(/idle/, { timeout: 5000 });
+  await expect(bar).toContainText('Practice phone');
+  await page.keyboard.press('Escape');
   // Typing the number again finds that lead.
   await page.keyboard.press('l');
   await page.keyboard.type('3175550177');

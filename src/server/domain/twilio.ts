@@ -22,15 +22,16 @@ const b64url = (s: string | Buffer) => Buffer.from(s).toString('base64url');
 
 /** A Twilio Access Token with a Voice grant: outgoing calls through your TwiML App, and incoming calls to `identity`. */
 export function voiceToken(c: TwilioCreds, appSid: string, identity: string, now = Date.now()): { token: string; expires_at: string } {
-  const iat = Math.floor(now / 1000);
-  const exp = iat + TOKEN_SECONDS;
+  // Issued a minute back and with no "not before": a computer clock a little ahead of Twilio's would otherwise have its
+  // token turned down as not valid yet, until the clock catches up.
+  const iat = Math.floor(now / 1000) - 60;
+  const exp = Math.floor(now / 1000) + TOKEN_SECONDS;
   const header = { alg: 'HS256', typ: 'JWT', cty: 'twilio-fpa;v=1' };
   const payload = {
     jti: `${c.api_key_sid}-${iat}`,
     iss: c.api_key_sid,
     sub: c.account_sid,
     iat,
-    nbf: iat,
     exp,
     grants: { identity, voice: { incoming: { allow: true }, outgoing: { application_sid: appSid } } },
   };

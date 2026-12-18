@@ -216,6 +216,11 @@ export function CallBar() {
             Mic and speaker
           </button>
         )}
+        {look !== 'ringing-in' && (
+          <button className="btn small" onClick={() => void act(() => phone.reset())} title="Stuck? Ends any call still showing, even one that won't hang up, and signs the phone in to Twilio again">
+            ↻ Restart phone
+          </button>
+        )}
       </div>
       {panel === 'audio' && <AudioPanel p={p} />}
       {panel === 'missed' && <MissedPanel missed={missed} dismiss={dismiss} close={() => setPanel('none')} />}

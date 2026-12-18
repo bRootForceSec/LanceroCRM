@@ -185,7 +185,8 @@ describe('calling from the computer', () => {
     expect(createHmac('sha256', SECRET).update(`${h}.${p}`).digest('base64url')).toBe(sig);
     expect(JSON.parse(Buffer.from(h!, 'base64url').toString())).toEqual({ alg: 'HS256', typ: 'JWT', cty: 'twilio-fpa;v=1' });
     const body = JSON.parse(Buffer.from(p!, 'base64url').toString());
-    expect(body).toMatchObject({ iss: SK, sub: AC, exp: now / 1000 + 3600, grants: { identity: 'crm', voice: { incoming: { allow: true }, outgoing: { application_sid: AP } } } });
+    expect(body).toMatchObject({ iss: SK, sub: AC, iat: now / 1000 - 60, exp: now / 1000 + 3600, grants: { identity: 'crm', voice: { incoming: { allow: true }, outgoing: { application_sid: AP } } } });
+    expect(body.nbf).toBeUndefined(); // a clock a little ahead of Twilio's still signs in
     expect(expires_at).toBe('2026-11-20T16:00:00.000Z');
   });
 
