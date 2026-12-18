@@ -95,6 +95,9 @@ a { color: var(--accent); }
 
 .badge { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 11px; background: var(--panel-2); color: var(--muted); border: 1px solid var(--border); white-space: nowrap; }
 .badge.new { color: var(--accent); border-color: var(--accent); }
+.badge.spam-clean, .spam-clean-text { color: var(--good); border-color: var(--good); }
+.badge.spam-flagged, .spam-flagged-text { color: var(--bad); border-color: var(--bad); }
+.badge.spam-gaps { color: var(--warn); border-color: var(--warn); }
 .badge.callback_due, .badge.callback { color: var(--warn); border-color: var(--warn); }
 .badge.dead, .badge.invalid { color: var(--bad); border-color: var(--bad); }
 .badge.appointment_set { color: var(--good); border-color: var(--good); }

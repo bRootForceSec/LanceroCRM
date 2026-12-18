@@ -2,14 +2,16 @@ import type { FastifyInstance } from 'fastify';
 import * as z from 'zod/v4';
 import type { DB } from '../db/connection.js';
 import { DomainError } from '../core/errors.js';
+import { ArmorClient, startSpamCheck, confirmSpamCheck, spamCheckResults, spamChecks } from '../domain/spamCheck.js';
 import { listNumbers, addNumber, updateNumber, numberStats, numberChecks, recordNumberCheck } from '../domain/numbers.js';
 
 // Caller ID numbers: the list, how each is doing, and the reputation checks.
 
 const idParam = z.object({ id: z.string().max(64) });
 
-export function registerNumberRoutes(app: FastifyInstance, deps: { db: DB }) {
+export function registerNumberRoutes(app: FastifyInstance, deps: { db: DB; armor?: ArmorClient }) {
   const { db } = deps;
+  const armor = deps.armor ?? new ArmorClient();
 
   // ---------- caller ID numbers ----------
   app.get('/api/numbers', async () => listNumbers(db));
@@ -50,5 +52,26 @@ export function registerNumberRoutes(app: FastifyInstance, deps: { db: DB }) {
       })
       .parse(req.body);
     return recordNumberCheck(db, id, { ...b, result: b.result ?? null });
+  });
+
+  // ---------- ARMOR's free spam check (domain/spamCheck.ts) ----------
+  app.get('/api/numbers/spam-checks', async () => spamChecks(db));
+  app.post('/api/numbers/:id/spam-check/start', async (req) => {
+    const { id } = idParam.parse(req.params);
+    req.log.info({ numberId: id }, 'ARMOR spam check: calling the number with a code');
+    return startSpamCheck(db, armor, id);
+  });
+  app.post('/api/numbers/:id/spam-check/confirm', async (req) => {
+    const { id } = idParam.parse(req.params);
+    const { code } = z.object({ code: z.string().regex(/^\d{4,8}$/, 'enter the 4-8 digit code') }).parse(req.body);
+    const check = await confirmSpamCheck(db, armor, id, code);
+    req.log.info({ numberId: id, setId: check.set_id }, 'ARMOR spam check started');
+    return check;
+  });
+  app.get('/api/numbers/:id/spam-check', async (req) => {
+    const { id } = idParam.parse(req.params);
+    const r = await spamCheckResults(db, armor, id);
+    if (r.reputation) req.log.info({ numberId: id, verdict: r.check?.verdict, reputation: r.reputation }, 'ARMOR spam check finished');
+    return r;
   });
 }

@@ -1,8 +1,9 @@
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { api, fmtDateTime, fmtPhone, type CallerNumber } from '../api';
 import { useApp } from '../App';
 import { todayRange, ymd } from '../when';
 import { NewNumberDialog } from '../components/NewNumber';
+import { SpamBadge, SpamCheckDialog, type SpamCheck } from '../components/SpamCheck';
 
 // The numbers you call from: how each is doing, and the reputation checks you do by hand.
 // The app never switches numbers by itself.
@@ -59,6 +60,12 @@ export function NumbersPage() {
   const [label, setLabel] = useState('');
   const [stats, setStats] = useState<Map<string, Stats>>(new Map());
   const [open, setOpen] = useState<string | null>(null);
+  const [spamChecks, setSpamChecks] = useState<Record<string, SpamCheck>>({});
+  const [checking, setChecking] = useState<CallerNumber | null>(null);
+  const loadSpamChecks = useCallback(() => {
+    api.get<Record<string, SpamCheck>>('/numbers/spam-checks').then(setSpamChecks, (e: Error) => toast(`Couldn't load the spam checks: ${e.message}`, 'error'));
+  }, [toast]);
+  useEffect(loadSpamChecks, [loadSpamChecks]);
   useEffect(() => {
     api.get<Stats[]>('/numbers/stats', { today_from: todayRange().from }).then((r) => setStats(new Map(r.map((x) => [x.id, x])))).catch(() => {}); // stats are extra; the numbers list still shows
   }, [meta?.numbers]);
@@ -88,7 +95,7 @@ export function NumbersPage() {
   const old = (meta?.numbers ?? []).filter((n) => n.status === 'retired');
   const numbersTable = (list: CallerNumber[]) => (
       <table className="grid">
-        <thead><tr><th>Label</th><th>Number</th><th>Today calls / dials</th><th>7 days calls / dials</th><th>Pick-up rate, 7 days</th><th>30 days calls / dials</th><th>Appointments set</th><th>Status</th><th>Reputation (manual)</th><th>Added</th><th></th></tr></thead>
+        <thead><tr><th>Label</th><th>Number</th><th>Today calls / dials</th><th>7 days calls / dials</th><th>Pick-up rate, 7 days</th><th>30 days calls / dials</th><th>Appointments set</th><th>Status</th><th>Reputation</th><th>Added</th><th></th></tr></thead>
         <tbody>
           {list.map((n) => {
             const st = stats.get(n.id);
@@ -118,6 +125,7 @@ export function NumbersPage() {
                 )}
               </td>
               <td>
+                <div><SpamBadge check={spamChecks[n.id]} /></div>
                 <select value={n.reputation_status} onChange={(e) => update(n, { reputation_status: e.target.value })} disabled={n.status === 'retired'}>
                   <option value="unchecked">Unchecked</option><option value="clear">Clear</option>
                   <option value="flagged">Flagged</option><option value="investigating">Investigating</option>
@@ -136,6 +144,7 @@ export function NumbersPage() {
                     if (reason !== null) void update(n, { status: 'retired', retire_reason: reason });
                   }}>Retire</button>
                 )}
+                {n.status !== 'retired' && <button className="btn small" onClick={() => setChecking(n)} title="ARMOR's free check: test calls to AT&T, T-Mobile and Verizon phones">Check for spam</button>}
                 {n.status !== 'retired' && <button className="btn small" onClick={() => setBuying({ replaces: n })} title="Buy a new number and retire this one as burned">Replace</button>}
                 <button className="btn small" onClick={() => setOpen(open === n.id ? null : n.id)} aria-expanded={open === n.id}>Checklist</button>
                 {n.retire_reason && n.status === 'retired' && <div className="muted small">{n.retire_reason}</div>}
@@ -156,9 +165,10 @@ export function NumbersPage() {
       <div className="card">
         <h2>Your caller ID numbers</h2>
         <p className="help">
-          The numbers you call from. Each call records which one you used. "Checklist" keeps the dates of the reputation checks you do by hand.
+          The numbers you call from. Each call records which one you used. "Check for spam" has ARMOR place free test calls to AT&T, T-Mobile and Verizon phones and fills in the result; "Checklist" keeps the dates of the reputation checks.
           {' New number buys one on Twilio; "Replace" on a number buys one and retires that number as burned (a Twilio number keeps ringing here for 14 days, then goes back to Twilio).'}
         </p>
+        {checking && <SpamCheckDialog n={checking} onClose={() => setChecking(null)} onChanged={() => { loadSpamChecks(); void reloadMeta(); }} />}
         {buying && <NewNumberDialog replaces={buying.replaces} onDone={() => setBuying(null)} onClose={() => setBuying(null)} />}
         <div className="row" style={{ alignItems: 'flex-end' }}>
           <label className="field"><span>Number</span><input value={number} onChange={(e) => setNumber(e.target.value)} placeholder="(614) 555-0199" /></label>

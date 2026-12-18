@@ -25,6 +25,7 @@ import { registerImportRoutes } from './importRoutes.js';
 import { registerLeadRoutes } from './leadRoutes.js';
 import { registerCallingRoutes } from './callingRoutes.js';
 import { registerNumberRoutes } from './numberRoutes.js';
+import type { ArmorClient } from '../domain/spamCheck.js';
 import { registerReportRoutes } from './reportRoutes.js';
 import { registerDataRoutes } from './dataRoutes.js';
 import { registerUnitrustRoutes } from './unitrustRoutes.js';
@@ -59,6 +60,8 @@ export interface AppDeps {
   openLead?: (leadId: string) => void;
   /** Google Calendar. Defaults to one made here (not syncing on its own; server.ts starts it). */
   calendar?: GoogleCalendar;
+  /** ARMOR's free spam check. Tests pass one with a fake fetch. */
+  armor?: ArmorClient;
   /** Calling from the computer. Defaults to one made here (not looking up Twilio records on its own; server.ts starts it). */
   phone?: Phone;
   /** The folder: stops the CRM the way closing its window does (Settings → App, "Stop the CRM"). */
@@ -133,7 +136,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const calendar = deps.calendar ?? new GoogleCalendar(db, secrets, `http://127.0.0.1:${config.port}`);
   registerLeadRoutes(app, { db, config, pageChecker, openLead: deps.openLead, calendar });
   registerCallingRoutes(app, { db, kde: deps.kde });
-  registerNumberRoutes(app, { db });
+  registerNumberRoutes(app, { db, armor: deps.armor });
   registerReportRoutes(app, { db });
   registerDataRoutes(app, { db, config });
   registerUnitrustRoutes(app, { db, secrets, calendar });
