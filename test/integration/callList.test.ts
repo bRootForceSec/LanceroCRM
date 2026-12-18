@@ -57,6 +57,10 @@ describe('call list', () => {
     expect(getCallList(db)[0]!.done).toBeNull();
     const { call_id } = logManualCall(db, { lead_id: jane, idempotency_key: key(), outcome_code: 'no_answer', dial_count: 2 });
     expect(getCallList(db)[0]!.done).toMatchObject({ label: 'No answer', dials: 2 });
+    // A second call saved on the lead adds its dials: the badge counts dials, not calls with the same outcome.
+    const again = logManualCall(db, { lead_id: jane, idempotency_key: key(), outcome_code: 'no_answer', dial_count: 1 });
+    expect(getCallList(db)[0]!.done).toMatchObject({ label: 'No answer', dials: 3 });
+    voidCall(db, again.call_id);
     const cur = db.prepare('SELECT id FROM call_outcome WHERE call_id = ?').get(call_id) as any;
     changeOutcome(db, call_id, { outcome_code: 'no_appt', expected_current_id: cur.id });
     expect(getCallList(db)[0]!.done?.label).toBe('Picked up');

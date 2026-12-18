@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { api, fmtPhone, fmtRelative, type LeadDetail, type RecentOutcome } from '../api';
+import { api, fmtPhone, fmtRelative, type RecentOutcome } from '../api';
 import { useApp } from '../App';
 import { StatusBadge } from '../components/LeadDetails';
 import type { Saved } from './LogCall';
@@ -144,7 +144,7 @@ export function EveryButton({ on, onChange, hotkey }: { on: boolean; onChange: (
   );
 }
 
-export function UndoBar({ saved, undoKey, onUndo, onExpire }: { saved: Saved; undoKey: string; onUndo: () => void; onExpire: () => void }) {
+export function UndoBar({ saved, undoKey, onUndo, onExpire, onOpen }: { saved: Saved; undoKey: string; onUndo: () => void; onExpire: () => void; onOpen: (leadId: string) => void }) {
   const [left, setLeft] = useState(Math.ceil((UNDO_MS - (Date.now() - saved.at)) / 1000));
   useEffect(() => {
     const t = setInterval(() => {
@@ -156,18 +156,11 @@ export function UndoBar({ saved, undoKey, onUndo, onExpire }: { saved: Saved; un
   }, [saved, onExpire]);
   return (
     <div className="undo-bar" role="status">
-      Saved for {saved.name}: <b>{saved.label}</b>{saved.dials > 1 ? ` · ${saved.dials} dials` : ''}
+      Saved for <button type="button" className="link" onClick={() => onOpen(saved.leadId)} title="Go to this lead">{saved.name}{saved.phone ? ` · ${fmtPhone(saved.phone)}` : ''}</button>: <b>{saved.label}</b>{saved.dials > 1 ? ` · ${saved.dials} dials` : ''}
       <button className="btn small" onClick={onUndo}>Undo <kbd>{undoKey}</kbd></button>
       <span className="muted">{left}s</span>
     </div>
   );
-}
-
-/** The lead's next working number after the one being called, if it has one. */
-export function otherNumber(d: LeadDetail): string | null {
-  const blocked: string[] = d.state?.blocked_phones_json ? JSON.parse(d.state.blocked_phones_json) : [];
-  const now = d.state?.active_phone_e164 ?? d.lead.phone_e164;
-  return [d.lead.phone_e164, ...d.lead.other_phones.map((p) => p.e164)].find((p) => p && p !== now && !blocked.includes(p)) ?? null;
 }
 
 /** The last outcomes you set, newest first: click one to open that lead and fix it, even after clearing the list. */

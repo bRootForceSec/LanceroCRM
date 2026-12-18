@@ -135,24 +135,24 @@ These are the starting keys. Change any of them in **Settings → Keyboard short
 | Key | Action |
 |---|---|
 | `C` | Dial / copy the number; on a call from the computer, hang up |
-| `X` | Dial the lead's other number |
-| `→` `>` `.` | One more dial |
-| `←` `<` `,` | One less dial |
+| `D` `→` `>` `.` | Calling from the computer: the lead's next number. Copying: one more dial |
+| `A` `←` `<` `,` | Calling from the computer: the lead's previous number. Copying: one less dial |
 | `↓` `S` | Move down the list |
 | `↑` `W` | Move up the list |
 | `N` | Next lead you haven't worked yet |
 | `Q` | Skip this lead |
 | `Z` | Undo the last saved call (10 seconds) |
-| `A` | Write a note |
+| `T` | Write a note |
 | `/` | Search |
 | `E` | Edit the lead |
 | `L` | Look up an incoming caller by number |
-| `B` | Mark (or unmark) that this lead called you back |
+| `K` | Mark (or unmark) that this lead called you back (copying only) |
+| `B` | Block the lead's numbers from calling you (asks first) |
 | `I` | Copy "#MP Lead ID Last name" for your calendar |
-| `D` | Tick (or untick) "Do not call" for this call |
+| `X` | Tick (or untick) "Do not call" for this call |
 | `V` | Tick (or untick) "Left voicemail" for this call |
 | `O` | Onspot!: set the appointment for right now, then log how it went |
-| `M` | Show every button, not only the ones for this lead |
+| `M` | Show every button, not only the ones for this lead (calling from the computer: in the outcome popup) |
 | `H` | Hang up (calling from the computer) |
 | `U` | Mute or unmute your microphone (calling from the computer) |
 | `1`–`4` | First call outcome: `1` No answer, `2` Picked up, `3` Appt set, `4` Bad number (No answer and Bad number save straight away, unless you change it in Settings) |

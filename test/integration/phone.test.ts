@@ -185,7 +185,8 @@ describe('calling from the computer', () => {
     expect(createHmac('sha256', SECRET).update(`${h}.${p}`).digest('base64url')).toBe(sig);
     expect(JSON.parse(Buffer.from(h!, 'base64url').toString())).toEqual({ alg: 'HS256', typ: 'JWT', cty: 'twilio-fpa;v=1' });
     const body = JSON.parse(Buffer.from(p!, 'base64url').toString());
-    expect(body).toMatchObject({ iss: SK, sub: AC, exp: now / 1000 + 3600, grants: { identity: 'crm', voice: { incoming: { allow: true }, outgoing: { application_sid: AP } } } });
+    expect(body).toMatchObject({ iss: SK, sub: AC, iat: now / 1000 - 60, exp: now / 1000 + 3600, grants: { identity: 'crm', voice: { incoming: { allow: true }, outgoing: { application_sid: AP } } } });
+    expect(body.nbf).toBeUndefined(); // a clock a little ahead of Twilio's still signs in
     expect(expires_at).toBe('2026-11-20T16:00:00.000Z');
   });
 
@@ -301,7 +302,11 @@ describe('calling from the computer', () => {
   it('says how the lead\'s side of a call ended, for a call refused at once', async () => {
     await setUpTwilio();
     twilio.calls.set(sid(7), { parent: { sid: sid(7), status: 'completed' }, children: [{ sid: 'CAchild7', status: 'busy', start_time: t(0), end_time: t(0), duration: '0' }] });
-    expect(await phone.whyEnded({ call_sid: sid(7) })).toEqual({ lead_status: 'busy', seconds: 0 });
+    expect(await phone.whyEnded({ call_sid: sid(7) })).toEqual({ lead_status: 'busy', seconds: 0, error_code: null });
+    // Refused by Twilio itself: its error log names the lead's leg.
+    twilio.calls.set(sid(8), { parent: { sid: sid(8), status: 'completed' }, children: [{ sid: 'CAchild8', status: 'failed', start_time: t(0), end_time: t(0), duration: '0' }] });
+    twilio.alerts = [{ error_code: '10004', date_created: 'Thu, 17 Dec 2026 19:41:08 +0000', alert_text: '', resource_sid: 'CAchild8' }];
+    expect(await phone.whyEnded({ call_sid: sid(8) })).toEqual({ lead_status: 'failed', seconds: 0, error_code: '10004' });
     await expect(phone.whyEnded({ call_sid: 'nope' })).rejects.toThrow();
   });
 
@@ -507,8 +512,10 @@ describe('phone routes', () => {
     const dial = r.json().dial_id;
     r = await app.inject({ method: 'POST', url: `/api/phone/dials/${dial}/events`, headers: write, payload: { state: 'ended', provider_call_id: sid(9) } });
     expect(r.json().state).toBe('ended');
-    r = await app.inject({ method: 'POST', url: `/api/leads/${jane}/calls`, headers: write, payload: { idempotency_key: key(), outcome_code: 'no_answer', dial_ids: [dial] } });
+    // The dials are the ones really placed: a count sent with them (arrow keys) is ignored.
+    r = await app.inject({ method: 'POST', url: `/api/leads/${jane}/calls`, headers: write, payload: { idempotency_key: key(), outcome_code: 'no_answer', dial_ids: [dial], dial_count: 4 } });
     expect(r.statusCode).toBe(200);
+    expect((db.prepare('SELECT dial_count FROM call WHERE id = ?').get(r.json().call_id) as { dial_count: number }).dial_count).toBe(1);
     r = await app.inject({ method: 'GET', url: '/api/phone/diagnostics', headers: auth });
     expect(r.json().dials[0].problems).toEqual(['Twilio has not confirmed this call yet']);
     r = await app.inject({ method: 'DELETE', url: '/api/phone/keys', headers: write });
@@ -528,7 +535,7 @@ describe('phone routes', () => {
     twilio.appUrl = 'https://handler.twilio.com/twiml/EHout';
     twilio.alerts = [{ error_code: '13214', date_created: 'Mon, 30 Nov 2026 14:20:00 +0000', alert_text: 'Msg=Dial%3A+Invalid+callerId+value&sourceComponent=12000', more_info: 'https://www.twilio.com/docs/errors/13214' }];
     r = await check();
-    expect(r.json().errors).toEqual([{ code: '13214', at: '2026-11-30T14:20:00.000Z', message: 'Dial: Invalid callerId value', more_info: 'https://www.twilio.com/docs/errors/13214' }]);
+    expect(r.json().errors).toEqual([{ code: '13214', at: '2026-11-30T14:20:00.000Z', message: 'Dial: Invalid callerId value', more_info: 'https://www.twilio.com/docs/errors/13214', call_sid: null }]);
   });
 
   it("says why Twilio turned the keys down, with Twilio's own words", async () => {
@@ -538,5 +545,55 @@ describe('phone routes', () => {
     expect(r.statusCode).toBe(502);
     expect(r.json().error).toContain('Twilio said: Authenticate, error 20003');
     expect(r.json().error).toContain('not your account\'s Auth Token');
+  });
+
+  it('keeps a call recorded on this computer only once you tick the consent box, plays it back, and keeps its text', async () => {
+    let r = await app.inject({ method: 'POST', url: '/api/phone/dials', headers: write, payload: { lead_id: jane, to_e164: janePhone, idempotency_key: key() } });
+    expect(r.json().record).toBe(false);
+    const dial = r.json().dial_id as string;
+    // A tiny WebM: the EBML header, then filler.
+    const webm = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(400, 7)]);
+    const send = (body: Buffer, id = dial) => app.inject({
+      method: 'POST', url: `/api/phone/dials/${id}/recording`, headers: { ...write, 'content-type': 'application/octet-stream', 'x-seconds': '42.4' }, payload: body,
+    });
+    r = await send(webm);
+    expect(r.statusCode).toBe(400);
+    expect(r.json().error).toContain('Recording is off');
+
+    r = await app.inject({ method: 'PUT', url: '/api/phone/settings', headers: write, payload: { record_calls: true } });
+    expect(r.json().settings.record_calls).toBe(true);
+    r = await app.inject({ method: 'POST', url: '/api/phone/dials', headers: write, payload: { lead_id: jane, to_e164: janePhone, idempotency_key: key() } });
+    expect(r.json().record).toBe(true);
+    expect((await send(Buffer.from('not a recording at all'.repeat(20)))).statusCode).toBe(400);
+    expect((await send(webm, 'no-such-dial')).statusCode).toBe(404);
+    expect((await send(webm)).statusCode).toBe(200);
+
+    r = await app.inject({ method: 'GET', url: `/api/phone/dials/${dial}/recording`, headers: auth });
+    expect(r.statusCode).toBe(200);
+    expect(r.headers['content-type']).toContain('audio/webm');
+    expect(r.rawPayload.equals(webm)).toBe(true);
+    expect(r.headers['accept-ranges']).toBe('bytes');
+    // Byte ranges, so the player can seek.
+    r = await app.inject({ method: 'GET', url: `/api/phone/dials/${dial}/recording`, headers: { ...auth, range: 'bytes=10-19' } });
+    expect(r.statusCode).toBe(206);
+    expect(r.headers['content-range']).toBe(`bytes 10-19/${webm.length}`);
+    expect(r.rawPayload.equals(webm.subarray(10, 20))).toBe(true);
+    r = await app.inject({ method: 'GET', url: `/api/phone/dials/${dial}/recording`, headers: { ...auth, range: 'bytes=-5' } });
+    expect(r.rawPayload.equals(webm.subarray(-5))).toBe(true);
+    r = await app.inject({ method: 'GET', url: `/api/phone/dials/${dial}/recording`, headers: { ...auth, range: `bytes=${webm.length}-` } });
+    expect(r.statusCode).toBe(416);
+    r = await app.inject({ method: 'PUT', url: `/api/phone/dials/${dial}/transcript`, headers: write, payload: { text: 'You: Hi, is this Jane?\nLead: Yes it is.' } });
+    expect(r.statusCode).toBe(200);
+
+    // Saved with the call, it shows on the lead's calls.
+    r = await app.inject({ method: 'POST', url: `/api/leads/${jane}/calls`, headers: write, payload: { idempotency_key: key(), outcome_code: 'no_answer', dial_ids: [dial] } });
+    expect(r.statusCode).toBe(200);
+    r = await app.inject({ method: 'GET', url: `/api/leads/${jane}`, headers: auth });
+    const call = (r.json().calls as { recordings: unknown[] }[]).find((c) => c.recordings.length);
+    expect(call?.recordings).toEqual([{ dial_id: dial, seconds: 42, transcript: 'You: Hi, is this Jane?\nLead: Yes it is.' }]);
+
+    // A dial with nothing recorded has nothing to play.
+    const other = (await app.inject({ method: 'POST', url: '/api/phone/dials', headers: write, payload: { lead_id: jane, to_e164: janePhone, idempotency_key: key() } })).json().dial_id;
+    expect((await app.inject({ method: 'GET', url: `/api/phone/dials/${other}/recording`, headers: auth })).statusCode).toBe(404);
   });
 });

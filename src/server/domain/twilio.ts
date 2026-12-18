@@ -22,15 +22,16 @@ const b64url = (s: string | Buffer) => Buffer.from(s).toString('base64url');
 
 /** A Twilio Access Token with a Voice grant: outgoing calls through your TwiML App, and incoming calls to `identity`. */
 export function voiceToken(c: TwilioCreds, appSid: string, identity: string, now = Date.now()): { token: string; expires_at: string } {
-  const iat = Math.floor(now / 1000);
-  const exp = iat + TOKEN_SECONDS;
+  // Issued a minute back and with no "not before": a computer clock a little ahead of Twilio's would otherwise have its
+  // token turned down as not valid yet, until the clock catches up.
+  const iat = Math.floor(now / 1000) - 60;
+  const exp = Math.floor(now / 1000) + TOKEN_SECONDS;
   const header = { alg: 'HS256', typ: 'JWT', cty: 'twilio-fpa;v=1' };
   const payload = {
     jti: `${c.api_key_sid}-${iat}`,
     iss: c.api_key_sid,
     sub: c.account_sid,
     iat,
-    nbf: iat,
     exp,
     grants: { identity, voice: { incoming: { allow: true }, outgoing: { application_sid: appSid } } },
   };
@@ -67,6 +68,9 @@ export interface TwilioCall {
   end_time: string | null;
   duration: string | null;
 }
+
+/** A text Twilio has for one of your numbers. */
+export interface TwilioMessage { direction: string; from: string; to: string; body: string | null; date_sent: string | null; date_created: string }
 
 /** A recording Twilio made (a voicemail, from the "incoming" Bin's Record). */
 export interface TwilioRecording {
@@ -164,6 +168,12 @@ export class TwilioApi {
   }
 
   /** The numbers on your Twilio account (not ones you only verified, like your cell). */
+  /** Texts to one of your numbers, newest first. */
+  async messagesTo(to: string): Promise<TwilioMessage[]> {
+    const r = await this.get<{ messages?: TwilioMessage[] }>(`/Messages.json?To=${encodeURIComponent(to)}&PageSize=20`);
+    return r.messages ?? [];
+  }
+
   async ownNumbers(): Promise<string[]> {
     const own = await this.get<{ incoming_phone_numbers?: { phone_number: string }[] }>('/IncomingPhoneNumbers.json?PageSize=1000');
     return (own.incoming_phone_numbers ?? []).map((n) => n.phone_number);
@@ -276,7 +286,7 @@ export class TwilioApi {
   /** Twilio's latest errors and warnings (Monitor → Errors), newest first, or none when they can't be read. */
   async alerts(): Promise<TwilioAlert[]> {
     try {
-      const r = await this.send<{ alerts?: { error_code?: string; alert_text?: string; date_created?: string; more_info?: string }[] }>(
+      const r = await this.send<{ alerts?: { error_code?: string; alert_text?: string; date_created?: string; more_info?: string; resource_sid?: string }[] }>(
         'GET', 'https://monitor.twilio.com/v1/Alerts?PageSize=5',
       );
       return (r.alerts ?? []).map((a) => {
@@ -287,7 +297,7 @@ export class TwilioApi {
         } catch {
           // Not key=value text: show it as it is.
         }
-        return { code: a.error_code ?? '', at: iso(a.date_created) ?? '', message: msg.slice(0, 300), more_info: a.more_info ?? null };
+        return { code: a.error_code ?? '', at: iso(a.date_created) ?? '', message: msg.slice(0, 300), more_info: a.more_info ?? null, call_sid: a.resource_sid ?? null };
       });
     } catch {
       return [];

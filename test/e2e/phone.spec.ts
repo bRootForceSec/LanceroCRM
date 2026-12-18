@@ -163,9 +163,17 @@ test('call from the computer with the practice phone, redial, hang up, save', as
   await page.keyboard.press('c');
   await expect(bar).toContainText('ung up');
   await page.keyboard.press('1');
-  await expect(page.locator('.undo-bar')).toContainText('Saved for this lead: No answer');
+  await expect(page.locator('.undo-bar')).toContainText(/Saved for this lead · \(\d{3}\) \d{3}-\d{4}: No answer/);
   const blank = (await (await page.request.get(`http://127.0.0.1:${PORT}/api/calls`)).json()).find((c: { phone_e164?: string; to_e164?: string }) => (c.to_e164 ?? c.phone_e164) === '+13175550177');
   expect(blank).toMatchObject({ provider: 'fake', dial_count: 1 });
+  // A call stuck on (one that won't hang up): Restart phone ends it and signs the phone in again.
+  await bar.getByRole('button', { name: /^Call / }).click();
+  await expect(bar).toHaveClass(/live/);
+  await bar.getByRole('button', { name: /Restart phone/ }).click();
+  await expect(bar).toContainText('Hung up · rang');
+  await expect(bar).toHaveClass(/idle/, { timeout: 5000 });
+  await expect(bar).toContainText('Practice phone');
+  await page.keyboard.press('Escape');
   // Typing the number again finds that lead.
   await page.keyboard.press('l');
   await page.keyboard.type('3175550177');
@@ -204,6 +212,63 @@ test('call from the computer with the practice phone, redial, hang up, save', as
   await label.press('Enter');
   await page.reload();
   await expect(page.getByLabel('Label for (614) 555-0199')).toHaveValue('Columbus line');
+});
+
+test('calling from the computer: A / D pick the lead\'s number, a flagged one asks first, B blocks, Every button is in the popup', async ({ page }) => {
+  const asked: string[] = [];
+  page.on('dialog', (d) => { asked.push(d.message()); void d.accept(); });
+  await page.goto(launchUrl);
+  await page.locator('.topbar nav').getByRole('button', { name: 'Calling', exact: true }).click();
+  await expect(page.locator('.phone-big')).toBeVisible();
+  const bar = page.getByRole('region', { name: 'Phone' });
+  // Calling from the computer: no "Called me back" tick, and "Every button" waits for the outcome popup.
+  await expect(page.getByLabel(/Called me back/)).toHaveCount(0);
+  await expect(page.getByLabel('Every button')).toHaveCount(0);
+
+  await page.keyboard.press('e');
+  const edit = page.getByRole('dialog', { name: 'Edit lead' });
+  await edit.getByRole('button', { name: 'Add a number' }).click();
+  await edit.getByLabel('Other number 1', { exact: true }).fill('317-555-0161');
+  await edit.getByRole('button', { name: /^Save/ }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const main = (await page.locator('.phone-big').innerText()).trim();
+  await expect(page.locator('.phone-pick')).toContainText('1 of 2');
+  await page.keyboard.press('d');
+  await expect(page.locator('.phone-pick')).toContainText('2 of 2');
+  await expect(page.locator('.phone-big')).toHaveText('(317) 555-0161');
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.locator('.phone-big')).toHaveText(main);
+
+  // Call the first number and save Bad number: it's flagged, and the lead moves on to the other one.
+  await page.keyboard.press('c');
+  await expect(bar).toContainText(main, { timeout: 10_000 });
+  await page.keyboard.press('h');
+  const pop = page.getByRole('dialog', { name: 'How did the call go?' });
+  await expect(pop.getByLabel('Every button')).not.toBeChecked();
+  await page.keyboard.press('m');
+  await expect(pop.getByLabel('Every button')).toBeChecked();
+  await page.keyboard.press('4');
+  await expect(page.locator('.undo-bar')).toContainText('Bad number');
+  await expect(page.locator('.phone-big')).toHaveText('(317) 555-0161');
+  // Back on the flagged number, C asks first: N doesn't call, Y does.
+  await page.keyboard.press('a');
+  await expect(page.locator('.phone-pick')).toContainText('flagged');
+  await page.keyboard.press('c');
+  const ask = page.getByRole('alertdialog', { name: 'Flagged number' });
+  await expect(ask).toContainText('is flagged');
+  await page.keyboard.press('n');
+  await expect(ask).toHaveCount(0);
+  await expect(bar).not.toContainText('Calling:');
+  await page.keyboard.press('c');
+  await page.keyboard.press('y');
+  await expect(bar).toContainText(main, { timeout: 10_000 });
+  await page.keyboard.press('h');
+  await page.keyboard.press('Escape');
+
+  // B blocks the lead's numbers, after asking, and says how to undo it.
+  await page.keyboard.press('b');
+  await expect.poll(() => asked.at(-1) ?? '').toContain('To unblock: Settings → Calling → Blocked numbers');
+  await expect(page.getByText(/blocked\. Unblock in Settings → Calling\./)).toBeVisible();
 });
 
 test('3-way calls with the practice phone: add a caller, hold the lead, hang up on them', async ({ page }) => {

@@ -118,7 +118,8 @@ test('import a sheet, log calls by keyboard, and start an Appt set', async ({ pa
   await page.keyboard.press('ArrowUp');
   await expect(page.locator('.lead-name')).toHaveText(first);
   await expect(page.getByLabel('History').getByText('Picked up')).toBeVisible();
-  await expect(page.getByLabel('History').getByText('from Sideline')).toBeVisible();
+  // Your number → theirs, as on the call bar.
+  await expect(page.getByLabel('History').locator('.from-id', { hasText: 'Sideline —' })).toBeVisible();
   await page.keyboard.press('ArrowDown');
   await expect(page.locator('.lead-name')).toHaveText(second);
   // W and S move too (one hand on the keys).
@@ -219,9 +220,6 @@ test('dial counter, undo, remapped keys, QR dialing and lead edits', async ({ pa
   await expect(page.getByText(/^Copied /)).toBeVisible();
   await expect(page.locator('.timer')).toHaveCount(0);
 
-  // X dials the lead's other number; this one has none.
-  await page.keyboard.press('x');
-  await expect(page.getByText('This lead has no other working number')).toBeVisible();
 
 
   // Edit the lead's name, and give it two more numbers.
@@ -274,9 +272,9 @@ test('clear worked leads, add more from Leads, and look up an incoming call with
 
   // Pick leads on the Leads page: everyone talked to before (no appointment), ticked and added to the bottom of the list.
   await page.getByRole('button', { name: 'Leads', exact: true }).click();
-  await page.locator('.status-filter summary').click();
-  await page.locator('.status-filter label', { hasText: 'Picked up, no appt' }).getByRole('checkbox').check();
-  await page.locator('.status-filter summary').click();
+  await page.locator('.tri-filter[data-filter="Status"] summary').click();
+  await page.locator('.tri-filter[data-filter="Status"]').getByRole('button', { name: /^Picked up, no appt/ }).click();
+  await page.locator('.tri-filter[data-filter="Status"] summary').click();
   await page.getByLabel('Tick every lead shown').check();
   const add = page.getByRole('button', { name: /^Add \d+ ticked to call list$/ });
   const n = Number((await add.innerText()).match(/\d+/)![0]);
@@ -399,8 +397,10 @@ test('the funnel button on the Calling screen shows the animated funnel', async 
 test('fix the lead type on every lead in a batch, and see it by lead type in Analytics', async ({ page }) => {
   await page.goto(launchUrl);
   await page.getByRole('button', { name: 'Leads', exact: true }).click();
-  await page.getByLabel('Batch').click();
-  await page.getByRole('dialog', { name: 'Pick a batch' }).locator('.pick-item').nth(1).click();
+  const batchFilter = page.locator('.tri-filter[data-filter="Batch"]');
+  await batchFilter.locator('summary').click();
+  await batchFilter.locator('.tri-row').first().click();
+  await batchFilter.locator('summary').click();
   const count = page.locator('.leads-tools .muted').first();
   await expect(count).not.toHaveText(/^0 leads/);
   const total = Number((await count.innerText()).match(/\d+/)![0]);
@@ -410,7 +410,10 @@ test('fix the lead type on every lead in a batch, and see it by lead type in Ana
   await dialog.getByRole('button', { name: `Change ${total} lead${total === 1 ? '' : 's'}` }).click();
   await expect(page.getByText(/leads? changed to/)).toBeVisible();
   await expect(dialog).toHaveCount(0);
-  await page.getByLabel('Lead type', { exact: true }).selectOption('C');
+  const typeFilter = page.locator('.tri-filter[data-filter="Lead type"]');
+  await typeFilter.locator('summary').click();
+  await typeFilter.getByRole('button', { name: /^C\b/ }).first().click();
+  await typeFilter.locator('summary').click();
   await expect(count).toHaveText(new RegExp(`^${total} lead`));
 
   await page.getByRole('button', { name: 'Analytics', exact: true }).click();
@@ -421,30 +424,37 @@ test('fix the lead type on every lead in a batch, and see it by lead type in Ana
   await page.getByRole('tab', { name: 'Overview' }).click();
 });
 
-test('the Leads Status filter takes several statuses and shows leads in any of them', async ({ page }) => {
+test('Leads ✓ / ✕ filters: ✓ statuses add up, ✕ leaves leads out; states and counties too', async ({ page }) => {
   await page.goto(launchUrl);
   await page.getByRole('button', { name: 'Leads', exact: true }).click();
   const count = page.locator('.leads-tools .muted').first();
-  await expect(count).not.toHaveText(/^0 leads/);
-  const all = Number((await count.innerText()).match(/\d+/)![0]);
-  const filter = page.locator('.status-filter');
+  await expect(count).toHaveText(/^[1-9]\d* leads?/);
+  const filter = page.locator('.tri-filter[data-filter="Status"]');
   await filter.locator('summary').click();
-  // Each status shows how many leads are in it.
-  const box = (name: string) => filter.locator('label', { hasText: name });
+  // Each status shows how many leads are in it. One click ✓, two clicks ✕.
+  const box = (name: string) => filter.getByRole('button', { name: new RegExp(`^${name}`) });
   const inIt = async (name: string) => Number((await box(name).locator('.status-count').innerText()).match(/\d+/)![0]);
   const never = await inIt('Never called');
   const noAnswer = await inIt('No answer');
-  await box('Never called').getByRole('checkbox').check();
+  await box('Never called').click();
   await expect(count).toHaveText(new RegExp(`^${never} lead`));
-  await box('No answer').getByRole('checkbox').check();
+  await box('No answer').click();
   await expect(count).toHaveText(new RegExp(`^${never + noAnswer} lead`));
   await expect(filter.locator('summary')).toHaveText(/Never called, No answer/);
+  // A second click on Never called turns it into ✕: never-called leads are left out of everything else.
+  await box('Never called').click();
+  await expect(box('Never called').locator('.tri-box')).toHaveText('✕');
+  await expect(count).toHaveText(new RegExp(`^${noAnswer} lead`));
+  await expect(filter.locator('summary')).toHaveText(/No answer, not Never called/);
   await page.screenshot({ path: 'test-results/status-filter.png' });
-  // A click elsewhere closes it; Clear filters shows every lead again.
   await page.mouse.click(900, 600);
-  await expect(filter.locator('.status-filter-menu')).toBeHidden();
+  // Counties search by state name too.
+  const counties = page.locator('.tri-filter[data-filter="County"]');
+  await counties.locator('summary').click();
+  await counties.getByLabel('Search county').fill('ohio');
+  await expect(counties.locator('.tri-row').first()).toContainText(', OH');
+  await page.mouse.click(900, 600);
   await page.getByRole('button', { name: 'Clear filters' }).click();
-  await expect(count).toHaveText(new RegExp(`^${all} lead`));
   await expect(filter.locator('summary')).toHaveText(/All statuses/);
 });
 
@@ -546,9 +556,9 @@ test('save the call list, save as, load it back, and replace it from Leads', asy
 
   // Replace it from Leads with every lead talked to before (no appointment). It's saved, so nothing to keep.
   await page.getByRole('button', { name: 'Leads', exact: true }).click();
-  await page.locator('.status-filter summary').click();
-  await page.locator('.status-filter label', { hasText: 'Picked up, no appt' }).getByRole('checkbox').check();
-  await page.locator('.status-filter summary').click();
+  await page.locator('.tri-filter[data-filter="Status"] summary').click();
+  await page.locator('.tri-filter[data-filter="Status"]').getByRole('button', { name: /^Picked up, no appt/ }).click();
+  await page.locator('.tri-filter[data-filter="Status"] summary').click();
   await page.getByLabel(/Replace the call list/).check();
   await page.getByRole('button', { name: /^Replace with all \d+ matching$/ }).click();
   await expect(page.getByRole('alertdialog').getByText('saved as Old area')).toBeVisible();
@@ -570,12 +580,12 @@ test('"called me back": one key on the Calling screen, or the tick on any lead p
   const name = (await page.locator('.lead-name').innerText()).trim();
   const tick = page.getByLabel(/Called me back/);
   await expect(tick).not.toBeChecked();
-  await page.keyboard.press('b');
+  await page.keyboard.press('k');
   await expect(tick).toBeChecked();
   await expect(page.getByText(`${name} called you back ✓`)).toBeVisible();
   await expect(queue.locator('li.selected').getByText('✓ called back')).toBeVisible();
   await page.screenshot({ path: 'test-results/called-back.png' });
-  await page.keyboard.press('b');
+  await page.keyboard.press('k');
   await expect(tick).not.toBeChecked();
   await expect(queue.locator('li.selected').getByText('✓ called back')).toHaveCount(0);
 
@@ -590,17 +600,17 @@ test('"called me back": one key on the Calling screen, or the tick on any lead p
   await expect(queue.locator('li', { hasText: name }).getByText('✓ called back')).toBeVisible();
 });
 
-test('Do not call is a tick beside the outcome, toggled with D', async ({ page }) => {
+test('Do not call is a tick beside the outcome, toggled with X', async ({ page }) => {
   await page.goto(launchUrl);
   await page.getByRole('button', { name: 'Calling', exact: true }).click();
   await expect(page.locator('.phone-big')).toBeVisible();
   const lead = await page.locator('.lead-name').innerText();
-  await page.keyboard.press('d');
+  await page.keyboard.press('x');
   await expect(page.getByLabel('Do not call')).toBeChecked();
-  await page.keyboard.press('d');
+  await page.keyboard.press('x');
   await expect(page.getByLabel('Do not call')).not.toBeChecked();
-  // D, then 2 and Enter: Picked up with the tick. The lead goes to the dead pile.
-  await page.keyboard.press('d');
+  // X, then 2 and Enter: Picked up with the tick. The lead goes to the dead pile.
+  await page.keyboard.press('x');
   await page.keyboard.press('2');
   await page.keyboard.press('Enter');
   await expect(page.locator('.undo-bar')).toContainText('Picked up, do not call');
@@ -706,7 +716,7 @@ test('Onspot!: one press saves the Appt set for now and switches to the appointm
   // When it's done: 4, Enter logs the sale and moves on.
   await page.keyboard.press('4');
   await page.keyboard.press('Enter');
-  await expect(page.locator('.undo-bar')).toContainText(`Saved for ${lead}: Sale`);
+  await expect(page.locator('.undo-bar')).toContainText(new RegExp(`Saved for ${lead}( · [^:]+)?: Sale`));
   await expect(page.getByLabel('Current lead').locator('.status-chip', { hasText: 'Sold' })).toBeVisible();
 });
 

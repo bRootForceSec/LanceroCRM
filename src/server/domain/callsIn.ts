@@ -3,7 +3,9 @@ import { DomainError } from '../core/errors.js';
 import { LEAD_NAME } from '../db/sql.js';
 import { nowIso, uuidv7 } from '../ids.js';
 import type { TwilioApi, TwilioCall, TwilioRecording } from './twilio.js';
-import type { CallIn, CallInResult } from '../../shared/phone.js';
+import * as z from 'zod/v4';
+import { getSetting, setSetting } from '../core/settings.js';
+import type { BlockedNumber, CallIn, CallInResult } from '../../shared/phone.js';
 
 // Calls to your Twilio numbers: someone calling back. The "incoming" TwiML Bin rings the CRM and, when nobody answers,
 // takes a voicemail (shared/phone.ts `twimlBins`). Nothing reaches this computer from outside: the Phone's timer asks
@@ -79,9 +81,34 @@ export async function findCallsIn(db: DB, api: TwilioApi, now = Date.now()): Pro
   return kept;
 }
 
+/** The setting that holds the numbers you blocked (`BlockedNumber[]`). */
+const BLOCKED = 'blocked_numbers';
+
+export const blockedNumbers = (db: DB): BlockedNumber[] => getSetting<BlockedNumber[]>(db, BLOCKED) ?? [];
+
+const Block = z.object({ e164: z.string().regex(/^\+\d{8,15}$/, 'not a phone number'), note: z.string().trim().max(200).nullish() });
+
+/** Blocks a number (again: keeps the first time, takes a new note). */
+export function blockNumber(db: DB, input: unknown, now = nowIso()): BlockedNumber[] {
+  const b = Block.parse(input);
+  const list = blockedNumbers(db);
+  const was = list.find((x) => x.e164 === b.e164);
+  const next = [...list.filter((x) => x.e164 !== b.e164), { e164: b.e164, at: was?.at ?? now, note: b.note ?? was?.note ?? null }];
+  setSetting(db, BLOCKED, next);
+  return next;
+}
+
+export function unblockNumber(db: DB, e164: string): BlockedNumber[] {
+  const next = blockedNumbers(db).filter((x) => x.e164 !== e164);
+  setSetting(db, BLOCKED, next);
+  return next;
+}
+
 const SELECT = `
   SELECT ci.id, ci.from_e164, ci.to_e164, cn.label to_label, ci.started_at, ci.result, ci.talk_seconds, ci.voicemail_seconds,
-         ci.transcript, ci.seen_at, l.id lead_id, CASE WHEN l.id IS NULL THEN NULL ELSE ${LEAD_NAME} END lead_name
+         ci.transcript, ci.seen_at, l.id lead_id, CASE WHEN l.id IS NULL THEN NULL ELSE ${LEAD_NAME} END lead_name,
+         EXISTS (SELECT 1 FROM app_setting s, json_each(s.value_json) j
+                 WHERE s.key = '${BLOCKED}' AND json_extract(j.value, '$.e164') = ci.from_e164) blocked
   FROM call_in ci
   LEFT JOIN lead l ON l.id = (
     SELECT n.lead_id FROM lead_number n WHERE n.e164 = ci.from_e164
@@ -101,7 +128,7 @@ export function callsInBetween(db: DB, from: string, to: string): CallIn[] {
 /** Missed calls and voicemails of the last week you haven't opened or dismissed yet, oldest first: the alerts. */
 export function unseenCallsIn(db: DB, now = nowIso()): CallIn[] {
   return db.prepare(
-    `${SELECT} WHERE ci.seen_at IS NULL AND ci.result != 'answered' AND ci.started_at >= datetime(?, '-7 days') ORDER BY ci.started_at`,
+    `${SELECT} WHERE ci.seen_at IS NULL AND ci.result != 'answered' AND NOT blocked AND ci.started_at >= datetime(?, '-7 days') ORDER BY ci.started_at`,
   ).all(now) as CallIn[];
 }
 
