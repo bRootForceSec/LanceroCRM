@@ -35,6 +35,7 @@ export function registerPhoneRoutes(app: FastifyInstance, deps: { db: DB; phone:
   });
 
   app.post('/api/phone/dials', async (req) => phone.startDial(req.body));
+  app.get('/api/phone/balance', async () => phone.balance());
   app.get('/api/phone/caller-ids', async () => phone.callerIds());
   app.post('/api/phone/dials/:id/events', async (req) => phone.dialEvent(idParam.parse(req.params).id, req.body));
 

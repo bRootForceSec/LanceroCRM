@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
-import { fmtPhone } from '../api';
+import { useCallback, useEffect, useState } from 'react';
+import { api, fmtPhone } from '../api';
 import { useApp } from '../App';
 import { isAction, isTyping, keyLabel } from '../shortcuts';
 import { phone, usePhone, type LiveCall, type PhoneSnapshot } from '../phone';
 import { BlockButton, MissedPanel, useMissedCalls } from './CallsIn';
-import { INCOMING_RING_SECONDS, legDone, type LegStatus, type RoomStatus } from '../../shared/phone';
+import { INCOMING_RING_SECONDS, LOW_BALANCE, legDone, type LegStatus, type RoomStatus, type TwilioBalance } from '../../shared/phone';
 
 // The call bar: one thin bar under the tabs, on every page, with everything about calling from the computer. Dark
 // while nothing is happening (the Call button for the lead on the Calling screen, mic and speaker), green while a call
@@ -59,6 +59,41 @@ function YourNumber({ e164, title }: { e164: string; title: string }) {
 
 export function CallArrow() {
   return <svg className="call-arrow" viewBox="0 0 28 12" width="28" height="12" aria-label="to"><path d="M1 6h22M18 1.5 25 6l-7 4.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+}
+
+/** How often the call bar reads your Twilio credit again while it's open (and after each call). */
+const BALANCE_EVERY_MS = 10 * 60_000;
+
+/** Your Twilio credit left, read again every 10 minutes and after each call (the bar shows it again when the call ends); a click reads it now. */
+function Credit() {
+  const [bal, setBal] = useState<TwilioBalance | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    try {
+      setBal(await api.get<TwilioBalance | null>('/phone/balance'));
+      setFailed(null);
+    } catch (e) {
+      setFailed((e as Error).message);
+    }
+  }, []);
+  useEffect(() => {
+    void load();
+    const t = setInterval(() => void load(), BALANCE_EVERY_MS);
+    return () => clearInterval(t);
+  }, [load]);
+  if (!bal && !failed) return null;
+  const amount = bal ? new Intl.NumberFormat('en-US', { style: 'currency', currency: bal.currency }).format(bal.balance) : '?';
+  const low = !!bal && bal.balance < LOW_BALANCE;
+  return (
+    <button
+      type="button"
+      className={`link credit${low ? ' low' : ''}`}
+      onClick={() => void load()}
+      title={failed ? `Couldn't read your Twilio credit: ${failed}. Click to try again.` : `Twilio credit left${low ? ': top up on twilio.com before calls stop' : ''}. Click to check again.`}
+    >
+      Credit {amount}
+    </button>
+  );
 }
 
 function Who({ name, number, leadId }: { name: string | null; number: string; leadId: string | null }) {
@@ -185,6 +220,7 @@ export function CallBar() {
           <span className="what">{p.provider === 'fake' ? 'Practice phone' : p.provider ? 'Phone ready' : 'Phone starting…'}</span>
         )}
         {p.provider === 'fake' && look === 'idle' && <span className="muted" title="Save your Twilio keys in Settings → Calling to make real calls">Twilio isn't set up yet</span>}
+        {p.provider === 'twilio' && <Credit />}
         <span className="grow" />
         {look === 'error' && <button className="btn small" onClick={() => phone.clearError()}>Close</button>}
         {t && (
