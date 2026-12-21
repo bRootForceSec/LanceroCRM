@@ -2,7 +2,7 @@ import { createHmac } from 'node:crypto';
 import { DomainError } from '../core/errors.js';
 import type { Fetch } from './googleCalendar.js';
 import { milesBetween } from './towns.js';
-import { outgoingUrlFor, townFromRateCenter, type AvailableNumber, type LegStatus, type PhoneCheck, type PhoneSettings, type TwilioAlert } from '../../shared/phone.js';
+import { outgoingUrlFor, townFromRateCenter, type AvailableNumber, type LegStatus, type PhoneCheck, type PhoneSettings, type TwilioAlert, type TwilioBalance } from '../../shared/phone.js';
 
 // Twilio, for calling from the computer (domain/phone.ts). Two things only, both with Node's own crypto and fetch:
 // the short-lived token the browser's calling library signs in with, and reading Twilio's record of a call after it
@@ -211,6 +211,14 @@ export class TwilioApi {
         };
       })
       .sort((a, b) => (a.town ?? '\uffff').localeCompare(b.town ?? '\uffff') || a.e164.localeCompare(b.e164));
+  }
+
+  /** Your account's credit left, as Twilio shows it on its console (`balance` is a string like "12.34"). */
+  async balance(): Promise<TwilioBalance> {
+    const r = await this.get<{ balance?: string; currency?: string }>('/Balance.json');
+    const n = Number(r.balance);
+    if (r.balance == null || Number.isNaN(n)) throw new DomainError("Twilio didn't say your balance", 502);
+    return { balance: n, currency: r.currency || 'USD' };
   }
 
   /** What a US local number costs a month, in dollars, or null when Twilio doesn't say. */

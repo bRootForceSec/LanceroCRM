@@ -121,6 +121,7 @@ class FakeTwilio {
         { phone_number: '+16145550304', region: 'OH' },
       ] });
     }
+    if (url.endsWith(`/Accounts/${AC}/Balance.json`)) return ok({ account_sid: AC, balance: '12.34', currency: 'USD' });
     if (url === 'https://pricing.twilio.com/v1/PhoneNumbers/Countries/US') return ok({ phone_number_prices: [{ number_type: 'local', current_price: '1.15' }] });
     if (url.endsWith('/IncomingPhoneNumbers.json') && init?.method === 'POST') {
       const p = new URLSearchParams(init.body ?? '');
@@ -321,6 +322,12 @@ describe('calling from the computer', () => {
     expect(r.e164s).not.toContain('+15745550199');
     const down = new Phone(db, secrets, async () => { throw new Error('offline'); });
     expect(await down.callerIds()).toEqual({ checked: false, e164s: [] });
+  });
+
+  it('reads your Twilio credit left, and has none to show until the keys are saved', async () => {
+    expect(await phone.balance()).toBeNull();
+    phone.saveKeys({ account_sid: AC, api_key_sid: SK, api_key_secret: SECRET });
+    expect(await phone.balance()).toEqual({ balance: 12.34, currency: 'USD' });
   });
 
   it("dials anyway when Twilio can't be asked which numbers are yours", async () => {

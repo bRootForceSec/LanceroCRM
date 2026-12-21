@@ -610,6 +610,8 @@ th button.sort { background: none; border: 0; padding: 0; font: inherit; font-we
 .call-bar.ended, .call-bar.error { background: color-mix(in srgb, var(--bad) 28%, var(--panel)); border-bottom-color: var(--bad); }
 .call-bar.live .num, .call-bar.ringing-in .num, .call-bar.ended .muted, .call-bar.error .muted { color: var(--text); }
 .call-bar .countdown { font-weight: 600; }
+.call-bar .credit { color: var(--muted); text-decoration: none; }
+.call-bar .credit.low { color: var(--bad); font-weight: 600; }
 .call-bar .countdown.late { color: var(--bad); }
 .call-bar .call-btn { display: inline-flex; align-items: center; gap: 5px; }
 .call-bar-panel { position: absolute; top: 100%; right: 12px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.25); gap: 10px; align-items: flex-end; }

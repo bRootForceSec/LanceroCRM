@@ -7,6 +7,11 @@ import * as z from 'zod/v4';
 /** Who places the calls: Twilio, or the fake phone that pretends to (no keys saved yet, and in tests). */
 export type PhoneProviderName = 'twilio' | 'fake';
 
+/** Your Twilio credit left (`GET /api/phone/balance`, null until the keys are saved). */
+export interface TwilioBalance { balance: number; currency: string }
+/** Under this much credit the call bar shows it in red, so you top up before calls stop. */
+export const LOW_BALANCE = 5;
+
 /** What a caller hears before leaving a voicemail, until you change it. */
 export const DEFAULT_GREETING = "Sorry I missed your call. Please leave your name and number after the beep, and I'll call you right back.";
 const BinUrl = z.string().trim().regex(/^https:\/\/[^\s]{8,300}$/, 'paste the TwiML Bin URL (it starts with https://)').nullable().default(null);

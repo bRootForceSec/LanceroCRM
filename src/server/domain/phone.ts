@@ -12,7 +12,7 @@ import { findCallsIn, recordingOf } from './callsIn.js';
 import {
   DEFAULT_PHONE, PhoneSettings, TWILIO_SECRETS, TwilioKeys, outgoingUrlFor, twimlBins,
   legDone, type AvailableNumber, type DialStarted, type DialState, type LegStatus, type PhoneProviderName, type PhoneStatus, type PhoneToken,
-  type RoomStatus,
+  type RoomStatus, type TwilioBalance,
 } from '../../shared/phone.js';
 
 // Calling from the computer (shared/phone.ts). The browser places the call; this keeps a row per dial (phone_dial),
@@ -278,6 +278,12 @@ export class Phone {
   async textsTo(e164: string) {
     const c = this.creds();
     return c ? new TwilioApi(c, this.fetcher).messagesTo(e164) : null;
+  }
+
+  /** Your Twilio credit left, or null when the Twilio keys aren't saved. */
+  async balance(): Promise<TwilioBalance | null> {
+    const c = this.creds();
+    return c ? new TwilioApi(c, this.fetcher).balance() : null;
   }
 
   provider(): PhoneProviderName {
