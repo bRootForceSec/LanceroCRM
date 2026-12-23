@@ -79,6 +79,8 @@ export const CallingSettings = z.object({
    */
   dial_method: z.preprocess((v) => (v === 'qr' || v === 'kdeconnect' ? 'copy' : v), z.enum(['copy', 'computer']).default('copy')),
   kdeconnect_device: z.string().max(100).nullable().default(null),
+  /** Calling from the computer: a silent 5 to 6 second wait after every call before the next goes out (web/phone.ts). */
+  call_cooldown: z.boolean().default(true),
   /** Fill talk minutes from the timer when you save. */
   use_timer: z.boolean().default(true),
   /** Outcomes can save as soon as you press the key, without Enter. Off means every outcome waits for Enter. */

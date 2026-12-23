@@ -149,11 +149,12 @@ export function LogCall({
   const [key, setKey] = useState(newKey());
   const dayRef = useRef<HTMLInputElement>(null);
   // The popup: opens when a call to this lead ends, closes when you call again, save, or press Esc.
-  const call = usePhone().call;
+  const { call, waiting } = usePhone();
   const [open, setOpen] = useState(!!restore?.button);
   const endedAt = call?.leadId === d.lead.id && call.endedAt && call.endedAt > attempt.shownAt ? call.endedAt : null;
   useEffect(() => { if (popup && endedAt) setOpen(true); }, [popup, endedAt]);
-  const onCall = call?.leadId === d.lead.id && !call.endedAt;
+  // A call waiting out the cooldown counts: you called again.
+  const onCall = (call?.leadId === d.lead.id && !call.endedAt) || waiting?.leadId === d.lead.id;
   useEffect(() => { if (onCall) setOpen(false); }, [onCall]);
 
   // No number yet, or one this mode doesn't offer (a Twilio number while copying, or back): the default one.

@@ -68,6 +68,23 @@ export function CallingCard() {
           ))}
         </span>
 
+        {s.dial_method === 'computer' && (
+          <>
+            <label>Pause between calls</label>
+            <span>
+              <label className="choice-inline">
+                <input type="checkbox" checked={s.call_cooldown} onChange={(e) => set({ call_cooldown: e.target.checked })} /> wait 5 to 6 seconds after each call before the next one goes out
+              </label>{' '}
+              <b className="recommended">Highly recommended: keep this on.</b>
+              <br />
+              <span className="help">
+                Each wait is a slightly different length, and you won't see it unless you call during it: then the call bar counts down and calls by itself (Hang up calls it off).
+                {!s.call_cooldown && <span className="warn"> It's off: calls go out back to back.</span>}
+              </span>
+            </span>
+          </>
+        )}
+
         <label>Daily dial goal</label>
         <span>
           <span className="row">Dials <NumberField value={s.goals.dials} allowBlank onSave={(n) => set({ goals: { ...s.goals, dials: n } })} /></span>

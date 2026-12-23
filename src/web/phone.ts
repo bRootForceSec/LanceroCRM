@@ -65,6 +65,8 @@ export interface PhoneSnapshot {
   incoming: { from: string; leadId: string | null; name: string | null; since: number; to?: string | null } | null;
   /** The lead the Call button calls, while the Calling screen shows one. */
   target: CallTarget | null;
+  /** A call you placed during the cooldown after the last one: it goes out by itself at `until` (see CALL_COOLDOWN). */
+  waiting: { leadId: string; name: string | null; to: string; until: number } | null;
   inputs: AudioDevice[];
   outputs: AudioDevice[];
   input: string;
@@ -452,6 +454,7 @@ let snap: PhoneSnapshot = {
   call: null,
   incoming: null,
   target: null,
+  waiting: null,
   inputs: [],
   outputs: [],
   input: getStored(INPUT_KEY) ?? '',
@@ -462,11 +465,57 @@ const subs = new Set<() => void>();
 function set(patch: Partial<PhoneSnapshot>) {
   // A phone problem goes in the notifications too: the call bar has room for one line of it.
   if (patch.error && patch.error !== snap.error) notify(patch.error, 'call');
+  const was = isLive(snap.call);
   snap = { ...snap, ...patch };
+  // However a call ends (you, them, it never went through, a call in), the cooldown starts.
+  if (was && !isLive(snap.call)) startCooldown();
   for (const f of subs) f();
 }
+const isLive = (c: LiveCall | null) => !!c && (c.state === 'connecting' || c.state === 'ringing' || c.state === 'answered');
 function setCall(patch: Partial<LiveCall>) {
   if (snap.call) set({ call: { ...snap.call, ...patch } });
+}
+
+/**
+ * The cooldown (Settings → Calling, on unless you turn it off): after every call, a silent wait of 5 to 6 seconds, a
+ * new length each time, before the next call goes out. A call placed in it waits, with a countdown on the call bar.
+ */
+export const CALL_COOLDOWN = { minMs: 5000, maxMs: 6000 };
+let cooldownOn = true;
+/** When the cooldown after the last call is over (0: none yet). */
+let cooldownUntil = 0;
+function startCooldown() {
+  if (!cooldownOn || Date.now() < cooldownUntil) return;
+  cooldownUntil = Date.now() + CALL_COOLDOWN.minMs + Math.random() * (CALL_COOLDOWN.maxMs - CALL_COOLDOWN.minMs);
+}
+/** Counts the calls placed in a cooldown: only the latest one goes out. */
+let waitSeq = 0;
+/** Wakes the call waiting now (it was called off, or another took its place). */
+let wake: (() => void) | null = null;
+/**
+ * Waits out the cooldown for a call. False: it was called off (Hang up, Cancel, a call ringing in, or a newer Call),
+ * so it doesn't go out.
+ */
+async function waitOut(leadId: string, name: string | null, to: string): Promise<boolean> {
+  const mine = ++waitSeq;
+  wake?.();
+  while (cooldownOn && Date.now() < cooldownUntil) {
+    set({ waiting: { leadId, name, to, until: cooldownUntil } });
+    await new Promise<void>((resolve) => {
+      const done = () => { clearTimeout(t); if (wake === done) wake = null; resolve(); };
+      const t = setTimeout(done, cooldownUntil - Date.now());
+      wake = done;
+    });
+    if (mine !== waitSeq) return false;
+  }
+  if (snap.waiting) set({ waiting: null });
+  return true;
+}
+function cancelWait() {
+  if (!snap.waiting) return;
+  waitSeq++;
+  wake?.();
+  set({ waiting: null });
 }
 
 let backend: Backend | null = null;
@@ -493,6 +542,8 @@ function turnAway(r: Ring) {
 function onRing(r: Ring) {
   if (blocked.has(r.from)) return turnAway(r);
   if (phone.live() || ringing) return r.reject();
+  // Someone calling back beats the call waiting to go out: it's called off, and they ring.
+  cancelWait();
   ringing = r;
   const since = Date.now();
   set({ incoming: { from: r.from, leadId: null, name: null, since } });
@@ -592,14 +643,26 @@ export const phone = {
     stale = true;
     if (!phone.live()) void phone.start();
   },
-  live: () => !!snap.call && (snap.call.state === 'connecting' || snap.call.state === 'ringing' || snap.call.state === 'answered'),
+  live: () => isLive(snap.call),
+  /** Turns the cooldown between calls on or off (Settings → Calling, `call_cooldown`). */
+  setCooldown(on: boolean) {
+    cooldownOn = on;
+    if (!on) { cooldownUntil = 0; wake?.(); }
+  },
+  /** Calls off the call waiting for the cooldown to end. */
+  cancelWait,
 
   /**
    * Calls a lead's number. A call still on is hung up first, so Call always calls (redial as often as you like).
-   * Returns the dial's id, for the call you save after.
+   * During the cooldown after a call it waits first, and Call again only changes who it calls.
+   * Returns the dial's id, for the call you save after, or null when the waiting call was called off.
    */
-  async dial(leadId: string, to: string, fromNumberId: string | null, name: string | null = null): Promise<string> {
+  async dial(leadId: string, to: string, fromNumberId: string | null, name: string | null = null): Promise<string | null> {
     if (phone.live()) phone.hangup();
+    const cooling = cooldownOn && Date.now() < cooldownUntil;
+    if (!(await waitOut(leadId, name, to))) return null;
+    // A call came in and you answered it while this one waited: that call stays, this one doesn't go out.
+    if (cooling && phone.live()) return null;
     const started = await api.post<DialStarted>('/phone/dials', { lead_id: leadId, to_e164: to, from_number_id: fromNumberId, idempotency_key: newKey() })
       .catch((e: Error) => { throw new Error(unreachable(e)); });
     const b = await ready(started.provider);
@@ -671,8 +734,10 @@ export const phone = {
    * connecting), the call bar ends it anyway, so a call can't stay stuck on with nothing to hang up.
    */
   hangup() {
+    cancelWait();
     const c = snap.call;
-    if (phone.live()) setCall({ byYou: true });
+    // The cooldown starts as you hang up, not when Twilio gets round to saying the call ended.
+    if (phone.live()) { startCooldown(); setCall({ byYou: true }); }
     if (c?.dialId && !line) cancelled = c.dialId;
     try {
       line?.hangup();

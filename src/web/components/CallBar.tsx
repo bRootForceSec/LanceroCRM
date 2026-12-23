@@ -40,11 +40,12 @@ export function endedWords(c: LiveCall): string {
 const legWords = (s: LegStatus, hold: boolean) =>
   hold && s === 'in-progress' ? 'on hold' : s === 'in-progress' ? 'on the call' : s === 'ringing' ? 'ringing' : s === 'queued' || s === 'initiated' ? 'calling' : s === 'busy' ? 'busy' : s === 'no-answer' ? 'no answer' : s === 'failed' ? "didn't go through" : 'hung up';
 
-type Look = 'idle' | 'live' | 'ringing-in' | 'ended' | 'error';
+type Look = 'idle' | 'live' | 'waiting' | 'ringing-in' | 'ended' | 'error';
 
 function lookOf(p: PhoneSnapshot, now: number): Look {
   if (p.incoming) return 'ringing-in';
   if (phone.live()) return 'live';
+  if (p.waiting) return 'waiting';
   if (p.call?.endedAt && now - p.call.endedAt < ENDED_MS) return 'ended';
   if (p.error) return 'error';
   return 'idle';
@@ -82,6 +83,8 @@ export function CallBar() {
   const ticking = look !== 'idle' && look !== 'error';
   // Ready to ring from the moment the app opens, whatever page you're on.
   useEffect(() => { if (computer) void phone.start(); }, [computer]);
+  const cooldown = calling?.settings.call_cooldown ?? true;
+  useEffect(() => phone.setCooldown(cooldown), [cooldown]);
   useEffect(() => {
     if (!ticking && !p.call?.endedAt) return;
     const t = setInterval(() => setNow(Date.now()), 250);
@@ -166,6 +169,16 @@ export function CallBar() {
           </>
         )}
         <button className="btn danger small" onClick={() => phone.hangup()}>Hang up <kbd>{k('hangup')}</kbd></button>
+      </>
+    );
+  } else if (look === 'waiting' && p.waiting) {
+    const w = p.waiting;
+    body = (
+      <>
+        <span className="what">Calling {w.name ?? fmtPhone(w.to)} in {Math.max(1, Math.ceil((w.until - now) / 1000))}s…</span>
+        {w.name && <span className="num">{fmtPhone(w.to)}</span>}
+        <span className="grow" />
+        <button className="btn danger small" onClick={() => phone.cancelWait()}>Cancel <kbd>{k('hangup')}</kbd></button>
       </>
     );
   } else if (look === 'ended' && c) {

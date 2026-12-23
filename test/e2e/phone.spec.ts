@@ -67,6 +67,9 @@ test('call from the computer with the practice phone, redial, hang up, save', as
   // Your own greeting: record one, or pick a file; until then Twilio reads the text, after a short pause.
   await expect(page.getByRole('button', { name: '● Record a greeting' })).toBeVisible();
   await expect(page.getByText('<Pause length="1"/>')).toBeVisible();
+  // The pause between calls is on from the start, and says to keep it on.
+  await expect(page.getByLabel(/wait 5 to 6 seconds after each call/)).toBeChecked();
+  await expect(page.getByText('Highly recommended: keep this on.')).toBeVisible();
   await page.screenshot({ path: 'test-results/phone-settings.png', fullPage: true });
 
   await page.locator('.topbar nav').getByRole('button', { name: 'Calling', exact: true }).click();
@@ -91,9 +94,17 @@ test('call from the computer with the practice phone, redial, hang up, save', as
   await expect(pop).toBeVisible();
   await expect(page.locator('.dial-counter')).toHaveCount(0);
   await expect(bar).toHaveClass(/idle/, { timeout: 5000 });
-  // Redial (the bar's Call button, above the popup), which closes the popup: it answers, you talk, hang up.
+  // Calling again inside the 5-6 second cooldown after a call waits, counting down on the bar; Hang up calls it off.
   await bar.getByRole('button', { name: `Call ${first}` }).click();
-  await expect(bar).toContainText('On a call:', { timeout: 10_000 });
+  await expect(bar).toHaveClass(/waiting/);
+  await expect(bar).toContainText(new RegExp(`Calling ${first} in [1-6]s`));
+  await page.screenshot({ path: 'test-results/call-bar-cooldown.png' });
+  await page.keyboard.press('h');
+  await expect(bar).toHaveClass(/idle/);
+  // Redial (the bar's Call button, above the popup), which closes the popup: it waits out the cooldown and goes out by
+  // itself, it answers, you talk, hang up.
+  await bar.getByRole('button', { name: `Call ${first}` }).click();
+  await expect(bar).toContainText('On a call:', { timeout: 15_000 });
   // Your caller ID, an arrow, then who you're calling.
   await expect(bar.locator('.from-id')).toContainText('(614) 555-0199');
   await expect(bar.locator('.call-arrow')).toBeVisible();
@@ -159,6 +170,7 @@ test('call from the computer with the practice phone, redial, hang up, save', as
   await expect(page.locator('.lead-name')).toHaveText('(no name)');
   await page.keyboard.press('c');
   await expect(bar).toContainText('(317) 555-0177');
+  await expect(bar).toHaveClass(/live/, { timeout: 10_000 });
   // C again hangs up, like H.
   await page.keyboard.press('c');
   await expect(bar).toContainText('ung up');
@@ -168,7 +180,7 @@ test('call from the computer with the practice phone, redial, hang up, save', as
   expect(blank).toMatchObject({ provider: 'fake', dial_count: 1 });
   // A call stuck on (one that won't hang up): Restart phone ends it and signs the phone in again.
   await bar.getByRole('button', { name: /^Call / }).click();
-  await expect(bar).toHaveClass(/live/);
+  await expect(bar).toHaveClass(/live/, { timeout: 10_000 });
   await bar.getByRole('button', { name: /Restart phone/ }).click();
   await expect(bar).toContainText('Hung up · rang');
   await expect(bar).toHaveClass(/idle/, { timeout: 5000 });

@@ -358,6 +358,8 @@ export function CallingPage() {
         try {
           const name = [detail.lead.first_name, detail.lead.last_name].filter(Boolean).join(' ') || null;
           const dialId = await phone.dial(leadId, e164, callerIdRef.current, name);
+          // Called off while it waited for the cooldown: it never went out, so it isn't a dial.
+          if (!dialId) return;
           setAttempt((a) => ({ ...a, to: e164, dialedAt: a.dialedAt ?? Date.now(), dials: a.dialIds.length ? a.dials + 1 : a.dials, dialIds: [...a.dialIds, dialId] }));
         } catch (e: any) {
           toast(`Couldn't call: ${e.message}`, 'error');
@@ -461,14 +463,14 @@ export function CallingPage() {
       else if (act('search')) { e.preventDefault(); lookupRef.current?.focus(); }
       else if (act('lookup')) { e.preventDefault(); lookupRef.current?.focus(); }
       else if (act('note')) { e.preventDefault(); document.getElementById('note-input')?.focus(); }
-      // C again while on a call hangs up: one key to call and to end it.
-      else if (act('dial')) { e.preventDefault(); if (phone.live()) phone.hangup(); else void dial(phoneNow); }
+      // C again while on a call hangs up: one key to call and to end it. While a call waits out the cooldown, it calls it off.
+      else if (act('dial')) { e.preventDefault(); if (phone.live() || phone.get().waiting) phone.hangup(); else void dial(phoneNow); }
       // Calling from the computer, the count is the dials really placed, so these keys pick the lead's number instead.
       else if (act('dials_up')) { e.preventDefault(); if (computer) cycle(1); else setAttempt((a) => ({ ...a, dials: a.dials + 1 })); }
       else if (act('dials_down')) { e.preventDefault(); if (computer) cycle(-1); else setAttempt((a) => ({ ...a, dials: Math.max(1, a.dials - 1) })); }
       else if (act('block')) { if (detail) { e.preventDefault(); void blockNumbers(leadNumbers(detail), [detail.lead.first_name, detail.lead.last_name].filter(Boolean).join(' ') || null, toast); } }
       else if (act('undo')) { e.preventDefault(); void undo(); }
-      else if (act('hangup')) { if (phone.live()) { e.preventDefault(); phone.hangup(); } }
+      else if (act('hangup')) { if (phone.live() || phone.get().waiting) { e.preventDefault(); phone.hangup(); } }
       else if (act('mute')) { if (phone.live()) { e.preventDefault(); phone.toggleMute(); } }
       else if (act('edit')) { if (detail) { e.preventDefault(); setEditing(true); } }
       else if (act('called_back')) { if (ready && detail && !computer) { e.preventDefault(); void toggleCalledBack(detail, toast).then((at) => calledBack(detail.lead.id, at)); } }
