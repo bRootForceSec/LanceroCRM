@@ -620,6 +620,21 @@ test('Do not call is a tick beside the outcome, toggled with X', async ({ page }
   await expect(page.getByLabel('History').getByText('do not call')).toBeVisible();
 });
 
+test('each lead opens at the top of the middle panel, not where the last one was scrolled to', async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 600 });
+  await page.goto(launchUrl);
+  await page.getByRole('button', { name: 'Calling', exact: true }).click();
+  await expect(page.locator('.phone-big')).toBeVisible();
+  const body = page.locator('.lead-panel > .body');
+  const first = await page.locator('.lead-name').innerText();
+  await body.evaluate((b) => { b.scrollTop = b.scrollHeight; });
+  expect(await body.evaluate((b) => b.scrollTop)).toBeGreaterThan(0);
+  // Open another lead from the list.
+  await page.locator('.queue-list li').filter({ hasNotText: first }).first().click();
+  await expect(page.locator('.lead-name')).not.toHaveText(first);
+  await expect.poll(() => body.evaluate((b) => b.scrollTop)).toBe(0);
+});
+
 test('buttons by condition: a lead with an appointment gets the appointment buttons; a prezi goes back to be called', async ({ page }) => {
   await page.goto(launchUrl);
   await page.getByRole('button', { name: 'Calling', exact: true }).click();

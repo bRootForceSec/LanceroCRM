@@ -70,6 +70,7 @@ export function CallingPage() {
   const showAll = !!detail && allFor === detail.lead.id;
   const toggleAll = () => detail && setAllFor(showAll ? null : detail.lead.id);
   const listRef = useRef<HTMLUListElement>(null);
+  const leadBodyRef = useRef<HTMLDivElement>(null);
   /** Calling from the computer: the lead's number picked with A / D (each lead starts on its first working one). */
   const [pickedNum, setPickedNum] = useState<{ leadId: string; i: number } | null>(null);
   /** Dialing a flagged number: the "continue?" popup, answered with Enter / Y or N. */
@@ -233,6 +234,16 @@ export function CallingPage() {
     // Keep the selected lead in view as you move with the arrow keys.
     listRef.current?.querySelector(`[data-lead="${selected}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Each lead opens at the top of its sheet, not where the last one was scrolled to (or the page, when it's stacked).
+  const shownLead = detail?.lead.id;
+  useLayoutEffect(() => {
+    const body = leadBodyRef.current;
+    if (!shownLead || !body) return;
+    body.scrollTop = 0;
+    const page = body.closest<HTMLElement>('.calling');
+    if (page) page.scrollTop = 0;
+  }, [shownLead]);
 
   /** Shows a lead (looked up for an incoming call, or from Today) without touching your list. */
   const openOutside = useCallback((id: string) => {
@@ -652,7 +663,7 @@ export function CallingPage() {
           <CallerLookup inputRef={lookupRef} hotkey={k('lookup')} onOpen={openOutside} />
           {detail && !computer && <EveryButton on={showAll} onChange={toggleAll} hotkey={k('switch_mode')} />}
         </header>
-        <div className="body">
+        <div className="body" ref={leadBodyRef}>
           {saved && <UndoBar saved={saved} undoKey={k('undo')} onUndo={undo} onExpire={() => setSaved(null)} onOpen={(id) => (items.some((i) => i.lead_id === id) ? pick(id) : openOutside(id))} />}
           {flagAsk && <FlaggedAsk e164={flagAsk.e164} why={flagAsk.why} onAnswer={flagAsk.answer} />}
           {detail && (outside || idx < 0) && detail.lead.id === selected && (
