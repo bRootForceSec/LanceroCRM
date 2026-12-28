@@ -160,11 +160,10 @@ export function CallBar() {
           <button className="btn small" onClick={() => setPanel(panel === 'three' ? 'none' : 'three')} aria-expanded={panel === 'three'}>Add a caller</button>
         )}
         {c.state === 'answered' && (
-          <>
-            <button className="btn small" onClick={() => phone.toggleMute()} aria-pressed={c.muted}>{c.muted ? 'Unmute' : 'Mute'} <kbd>{k('mute')}</kbd></button>
-            <button className="btn small" onClick={() => setPanel(panel === 'keypad' ? 'none' : 'keypad')} aria-expanded={panel === 'keypad'}>Keypad</button>
-          </>
+          <button className="btn small" onClick={() => phone.toggleMute()} aria-pressed={c.muted}>{c.muted ? 'Unmute' : 'Mute'} <kbd>{k('mute')}</kbd></button>
         )}
+        {/* There for the whole call, ringing too, so it never jumps in; tones only go once they've picked up. */}
+        <button className="btn small" onClick={() => setPanel(panel === 'keypad' ? 'none' : 'keypad')} aria-expanded={panel === 'keypad'}>Keypad</button>
         <button className="btn danger small" onClick={() => phone.hangup()}>Hang up <kbd>{k('hangup')}</kbd></button>
       </>
     );

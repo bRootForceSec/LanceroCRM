@@ -83,6 +83,8 @@ test('call from the computer with the practice phone, redial, hang up, save', as
   await expect(bar).toContainText('ringing');
   await expect(bar).toHaveClass(/live/);
   await expect(bar).toContainText(first);
+  // Keypad is there for the whole call, ringing too.
+  await expect(bar.getByRole('button', { name: 'Keypad' })).toBeEnabled();
   await page.keyboard.press('h');
   await expect(bar).toContainText('Hung up · rang');
   await expect(bar).toHaveClass(/ended/);
