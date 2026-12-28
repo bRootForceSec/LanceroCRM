@@ -743,9 +743,18 @@ export const phone = {
     if (room && snap.call?.dialId === id) setCall({ room });
   },
 
-  /** Keypad tones on the call that's on. */
+  /**
+   * Keypad tones on the call that's on, ringing too: a call blocker ("press 1 to be put through") talks while the call
+   * still rings, before Twilio counts it answered.
+   */
   digits(d: string) {
-    if (snap.call?.state === 'answered') line?.digits(d);
+    const s = snap.call?.state;
+    if (s !== 'ringing' && s !== 'answered') return;
+    try {
+      line?.digits(d);
+    } catch (e) {
+      set({ error: `Couldn't send that key: ${(e as Error).message}` });
+    }
   },
 
   /** The Calling screen says which lead the call bar's Call button calls (null when it shows none). */
