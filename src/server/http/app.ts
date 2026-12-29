@@ -34,7 +34,6 @@ import { GoogleCalendar } from '../domain/googleCalendar.js';
 import { registerPhoneRoutes } from './phoneRoutes.js';
 import { Phone } from '../domain/phone.js';
 import { productsNeedingRules } from '../domain/policies.js';
-import { KdeConnect } from '../dialer.js';
 import { runEventRules } from '../domain/rules.js';
 
 export interface AppDeps {
@@ -53,7 +52,6 @@ export interface AppDeps {
   bulk?: BulkImporter;
   secrets?: Secrets;
   /** Sends numbers to your phone. Tests pass a fake. */
-  kde?: KdeConnect;
   /** Turns lead pages upright in imported PDFs. Defaults to one made here. */
   pageChecker?: PageChecker;
   /** The desktop app: brings its window up on this lead, for lead links clicked in a browser. */
@@ -135,7 +133,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerImportRoutes(app, { db, config, worker: drafts, bulk, secrets });
   const calendar = deps.calendar ?? new GoogleCalendar(db, secrets, `http://127.0.0.1:${config.port}`);
   registerLeadRoutes(app, { db, config, pageChecker, openLead: deps.openLead, calendar });
-  registerCallingRoutes(app, { db, kde: deps.kde });
+  registerCallingRoutes(app, { db });
   const phone = deps.phone ?? new Phone(db, secrets);
   registerNumberRoutes(app, { db, armor: deps.armor, texts: (e164) => phone.textsTo(e164) });
   registerReportRoutes(app, { db });

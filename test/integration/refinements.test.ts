@@ -9,7 +9,6 @@ import { commitImport } from '../../src/server/domain/importer.js';
 import { logManualCall, voidCall, changeOutcome } from '../../src/server/domain/calls.js';
 import { verifyLeadState } from '../../src/server/domain/leadState.js';
 import { buildApp } from '../../src/server/http/app.js';
-import { KdeConnect } from '../../src/server/dialer.js';
 import type { DB } from '../../src/server/db/connection.js';
 import { uuidv7 } from '../../src/server/ids.js';
 import { PDFDocument } from 'pdf-lib';
@@ -23,7 +22,6 @@ const key = () => `k-${uuidv7()}`;
 let db: DB;
 let app: FastifyInstance;
 let jane: string;
-let ran: string[][];
 let importsDir: string;
 
 beforeEach(async () => {
@@ -34,14 +32,7 @@ beforeEach(async () => {
   const sheet = parsed.sheets[0]!;
   commitImport(db, parsed, sheet, suggestMapping(sheet.headers), { name: 'b1' });
   jane = (db.prepare("SELECT id FROM lead WHERE first_name = 'Jane'").get() as any).id;
-  ran = [];
-  const kde = new KdeConnect(async (_cmd, args) => {
-    ran.push(args);
-    if (args[0] === '-l') return 'abc123 Pixel 8\n';
-    if (args[0] === '-a') return 'abc123\n';
-    return '';
-  });
-  app = await buildApp({ db, config: t.c, token: TOKEN, kde });
+  app = await buildApp({ db, config: t.c, token: TOKEN });
 });
 
 describe('dial counter', () => {
@@ -155,34 +146,6 @@ describe('calling settings', () => {
       payload: { ...cur.settings, shortcuts: { actions: { launch_rockets: ['x'] }, outcomes: {} } },
     });
     expect(bad.statusCode).toBe(400);
-  });
-});
-
-describe('dial from the computer', () => {
-  it('lists phones and sends a tel: link to the chosen one, with no shell', async () => {
-    const d = (await app.inject({ url: '/api/dial/devices', headers: auth })).json();
-    expect(d.devices).toEqual([{ id: 'abc123', name: 'Pixel 8', reachable: true }]);
-    const r = await app.inject({ method: 'POST', url: '/api/dial', headers: write, payload: { to_e164: '+16145550101', device_id: 'abc123' } });
-    expect(r.statusCode).toBe(200);
-    expect(ran.at(-1)).toEqual(['-d', 'abc123', '--share', 'tel:+16145550101']);
-    const bad = await app.inject({ method: 'POST', url: '/api/dial', headers: write, payload: { to_e164: '+16145550101; rm -rf ~', device_id: 'abc123' } });
-    expect(bad.statusCode).toBe(400);
-  });
-
-  it('puts a text on the phone\'s clipboard, as one argument even when it starts with a dash', async () => {
-    const cur = (await app.inject({ url: '/api/settings/calling', headers: auth })).json();
-    await app.inject({ method: 'PUT', url: '/api/settings/calling', headers: write, payload: { ...cur.settings, kdeconnect_device: 'abc123' } });
-    const r = await app.inject({ method: 'POST', url: '/api/texts/to-phone', headers: write, payload: { text: '--help me, Jane' } });
-    expect(r.statusCode).toBe(200);
-    expect(ran.at(-1)).toEqual(['-d', 'abc123', '--share-text=--help me, Jane']);
-  });
-
-  it('says so when KDE Connect is missing', async () => {
-    const t = tempDb();
-    const none = await buildApp({ db: t.db, config: t.c, token: TOKEN, kde: new KdeConnect(undefined, 'kdeconnect-cli-not-here') });
-    const d = (await none.inject({ url: '/api/dial/devices', headers: auth })).json();
-    expect(d.ok).toBe(false);
-    expect(d.error).toMatch(/not installed/);
   });
 });
 

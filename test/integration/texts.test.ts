@@ -100,7 +100,5 @@ describe('texts', () => {
     const sent = await app.inject({ method: 'POST', url: `/api/leads/${jane}/texted`, headers: write, payload: { text_id: 't2' } });
     expect(sent.json()).toEqual({ logged: true });
     expect(leadEvents(db, jane)[0]).toMatchObject({ kind: 'texted', source_name: 'Appt' });
-    const none = await app.inject({ method: 'POST', url: '/api/texts/to-phone', headers: write, payload: { text: 'hi' } });
-    expect(none.statusCode).toBe(400);
   });
 });

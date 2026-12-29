@@ -75,10 +75,9 @@ export const CallingSettings = z.object({
   late_cutoff_hour: z.number().int().min(0).max(24).default(21),
   /**
    * How "dial" works: copy the number, or call from this computer with your headset (Twilio; shared/phone.ts). QR code
-   * and KDE Connect dialing were removed: a saved one reads as copy.
+   * and KDE Connect dialing were removed: a saved one reads as copy, and a saved `kdeconnect_device` is dropped.
    */
   dial_method: z.preprocess((v) => (v === 'qr' || v === 'kdeconnect' ? 'copy' : v), z.enum(['copy', 'computer']).default('copy')),
-  kdeconnect_device: z.string().max(100).nullable().default(null),
   /** Fill talk minutes from the timer when you save. */
   use_timer: z.boolean().default(true),
   /** Outcomes can save as soon as you press the key, without Enter. Off means every outcome waits for Enter. */
