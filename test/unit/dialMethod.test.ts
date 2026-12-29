@@ -8,4 +8,10 @@ describe('dial_method', () => {
     expect(CallingSettings.parse({ dial_method: 'computer' }).dial_method).toBe('computer');
     expect(CallingSettings.parse({}).dial_method).toBe('copy');
   });
+
+  it('drops a saved KDE Connect phone', () => {
+    const s = CallingSettings.parse({ dial_method: 'kdeconnect', kdeconnect_device: 'abc123' });
+    expect(s).not.toHaveProperty('kdeconnect_device');
+    expect(s.dial_method).toBe('copy');
+  });
 });

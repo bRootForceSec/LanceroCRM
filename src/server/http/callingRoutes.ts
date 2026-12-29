@@ -2,11 +2,9 @@ import type { FastifyInstance } from 'fastify';
 import * as z from 'zod/v4';
 import type { DB } from '../db/connection.js';
 import { voidCall } from '../domain/calls.js';
-import { DomainError } from '../core/errors.js';
 import { loadCallingSettings, loadOutcomeOverrides, saveCallingSettings, saveOutcomeOverrides } from '../domain/callingSettings.js';
 import { SHORTCUT_ACTIONS } from '../../shared/callingSettings.js';
 import { rebuildLeadState } from '../domain/leadState.js';
-import { KdeConnect } from '../dialer.js';
 import { parseList } from '../domain/groupFilter.js';
 import { callbacksDue } from '../domain/callList.js';
 import { appointmentsOnDay } from '../domain/appointments.js';
@@ -15,9 +13,8 @@ import { loadRules, loadTagShortcuts, previewRule, ruleRuns, runRuleById, saveRu
 
 const idParam = z.object({ id: z.string().max(64) });
 
-export function registerCallingRoutes(app: FastifyInstance, deps: { db: DB; kde?: KdeConnect }) {
+export function registerCallingRoutes(app: FastifyInstance, deps: { db: DB }) {
   const { db } = deps;
-  const kde = deps.kde ?? new KdeConnect();
 
   // ---------- settings for the Calling screen ----------
   app.get('/api/settings/calling', async () => ({
@@ -63,40 +60,6 @@ export function registerCallingRoutes(app: FastifyInstance, deps: { db: DB; kde?
     const { id } = idParam.parse(req.params);
     const b = z.object({ reason: z.string().max(500).nullish() }).parse(req.body ?? {});
     return voidCall(db, id, b.reason);
-  });
-
-  // ---------- dial from the computer (KDE Connect) ----------
-  app.get('/api/dial/devices', async () => {
-    try {
-      return { ok: true, devices: await kde.devices() };
-    } catch (e: any) {
-      return { ok: false, error: e.message, devices: [] };
-    }
-  });
-
-  app.post('/api/dial', async (req) => {
-    const b = z.object({ to_e164: z.string().regex(/^\+1\d{10}$/), device_id: z.string().max(100).nullish() }).parse(req.body);
-    const device = b.device_id || loadCallingSettings(db).kdeconnect_device;
-    if (!device) throw new DomainError('choose your phone under Settings → Calling first');
-    try {
-      await kde.dial(device, b.to_e164);
-    } catch (e: any) {
-      throw new DomainError(e.message, 502);
-    }
-    return { ok: true };
-  });
-
-  // A filled-in text onto your phone's clipboard, to paste where you text from.
-  app.post('/api/texts/to-phone', async (req) => {
-    const b = z.object({ text: z.string().min(1).max(8000) }).parse(req.body);
-    const device = loadCallingSettings(db).kdeconnect_device;
-    if (!device) throw new DomainError('choose your phone under Settings → Calling first (Dialing: KDE Connect)');
-    try {
-      await kde.shareText(device, b.text);
-    } catch (e: any) {
-      throw new DomainError(e.message, 502);
-    }
-    return { ok: true };
   });
 
   // ---------- agenda: callbacks, and the appointments of one day ----------
