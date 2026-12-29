@@ -160,7 +160,10 @@ async function runFolder() {
 async function main() {
   if (loadConfig().folder) return runFolder();
   const s = await startServer();
+  // Docker has no systemd timer or desktop app to make the nightly backup, so the server makes it.
+  const backups = s.config.nightlyBackup ? scheduleBackups(s.db, s.config, (m) => s.app.log.info(m)) : null;
   const shutdown = async () => {
+    backups?.stop();
     await s.stop();
     process.exit(0);
   };

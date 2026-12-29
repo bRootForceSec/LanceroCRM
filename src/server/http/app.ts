@@ -87,6 +87,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerSecurity(app, {
     token: deps.token,
     port: config.port,
+    publicOrigin: config.publicOrigin,
     extensionKey: () => secrets.get('unitrust_extension_key'),
     takeLaunchCode: (code) => takeLaunchCode(config.dataDir, code),
   });
@@ -131,7 +132,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const bulk = deps.bulk ?? new BulkImporter(db, config.importsDir, drafts);
   const pageChecker = deps.pageChecker ?? new PageChecker(db, config.importsDir, () => makeReader(loadAiSettings(db), secrets));
   registerImportRoutes(app, { db, config, worker: drafts, bulk, secrets });
-  const calendar = deps.calendar ?? new GoogleCalendar(db, secrets, `http://127.0.0.1:${config.port}`);
+  const calendar = deps.calendar ?? new GoogleCalendar(db, secrets, config.publicOrigin ?? `http://127.0.0.1:${config.port}`);
   registerLeadRoutes(app, { db, config, pageChecker, openLead: deps.openLead, calendar });
   registerCallingRoutes(app, { db });
   const phone = deps.phone ?? new Phone(db, secrets);

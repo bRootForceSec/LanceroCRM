@@ -6,7 +6,8 @@ export const COOKIE = 'mpcrm_session';
 
 // Local-only protections:
 //  - the server binds to 127.0.0.1 (config.ts);
-//  - Host must be 127.0.0.1/localhost on our port (blocks DNS-rebinding from web pages);
+//  - Host must be 127.0.0.1/localhost on our port, or the public address a proxy on this computer serves it at
+//    (MPCRM_PUBLIC_URL, such as Tailscale Serve), which blocks DNS-rebinding from web pages;
 //  - every /api request needs the access-token cookie, which is set by opening the launch URL once (or the Start
 //    file's one-time code, core/launchCode.ts);
 //  - state-changing requests must come from our own Origin.
@@ -24,10 +25,16 @@ export const EXTENSION_KEY_HEADER = 'x-mpcrm-extension-key';
 
 export function registerSecurity(
   app: FastifyInstance,
-  opts: { token: string; port: number; extensionKey?: () => string | null; takeLaunchCode?: (code: string) => boolean },
+  opts: { token: string; port: number; publicOrigin?: string | null; extensionKey?: () => string | null; takeLaunchCode?: (code: string) => boolean },
 ) {
-  const allowedHosts = new Set([`127.0.0.1:${opts.port}`, `localhost:${opts.port}`]);
-  const allowedOrigins = new Set([...allowedHosts].map((h) => `http://${h}`));
+  const localHosts = [`127.0.0.1:${opts.port}`, `localhost:${opts.port}`];
+  const allowedOrigins = new Set(localHosts.map((h) => `http://${h}`));
+  const publicHost = opts.publicOrigin ? new URL(opts.publicOrigin).host : null;
+  const allowedHosts = new Set(publicHost ? [...localHosts, publicHost] : localHosts);
+  if (opts.publicOrigin) allowedOrigins.add(opts.publicOrigin);
+  // Over https the cookie is marked Secure, so the browser never sends it over plain http.
+  const cookie = (host: string) =>
+    `${COOKIE}=${opts.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000${host === publicHost && opts.publicOrigin?.startsWith('https:') ? '; Secure' : ''}`;
 
   app.addHook('onRequest', async (req, reply) => {
     const host = req.headers.host ?? '';
@@ -40,7 +47,7 @@ export function registerSecurity(
     const t = url.searchParams.get('t');
     if (t !== null) {
       if (!safeEqual(t, opts.token)) return reply.code(403).type('text/plain').send('Invalid access link');
-      reply.header('set-cookie', `${COOKIE}=${opts.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000`);
+      reply.header('set-cookie', cookie(host));
       url.searchParams.delete('t');
       return reply.redirect(url.pathname + (url.search || ''), 303);
     }
@@ -50,7 +57,7 @@ export function registerSecurity(
       if (!opts.takeLaunchCode?.(c)) {
         return reply.code(403).type('text/plain; charset=utf-8').send('This link has already been used or has run out. Open the CRM again with its Start file.');
       }
-      reply.header('set-cookie', `${COOKIE}=${opts.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000`);
+      reply.header('set-cookie', cookie(host));
       url.searchParams.delete('c');
       return reply.redirect(url.pathname + (url.search || ''), 303);
     }

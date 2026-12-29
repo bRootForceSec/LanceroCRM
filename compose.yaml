@@ -1,0 +1,24 @@
+# LanceroCRM on a home server. See docker/README.md before the first start.
+services:
+  crm:
+    build: .
+    image: lancerocrm:local
+    container_name: lancerocrm
+    restart: unless-stopped
+    # Host networking: the server keeps listening on this computer's 127.0.0.1 only, and Tailscale Serve on this
+    # computer passes HTTPS from your tailnet to it. Nothing is reachable from your home network or the internet.
+    network_mode: host
+    init: true
+    # Room for the server to finish what it's writing and close the database when stopped.
+    stop_grace_period: 30s
+    environment:
+      # The address you open it at: this computer's Tailscale name, from `tailscale status` (HTTPS must be on).
+      MPCRM_PUBLIC_URL: ${MPCRM_PUBLIC_URL:?set MPCRM_PUBLIC_URL in .env, for example https://crm-host.tail1234.ts.net}
+      # Your time zone, so the nightly backup runs at 11:30 PM your time.
+      TZ: ${TZ:-America/Chicago}
+      # Optional: an age public key (age1...) to encrypt backups with.
+      MPCRM_BACKUP_AGE_RECIPIENT: ${MPCRM_BACKUP_AGE_RECIPIENT:-}
+    volumes:
+      # The database, secrets, imports and recordings. Keep it on this computer's own disk: never synced or shared.
+      - ${MPCRM_DATA:-/srv/lancero/data}:/data
+      - ${MPCRM_BACKUPS:-/srv/lancero/backups}:/backups

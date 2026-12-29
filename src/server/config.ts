@@ -31,6 +31,14 @@ export interface Config {
   folder: boolean;
   /** Open the browser on start (folder only). MPCRM_OPEN_BROWSER=0 turns it off, for tests. */
   openBrowser: boolean;
+  /**
+   * The address other computers open the CRM at, through a proxy on this computer such as Tailscale Serve
+   * (MPCRM_PUBLIC_URL, for example https://crm-host.tail1234.ts.net). Its host and origin are let through as well as
+   * 127.0.0.1's; the server itself still listens on 127.0.0.1 only. Null when unset.
+   */
+  publicOrigin: string | null;
+  /** Make the nightly backup from the server itself (MPCRM_NIGHTLY_BACKUP=1, for Docker). The folder and desktop app always do. */
+  nightlyBackup: boolean;
 }
 
 /** Where the folder's backups go unless MPCRM_BACKUP_DIR says otherwise: outside the folder, so replacing or deleting it can't take them. */
@@ -68,7 +76,25 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     appDir: env.MPCRM_APP_DIR ? path.resolve(env.MPCRM_APP_DIR) : null,
     folder,
     openBrowser: folder && env.MPCRM_OPEN_BROWSER !== '0',
+    publicOrigin: publicOriginFrom(env.MPCRM_PUBLIC_URL),
+    nightlyBackup: env.MPCRM_NIGHTLY_BACKUP === '1',
   };
+}
+
+/** MPCRM_PUBLIC_URL as an origin (https://host[:port]). Only a bare address: no path, query or user name. */
+export function publicOriginFrom(raw: string | undefined): string | null {
+  if (!raw) return null;
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    throw new Error(`MPCRM_PUBLIC_URL must be an address like https://crm-host.tail1234.ts.net (got ${raw})`);
+  }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('MPCRM_PUBLIC_URL must start with https:// or http://');
+  if (u.username || u.password || u.search || u.hash || (u.pathname !== '/' && u.pathname !== '')) {
+    throw new Error('MPCRM_PUBLIC_URL must be only the address, with nothing after the host name');
+  }
+  return u.origin;
 }
 
 /** How many backups to keep. A bad value must never make pruning delete every backup, so it falls back instead of failing. */
