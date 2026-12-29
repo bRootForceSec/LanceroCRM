@@ -130,7 +130,7 @@ export async function startServer(opts: StartOptions = {}): Promise<RunningServe
   const drafts = new DraftWorker(db, secrets);
   const bulk = new BulkImporter(db, config.importsDir, drafts);
   const pageChecker = new PageChecker(db, config.importsDir, () => makeReader(loadAiSettings(db), secrets), (m) => app.log.warn(m));
-  const calendar = new GoogleCalendar(db, secrets, `http://127.0.0.1:${config.port}`, undefined, (m) => app.log.warn(m));
+  const calendar = new GoogleCalendar(db, secrets, config.publicOrigin ?? `http://127.0.0.1:${config.port}`, undefined, (m) => app.log.warn(m));
   const phone = new Phone(db, secrets, undefined, (m) => app.log.warn(m));
   const app = await buildApp({ db, config, token, webDir, logger: true, logStream: opts.logStream, updates, drafts, bulk, secrets, pageChecker, openLead: opts.openLead, calendar, phone, quit: opts.quit });
 
@@ -173,7 +173,7 @@ export async function startServer(opts: StartOptions = {}): Promise<RunningServe
     db,
     config,
     token,
-    url: `http://127.0.0.1:${config.port}/?t=${token}`,
+    url: `${config.publicOrigin ?? `http://127.0.0.1:${config.port}`}/?t=${token}`,
     webBuilt: !!webDir,
     async stop() {
       if (stopped) return;

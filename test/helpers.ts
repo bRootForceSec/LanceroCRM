@@ -39,6 +39,8 @@ export function tempConfig(): Config {
     appDir: null,
     folder: false,
     openBrowser: false,
+    publicOrigin: null,
+    nightlyBackup: false,
   };
   for (const d of [c.backupDir, c.importsDir, c.recordingsDir]) fs.mkdirSync(d, { recursive: true });
   return c;

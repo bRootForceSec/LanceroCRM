@@ -1,0 +1,12 @@
+node_modules
+dist
+release
+build
+coverage
+test-results
+.git
+.env
+*.env
+secrets
+*.sqlite
+*.sqlite-*

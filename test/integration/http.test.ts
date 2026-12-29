@@ -63,6 +63,36 @@ describe('local access protections', () => {
     expect(none.statusCode).toBe(403);
   });
 
+  it('lets the public address through when MPCRM_PUBLIC_URL is set, and nothing else', async () => {
+    const { db, c } = tempDb();
+    const pub = 'https://crm-host.tail1234.ts.net';
+    const served = await buildApp({ db, config: { ...c, publicOrigin: pub }, token: TOKEN });
+    const remote = { host: 'crm-host.tail1234.ts.net', cookie: `mpcrm_session=${TOKEN}` };
+    expect((await served.inject({ url: '/api/meta', headers: remote })).statusCode).toBe(200);
+    // Tailscale Serve may pass the original Host or 127.0.0.1's; a write from the public page works either way.
+    for (const host of [remote.host, HOST]) {
+      const w = await served.inject({ method: 'POST', url: '/api/numbers', headers: { ...remote, host, origin: pub }, payload: { number: '6145550199' } });
+      expect(w.statusCode).not.toBe(403);
+      expect(w.statusCode).not.toBe(421);
+    }
+    expect((await served.inject({ url: '/api/meta', headers: { ...remote, host: 'evil.example' } })).statusCode).toBe(421);
+    expect((await served.inject({ method: 'POST', url: '/api/numbers', headers: { ...remote, origin: 'https://evil.example' }, payload: { number: '6145550198' } })).statusCode).toBe(403);
+    // Plain http on the same name is a different origin.
+    expect((await served.inject({ method: 'POST', url: '/api/numbers', headers: { ...remote, origin: 'http://crm-host.tail1234.ts.net' }, payload: { number: '6145550198' } })).statusCode).toBe(403);
+    // Signing in over https marks the cookie Secure; on 127.0.0.1 it stays as it was.
+    const signIn = await served.inject({ url: `/?t=${TOKEN}`, headers: { host: remote.host } });
+    expect(signIn.statusCode).toBe(303);
+    expect(String(signIn.headers['set-cookie'])).toMatch(/; Secure$/);
+    const local = await served.inject({ url: `/?t=${TOKEN}`, headers: { host: HOST } });
+    expect(String(local.headers['set-cookie'])).not.toMatch(/Secure/);
+    await served.close();
+  });
+
+  it('without MPCRM_PUBLIC_URL, a ts.net name is refused like any other', async () => {
+    const r = await app.inject({ url: '/api/meta', headers: { ...auth, host: 'crm-host.tail1234.ts.net' } });
+    expect(r.statusCode).toBe(421);
+  });
+
   it('sets a strict content security policy', async () => {
     const r = await app.inject({ url: '/api/meta', headers: auth });
     expect(r.headers['content-security-policy']).toMatch(/default-src 'self'/);

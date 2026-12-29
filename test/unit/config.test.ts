@@ -34,3 +34,29 @@ describe('MPCRM_APP_DIR', () => {
     expect(loadConfig({ MPCRM_DATA_DIR: '/tmp/mpcrm-config-test', MPCRM_APP_DIR: '/opt/mpcrm/' }).appDir).toBe(path.resolve('/opt/mpcrm'));
   });
 });
+
+describe('MPCRM_PUBLIC_URL', () => {
+  const load = (v?: string) => loadConfig({ MPCRM_DATA_DIR: '/tmp/mpcrm-config-test', ...(v === undefined ? {} : { MPCRM_PUBLIC_URL: v }) });
+
+  it('is null when unset, and the bare origin when set', () => {
+    expect(load().publicOrigin).toBeNull();
+    expect(load('https://crm-host.tail1234.ts.net').publicOrigin).toBe('https://crm-host.tail1234.ts.net');
+    expect(load('https://crm-host.tail1234.ts.net/').publicOrigin).toBe('https://crm-host.tail1234.ts.net');
+    expect(load('https://CRM-Host.tail1234.ts.net:8443').publicOrigin).toBe('https://crm-host.tail1234.ts.net:8443');
+  });
+
+  it('refuses anything but a bare http(s) address', () => {
+    expect(() => load('crm-host')).toThrow(/MPCRM_PUBLIC_URL/);
+    expect(() => load('ftp://crm-host')).toThrow(/https/);
+    expect(() => load('https://crm-host/app')).toThrow(/nothing after/);
+    expect(() => load('https://me:pw@crm-host')).toThrow(/nothing after/);
+    expect(() => load('https://crm-host/?t=1')).toThrow(/nothing after/);
+  });
+});
+
+describe('MPCRM_NIGHTLY_BACKUP', () => {
+  it('is off unless set to 1', () => {
+    expect(loadConfig({ MPCRM_DATA_DIR: '/tmp/mpcrm-config-test' }).nightlyBackup).toBe(false);
+    expect(loadConfig({ MPCRM_DATA_DIR: '/tmp/mpcrm-config-test', MPCRM_NIGHTLY_BACKUP: '1' }).nightlyBackup).toBe(true);
+  });
+});
